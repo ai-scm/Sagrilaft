@@ -103,6 +103,17 @@ def test_lanzar_forzado_y_pasaporte_con_nombre():
     assert simulador.cuerpos()[-1]["name"] == "JUAN PEREZ PEREZ"
 
 
+@pytest.mark.parametrize("tipo,numero,extra", [("CE", "960696", {"fecha_expedicion": date(2001, 11, 1)}),
+                                               ("NIT", "900000152", {}),
+                                               ("PP", "381310014", {"nombre": "JUAN PEREZ PEREZ"})])
+@pytest.mark.parametrize("forzar", [False, True])
+def test_force_solo_viaja_con_cedula_de_ciudadania(tipo, numero, extra, forzar):
+    """Tusdatos documenta `force` como «válido únicamente» para CC: CE, NIT y pasaporte no lo llevan."""
+    c, simulador = cliente()
+    c.lanzar(tipo, numero, forzar=forzar, **extra)
+    assert "force" not in simulador.cuerpos()[-1]
+
+
 def test_cc_en_cache_del_proveedor_no_trae_jobid():
     c, _ = cliente()
     assert c.lanzar("CC", "126").en_cache

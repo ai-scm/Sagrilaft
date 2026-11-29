@@ -229,7 +229,7 @@ lo veamos con credenciales reales.
 |---|---|
 | Cada consulta (`launch`) en producción gasta un crédito | `/api/launch`: «Cada petición realizada a este endpoint en producción, consume créditos» |
 | Una cédula de ciudadanía repetida dentro de 6 horas no se cobra (sin `force`) | `/api/launch`, mismo texto. Solo lo dice para CC |
-| `force: true` solo sirve para cédula de ciudadanía | `/api/launch`, ejemplo 127: «válido únicamente para este tipo de documento» |
+| `force: true` solo sirve para cédula de ciudadanía | `/api/launch`, ejemplo 127: «válido únicamente para este tipo de documento». Desde el 2026-11-29 el sistema solo envía `force` con CC; CE, NIT y pasaporte se consultan siempre desde cero |
 | 5 segundos entre una consulta y la siguiente | `/api/launch` |
 | El reintento de fuentes con error no gasta crédito | `/api/retry`: «sin descontar consultas del plan» |
 | Reintentar con la fuente caída no sirve; hay que esperar | `/api/v1/sources/status`, tabla de estados: «Un reintento inmediato suele ser inútil» |

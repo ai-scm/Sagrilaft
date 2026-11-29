@@ -207,7 +207,11 @@ class ClienteTusdatos:
             raise ValueError("Pasaporte requiere el nombre completo")
         if tipo_documento == "CE" and fecha_expedicion is None:
             raise ValueError("Cédula de extranjería requiere fecha de expedición")
-        cuerpo = {"doc": documento, "typedoc": tipo_documento, "force": bool(forzar)}
+        cuerpo = {"doc": documento, "typedoc": tipo_documento}
+        if tipo_documento == "CC":
+            # Tusdatos: `force` es «válido únicamente» para cédula de ciudadanía (su caché de 6 h).
+            # CE, NIT y pasaporte se consultan siempre desde cero, así que no se envía.
+            cuerpo["force"] = bool(forzar)
         if tipo_documento == "PP":
             cuerpo["name"] = nombre.strip()
         if fecha_expedicion is not None:

@@ -406,9 +406,17 @@ def test_forzar_actualizacion_lanza_con_force_y_queda_en_el_manifiesto(externo):
     assert forzada["consulta_id"] != primera and forzada["reutilizada"] is False
     procesar(externo)
     cuerpos = [json.loads(p.content) for p in lanzamientos(externo)]
-    assert [c["force"] for c in cuerpos] == [False, True]
+    assert [c["force"] for c in cuerpos] == [False, True]  # el expediente de prueba consulta una CC
     with externo.sesiones() as sesion:
         assert sesion.get(ConsultaLista, UUID(forzada["consulta_id"])).manifiesto["forzar"] is True
+
+
+def test_forzar_un_nit_hace_una_consulta_nueva_sin_enviar_force(externo):
+    crear(externo, tipo="NIT", valor="900000152")
+    crear(externo, tipo="NIT", valor="900000152", forzar=True)
+    procesar(externo)
+    cuerpos = [json.loads(p.content) for p in lanzamientos(externo)]
+    assert len(cuerpos) == 2 and all("force" not in c for c in cuerpos)
 
 
 def test_el_acceso_del_portal_basta_para_todas_las_funciones_de_listas(externo):
