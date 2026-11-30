@@ -494,6 +494,19 @@ def test_nit_inexistente_se_cierra_con_un_mensaje_claro(externo):
     assert json.loads(lanzamientos(externo)[0].content)["doc"] == "900123456"  # sin dígito de verificación
 
 
+def test_reporte_no_entregado_se_explica_en_lenguaje_claro(externo):
+    """El sandbox da por terminadas CE y pasaporte, pero report_json responde 400 «reporte no encontrado»."""
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CC}")] = httpx.Response(
+        400, json={"detail": {"estado": "error, reporte no encontrado"}})
+    consulta_id = crear(externo, valor="111").json()["consulta_id"]
+    procesar(externo)
+    consulta = detalle(externo, consulta_id)
+    assert consulta["estado_ejecucion"] == "INDETERMINADA" and consulta["error"]["codigo"] == "REPORTE_NO_ENTREGADO"
+    assert consulta["error"]["mensaje"].startswith("Tusdatos no entregó el reporte de esta consulta")
+    assert consulta["fuentes"] == []
+    assert not any("/report_pdf" in p.url.path for p in externo.simulador.peticiones)
+
+
 def test_el_sandbox_no_revisa_fuentes_ni_creditos(externo):
     crear(externo)
     procesar(externo)

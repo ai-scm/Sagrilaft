@@ -14,6 +14,19 @@ from services.listas.modalidad_base import Admision
 from services.listas.modalidades import modalidad_vigente, reintento_admitido
 from services.listas.politica_v2 import PoliticaListasV2
 
+# Mensaje para la persona que revisa cuando una consulta termina sin resultado. El código técnico
+# se sigue mostrando aparte; los que no están aquí usan el mensaje genérico.
+MENSAJES_FALLO = {
+    "REPORTE_NO_ENTREGADO": "Tusdatos no entregó el reporte de esta consulta, así que no hay resultados por fuente. "
+                            "Puede repetirla con «Forzar actualización»",
+    "CONSULTA_FALLIDA_PROVEEDOR": "Tusdatos informó que la consulta falló de su lado. Puede repetirla con «Forzar actualización»",
+    "TRABAJO_PROVEEDOR_VENCIDO": "La consulta venció en Tusdatos antes de que el sistema pudiera leer su resultado",
+    "SOLICITUD_RECHAZADA": "Tusdatos rechazó la solicitud. Revise el tipo y el número de documento",
+    "CREDENCIALES_RECHAZADAS": "Tusdatos rechazó las credenciales del sistema. Avise al equipo técnico",
+    "ACCESO_DENEGADO_PROVEEDOR": "Tusdatos negó el acceso: revise el plan, los créditos o los permisos de la cuenta",
+    "EFECTO_EXTERNO_DESCONOCIDO": "No se sabe si la consulta llegó a Tusdatos y gastó un crédito. "
+                                  "Revísela antes de repetirla",
+}
 
 
 def _documento_consultado(criterio: dict | None) -> str | None:
@@ -106,7 +119,8 @@ class ServicioComunListas:
                 **({"fuentes": []} if tusdatos else {"cobertura": [], "advertencias": [
                     {"codigo": "SIMULADO", "descripcion": "Datos ficticios"}] if consulta.implementacion == "simulado" else []})}
             if not consulta.resultado and trabajo.error:
-                resultado["error"] = {"codigo": trabajo.error, "mensaje": "La consulta no pudo completarse",
+                resultado["error"] = {"codigo": trabajo.error,
+                                      "mensaje": MENSAJES_FALLO.get(trabajo.error, "La consulta no pudo completarse"),
                                       "correlacion_id": consulta.id, "reintentable": False}
             modelo = {"2.1": ConsultaBusquedaF6, VERSION_CONTRATO_TUSDATOS: ConsultaTusdatos}.get(
                 consulta.version_contrato, ConsultaV2)

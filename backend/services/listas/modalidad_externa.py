@@ -644,7 +644,7 @@ class ModalidadExterna:
                              reporte=None, puede_esperar=True):
         """Recarga si hace falta, interpreta el reporte y pasa a descargar el PDF."""
         from infrastructure.listas.tusdatos.adaptador import FUENTES_POR_CODIGO, interpretar_reporte
-        from infrastructure.listas.tusdatos.errores import ErrorTusdatos, ProveedorNoDisponible
+        from infrastructure.listas.tusdatos.errores import ErrorTusdatos, ProveedorNoDisponible, SolicitudRechazada
         repositorio = trabajador.repositorio
         entorno = trabajador.politica.entorno
         cliente = self.cliente(entorno)
@@ -674,6 +674,9 @@ class ModalidadExterna:
                 reporte = cliente.reporte(estado.reporte_id)
             except ProveedorNoDisponible:
                 return repositorio.posponer(concesion, ESPERA_RED)
+            except SolicitudRechazada:
+                # Tusdatos dio la consulta por terminada pero no entrega su reporte («reporte no encontrado»).
+                return self._terminar_con_fallo(repositorio, concesion, "REPORTE_NO_ENTREGADO", indeterminada=True)
             except ErrorTusdatos as error:
                 return self._terminar_con_fallo(repositorio, concesion, error.codigo, indeterminada=True)
         interpretacion = interpretar_reporte(reporte.datos, consulta_id=consulta.id, solicitud=solicitud, criterio=criterio,
