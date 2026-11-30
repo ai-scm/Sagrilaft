@@ -97,3 +97,5 @@ class ConsultaTusdatos(ResultadoTusdatos):
     grupo_id: UUID | None = None
     fase: Literal["ADMISION", "BUSQUEDA", "PREPARANDO_EVIDENCIA", "CERRANDO", "FINALIZADA"]
     evidencias: tuple[Evidencia, ...] = ()
+    # Ambiente de Tusdatos en que se admitió (del manifiesto, inmutable). «sandbox»: resultado de ejemplo.
+    ambiente_proveedor: Literal["sandbox", "produccion", "pruebas"] | None = None

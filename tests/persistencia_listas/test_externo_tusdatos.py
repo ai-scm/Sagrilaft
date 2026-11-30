@@ -267,7 +267,7 @@ def test_constancia_de_tusdatos_es_auditoria_interna_y_no_el_informe_oficial(ext
     consulta_id = crear(externo, valor="112").json()["consulta_id"]
     procesar(externo)
     constancia = next(e for e in detalle(externo, consulta_id)["evidencias"] if e["tipo"] == "INFORME_INTERNO")
-    assert constancia["generador_version"] == "constancia-tusdatos-v2"
+    assert constancia["generador_version"] == "constancia-tusdatos-v3"
     respuesta = externo.cliente.get(f"/api/consultas-listas/{consulta_id}/evidencias/{constancia['id']}")
     assert respuesta.status_code == 200 and respuesta.content.startswith(b"%PDF-")
     texto = " ".join(" ".join(p.extract_text().split()) for p in PdfReader(io.BytesIO(respuesta.content)).pages)
@@ -942,3 +942,127 @@ def test_capturas_que_no_alcanzaron_a_pedirse_se_recuperan(externo):
     evidencias = detalle(externo, consulta_id)["evidencias"]
     assert {e["tipo"] for e in evidencias} == {"INFORME_INTERNO", "PDF_PROVEEDOR", "CAPTURA_PROVEEDOR"}
     assert [e["fuente_codigo"] for e in evidencias if e["tipo"] == "CAPTURA_PROVEEDOR"] == ["ofac"]
+
+
+# ── Sandbox y servicio real nunca se mezclan ─────────────────────────────────
+
+def pasar_a_servicio_real(e, monkeypatch):
+    """Cambia la configuración de Tusdatos del sandbox al servicio real, como al contratar el plan.
+
+    Misma base y mismo simulador: lo único que cambia es el ambiente al que apunta el sistema."""
+    real = ConfiguracionTusdatos(url_base="https://dash-board.tusdatos.co", token="api_td_pruebas")
+    monkeypatch.setitem(modalidades.MODALIDADES, "externo", ModalidadExterna(fabrica_cliente=lambda _e: ClienteTusdatos(
+        real, transporte=e.simulador.transporte, dormir=lambda _s: None, metricas=lambda *_: None)))
+    e.simulador.extras[("GET", "/api/v1/sources/status")] = estado_fuentes(policia="operational", procuraduria="operational")
+    e.simulador.extras[("GET", "/api/plans")] = httpx.Response(200, json={"amount": 500, "purchase_amount": 1000})
+
+
+def manifiesto(e, consulta_id):
+    with e.sesiones() as sesion:
+        return sesion.get(ConsultaLista, UUID(consulta_id)).manifiesto
+
+
+def test_cada_consulta_guarda_y_muestra_el_ambiente_en_que_se_hizo(externo, monkeypatch):
+    prueba = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    pasar_a_servicio_real(externo, monkeypatch)
+    real = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    assert manifiesto(externo, prueba)["ambiente"] == "sandbox" and manifiesto(externo, real)["ambiente"] == "produccion"
+    assert detalle(externo, prueba)["ambiente_proveedor"] == "sandbox"
+    assert detalle(externo, real)["ambiente_proveedor"] == "produccion"
+    historial = externo.cliente.get(f"/api/expedientes/{externo.expediente}/consultas-listas").json()["consultas"]
+    assert {c["consulta_id"]: c["ambiente_proveedor"] for c in historial} == {prueba: "sandbox", real: "produccion"}
+    # La disponibilidad sigue la configuración actual; la marca de cada consulta, no.
+    assert externo.cliente.get("/api/listas/disponibilidad").json()["sandbox"] is False
+
+
+def test_la_consulta_del_sandbox_no_se_reutiliza_con_el_servicio_real(externo, monkeypatch):
+    prueba = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    assert crear(externo, valor="112").json()["reutilizada"] is True  # mismo ambiente: se reutiliza
+    pasar_a_servicio_real(externo, monkeypatch)
+    nueva = crear(externo, valor="112").json()
+    assert nueva["consulta_id"] != prueba and nueva["reutilizada"] is False
+    procesar(externo)
+    assert len(lanzamientos(externo)) == 2  # la del sandbox y una nueva en el servicio real
+
+
+def test_la_consulta_real_no_se_reutiliza_si_se_vuelve_al_sandbox(externo, monkeypatch):
+    pasar_a_servicio_real(externo, monkeypatch)
+    real = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    sandbox = ConfiguracionTusdatos(url_base="http://docs.tusdatos.co", usuario="pruebas", clave="password")
+    monkeypatch.setitem(modalidades.MODALIDADES, "externo", ModalidadExterna(fabrica_cliente=lambda _e: ClienteTusdatos(
+        sandbox, transporte=externo.simulador.transporte, dormir=lambda _s: None, metricas=lambda *_: None)))
+    otra = crear(externo, valor="112").json()
+    assert otra["consulta_id"] != real and otra["reutilizada"] is False
+
+
+def test_el_grupo_no_reutiliza_consultas_de_otro_ambiente(externo, monkeypatch):
+    individual = crear(externo, valor="111").json()["consulta_id"]
+    procesar(externo)
+    pasar_a_servicio_real(externo, monkeypatch)
+    respuesta = externo.cliente.post(f"/api/expedientes/{externo.expediente}/consultas-listas/grupos",
+                                     headers={"Idempotency-Key": "grupo-otro-ambiente"}).json()
+    representante = next(c for c in respuesta["consultas"] if c["sujeto_rol"] == "REPRESENTANTE")
+    assert representante["consulta_id"] != individual and representante["reutilizada"] is False
+
+
+def test_consulta_del_sandbox_sin_lanzar_no_se_envia_al_servicio_real(externo, monkeypatch):
+    consulta_id = crear(externo, valor="112").json()["consulta_id"]
+    pasar_a_servicio_real(externo, monkeypatch)  # el cambio llega antes de que el trabajador la tome
+    procesar(externo)
+    consulta = detalle(externo, consulta_id)
+    assert consulta["estado_ejecucion"] == "FALLIDA" and consulta["error"]["codigo"] == "AMBIENTE_PROVEEDOR_CAMBIADO"
+    assert consulta["error"]["mensaje"].startswith("La consulta se pidió con Tusdatos en otro ambiente")
+    assert consulta["ambiente_proveedor"] == "sandbox"
+    assert lanzamientos(externo) == []  # no se gastó crédito en el servicio real
+
+
+def test_consulta_del_sandbox_ya_lanzada_queda_indeterminada_sin_preguntar_al_servicio_real(externo, monkeypatch):
+    consulta_id = crear(externo, valor="112").json()["consulta_id"]
+    externo.trabajador.ejecutar_uno()  # lanza en el sandbox y queda esperando el resultado
+    assert progreso(externo, consulta_id).etapa == "ESPERANDO" and len(lanzamientos(externo)) == 1
+    pasar_a_servicio_real(externo, monkeypatch)
+    antes = len(externo.simulador.peticiones)
+    procesar(externo)
+    consulta = detalle(externo, consulta_id)
+    assert consulta["estado_ejecucion"] == "INDETERMINADA" and consulta["error"]["codigo"] == "AMBIENTE_PROVEEDOR_CAMBIADO"
+    assert externo.simulador.peticiones[antes:] == []  # su jobid no existe en el servicio real
+
+
+def test_la_recuperacion_no_pide_al_servicio_real_lo_que_falto_en_el_sandbox(externo, monkeypatch):
+    externo.simulador.extras[("GET", f"/api/v2/report_pdf/{REPORTE_CC}")] = httpx.Response(404)
+    consulta_id = crear(externo, valor="111").json()["consulta_id"]
+    procesar(externo)
+    assert "PDF_PROVEEDOR_NO_DISPONIBLE" in eventos(externo, consulta_id)
+    pasar_a_servicio_real(externo, monkeypatch)
+    antes = len(externo.simulador.peticiones)
+    for minutos in (11, 60, 4 * 60):
+        revisar(externo, minutos)
+    assert externo.simulador.peticiones[antes:] == []
+    assert "PDF_PROVEEDOR" not in {e["tipo"] for e in detalle(externo, consulta_id)["evidencias"]}
+
+
+def texto_constancia(e, consulta_id):
+    import io
+    from pypdf import PdfReader
+    constancia = next(ev for ev in detalle(e, consulta_id)["evidencias"] if ev["tipo"] == "INFORME_INTERNO")
+    contenido = e.cliente.get(f"/api/consultas-listas/{consulta_id}/evidencias/{constancia['id']}").content
+    return " ".join(" ".join(p.extract_text().split()) for p in PdfReader(io.BytesIO(contenido)).pages)
+
+
+def test_la_constancia_del_sandbox_dice_que_es_una_consulta_de_prueba(externo):
+    consulta_id = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    texto = texto_constancia(externo, consulta_id)
+    assert "CONSULTA DE PRUEBA" in texto and "no sirve como evidencia de cumplimiento" in texto
+    assert "Ambiente de Tusdatos Pruebas (sandbox): resultado de ejemplo" in texto
+
+
+def test_la_constancia_del_servicio_real_no_lleva_el_aviso_de_prueba(produccion):
+    consulta_id = crear(produccion, valor="112").json()["consulta_id"]
+    procesar(produccion)
+    texto = texto_constancia(produccion, consulta_id)
+    assert "CONSULTA DE PRUEBA" not in texto and "Ambiente de Tusdatos Servicio real" in texto

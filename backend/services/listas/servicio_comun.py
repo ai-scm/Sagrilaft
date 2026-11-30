@@ -26,7 +26,19 @@ MENSAJES_FALLO = {
     "ACCESO_DENEGADO_PROVEEDOR": "Tusdatos negó el acceso: revise el plan, los créditos o los permisos de la cuenta",
     "EFECTO_EXTERNO_DESCONOCIDO": "No se sabe si la consulta llegó a Tusdatos y gastó un crédito. "
                                   "Revísela antes de repetirla",
+    "AMBIENTE_PROVEEDOR_CAMBIADO": "La consulta se pidió con Tusdatos en otro ambiente (pruebas o servicio real) "
+                                   "y el sistema cambió de ambiente antes de terminarla. No se mezclan resultados: "
+                                   "repita la consulta",
 }
+
+
+def _ambiente_proveedor(consulta) -> str | None:
+    """Ambiente de Tusdatos de una consulta externa, tal como quedó al admitirla; None en las demás."""
+    if consulta.implementacion != "externo":
+        return None
+    from services.listas.modalidad_externa import ambiente_de
+    ambiente = ambiente_de(consulta.manifiesto)
+    return ambiente if ambiente in {"sandbox", "produccion", "pruebas"} else None
 
 
 def _documento_consultado(criterio: dict | None) -> str | None:
@@ -128,6 +140,7 @@ class ServicioComunListas:
                 "sujeto_rol": consulta.sujeto_rol, "motivo": consulta.motivo}, criterio=consulta.criterio_original,
                 grupo_id=consulta.grupo_id, fase=trabajo.fase,
                 **({"trazabilidad": consulta.manifiesto.get("busqueda")} if consulta.version_contrato == "2.1" else {}),
+                **({"ambiente_proveedor": _ambiente_proveedor(consulta)} if tusdatos else {}),
                 evidencias=[{"id": e.id, "tipo": e.tipo, "estado": "DISPONIBLE", "sha256": e.huella,
                     "creada_en": e.creado_en, "generador_version": e.version_generador,
                     "fuente_codigo": e.fuente_codigo} for e in evidencias])
@@ -155,7 +168,8 @@ class ServicioComunListas:
                     "sujeto_rol": c.sujeto_rol, "creado_en": c.creado_en.isoformat(),
                     # Recarga automática: la consulta anterior que completa.
                     "recupera": str(c.consulta_previa_id) if c.consulta_previa_id else None,
-                    "documento": _documento_consultado(c.criterio_original)} for c in filas[:limite]],
+                    "documento": _documento_consultado(c.criterio_original),
+                    "ambiente_proveedor": _ambiente_proveedor(c)} for c in filas[:limite]],
                 "siguiente": str(filas[limite-1].id) if len(filas) > limite else None,
                 "legado": {"validaciones": [{"campo": r.campo, "resultado_original": r.resultado, "detalle": r.detalle}
                     for r in sesion.scalars(select(ResultadoValidacion).where(ResultadoValidacion.formulario_id == expediente_id,
