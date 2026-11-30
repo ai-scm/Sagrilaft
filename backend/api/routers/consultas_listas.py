@@ -48,7 +48,9 @@ def disponibilidad(servicio: ServicioComunListas = Depends(servicio_listas)):
             "implementacion": servicio.politica.config.implementacion,
             "version_contrato": modalidad.version_contrato if modalidad else None,
             "forzar": bool(modalidad and modalidad.admite_forzar) and "listas.forzar_actualizacion" in permisos,
-            "ver_pdf_proveedor": "listas.ver_pdf_proveedor" in permisos}
+            "ver_pdf_proveedor": "listas.ver_pdf_proveedor" in permisos,
+            # Tusdatos contra su ambiente de pruebas: el portal avisa que los resultados son de ejemplo.
+            "sandbox": bool(modalidad and getattr(modalidad, "es_sandbox", None) and modalidad.es_sandbox(servicio.entorno))}
 
 
 @enrutador.post("/expedientes/{expediente_id}/consultas-listas", status_code=202, response_model=AdmisionLista)

@@ -125,15 +125,15 @@ test('URL de Tusdatos inválida o modalidad desconocida no sintetizan', () => {
   throws(() => synthCon({ proveedorListasCautela: 'tusdatos' }), /desconocido/);
 });
 
-test('producción: deshabilitado por defecto; admite Tusdatos real pero nunca el sandbox ni sin salida a Internet', () => {
+test('producción: deshabilitado por defecto; admite Tusdatos real o su sandbox, pero no sin salida a Internet', () => {
   const base = { environment: 'prod', habilitarNatEgress: 'true' };
   equal(parametro(synthCon(base), '/sagrilaft/prod/config/PROVEEDOR_LISTAS_CAUTELA'), 'deshabilitado');
   const encendida = synthCon({ ...base, proveedorListasCautela: 'externo' });
   equal(parametro(encendida, '/sagrilaft/prod/config/PROVEEDOR_LISTAS_CAUTELA'), 'sagrilaft');
   equal(parametro(encendida, '/sagrilaft/prod/config/LISTAS_TUSDATOS_URL'), 'https://dash-board.tusdatos.co');
-  throws(() => synthCon({ ...base, proveedorListasCautela: 'externo', tusdatosUrl: 'http://docs.tusdatos.co' }), /sandbox/);
+  const sandbox = synthCon({ ...base, proveedorListasCautela: 'externo', tusdatosUrl: 'http://docs.tusdatos.co' });
+  equal(parametro(sandbox, '/sagrilaft/prod/config/LISTAS_TUSDATOS_URL'), 'http://docs.tusdatos.co');
   throws(() => synthCon({ environment: 'prod', proveedorListasCautela: 'externo' }), /habilitarNatEgress/);
-  throws(() => synthCon({ ...base, proveedorListasCautela: 'deshabilitado', tusdatosUrl: 'http://docs.tusdatos.co' }), /sandbox/);
 });
 
 test('producción: encender Tusdatos solo cambia el parámetro del proveedor y enciende el trabajador', () => {

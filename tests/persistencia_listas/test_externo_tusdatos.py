@@ -428,6 +428,15 @@ def test_el_acceso_del_portal_basta_para_todas_las_funciones_de_listas(externo):
     assert all(capacidades[c] for c in ("consultar", "historial", "revisar", "forzar", "ver_pdf_proveedor"))
 
 
+def test_disponibilidad_avisa_si_tusdatos_esta_en_su_sandbox(externo):
+    """El fixture `externo` usa el sandbox: el portal debe avisar que los resultados son de ejemplo."""
+    assert externo.cliente.get("/api/listas/disponibilidad").json()["sandbox"] is True
+
+
+def test_disponibilidad_no_marca_sandbox_con_el_servicio_real(produccion):
+    assert produccion.cliente.get("/api/listas/disponibilidad").json()["sandbox"] is False
+
+
 def test_cada_acceso_solo_alcanza_los_expedientes_de_su_tipo(externo):
     """El expediente de prueba es de un cliente: quien solo tiene acceso a proveedores no lo alcanza."""
     proveedores = {"Authorization": f"Bearer {externo.token(acceso=('acceso_proveedores',))}"}

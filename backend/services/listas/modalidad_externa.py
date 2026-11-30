@@ -164,6 +164,13 @@ class ModalidadExterna:
                 self._clientes[entorno] = ClienteTusdatos(self._configuracion(entorno))
         return self._clientes[entorno]
 
+    def es_sandbox(self, entorno) -> bool:
+        """True si la consulta va al ambiente de pruebas de Tusdatos: resultados de ejemplo, sin créditos."""
+        try:
+            return bool(getattr(self.cliente(entorno).configuracion, "es_sandbox", False))
+        except ListasNoDisponibles:
+            return False
+
     def disponible(self, entorno):
         if self._fabrica is not None:
             return True

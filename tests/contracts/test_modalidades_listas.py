@@ -69,7 +69,8 @@ def test_externo_sin_configuracion_de_tusdatos_no_esta_disponible(monkeypatch):
     monkeypatch.setenv("LISTAS_TUSDATOS_USUARIO", "pruebas")
     monkeypatch.setenv("LISTAS_TUSDATOS_CLAVE", "password")
     assert isinstance(modalidad_disponible(configuracion("externo"), "development"), ModalidadExterna)
-    assert modalidad_disponible(configuracion("externo"), "production") is None  # producción rechaza el sandbox
+    # Producción admite el sandbox desde el 2026-11-30 (para probar sin créditos; el portal avisa).
+    assert isinstance(modalidad_disponible(configuracion("externo"), "production"), ModalidadExterna)
 
 
 def test_manifiesto_simulado_conserva_su_forma_y_huella():
@@ -136,7 +137,7 @@ def test_modalidad_nueva_se_conecta_solo_registrandola(monkeypatch):
     assert comun.crear("exp-1", solicitud_20(), "clave-1").consulta_id == "id-externo" and nueva.creadas == ["clave-1"]
     assert disponibilidad(comun) == {"consultar": True, "historial": False, "revisar": False,
                                      "implementacion": "externo", "version_contrato": "2.0",
-                                     "forzar": False, "ver_pdf_proveedor": False}
+                                     "forzar": False, "ver_pdf_proveedor": False, "sandbox": False}
     assert modalidad_de_consulta(admitida("externo")) is nueva
 
 

@@ -52,10 +52,11 @@ class ConfiguracionTusdatos:
         return urlsplit(self.url_base).hostname == HOST_SANDBOX
 
     def validar_entorno(self, entorno: str) -> None:
-        # Producción acepta API Token (preferido) o usuario y clave (Basic Auth): la cuenta demo no
-        # pudo crear tokens (403), así que no se depende de que Tusdatos los habilite en el plan.
-        if entorno == "production" and self.es_sandbox:
-            raise ListasNoDisponibles("Producción no puede usar el sandbox de Tusdatos")
+        """Producción acepta API Token (preferido) o usuario y clave (Basic Auth): la cuenta demo no
+        pudo crear tokens (403), así que no se depende de que Tusdatos los habilite en el plan.
+
+        Desde el 2026-11-30 producción también admite el sandbox, para probar el flujo sin gastar
+        créditos. El portal avisa entonces que los resultados son de ejemplo (`es_sandbox`)."""
 
     @classmethod
     def desde_entorno(cls, entorno: str) -> "ConfiguracionTusdatos":
