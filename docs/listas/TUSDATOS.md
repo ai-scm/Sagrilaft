@@ -166,6 +166,13 @@ Una consulta que se envió a Tusdatos pero cuya respuesta se perdió (caída de 
 reinicio del servidor) queda **indeterminada** y no se repite sola, porque pudo haber
 gastado el crédito. Hay que revisarla y, si hace falta, forzar una nueva.
 
+Si Tusdatos da la consulta por terminada pero luego no entrega su reporte (`report_json`
+responde 400 «reporte no encontrado»), la consulta también queda **indeterminada**, con
+el código `REPORTE_NO_ENTREGADO` y el mensaje «Tusdatos no entregó el reporte de esta
+consulta…». No hay resultados por fuente ni PDF oficial. El sandbox lo hace siempre con
+cédula de extranjería y pasaporte, porque solo tiene reportes de ejemplo para las cédulas
+111 a 113 y el NIT 900000152.
+
 ## Evidencias
 
 - **PDF oficial de Tusdatos:** es el reporte oficial del proveedor y la descarga principal
