@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { etiquetaLista } from './presentacionListas';
+import { AVISO_CONSULTA_SANDBOX, ambientesTusdatos, etiquetaLista } from './presentacionListas';
 import './ResultadoConsultaListas.css';
 import './ResultadoTusdatos.css';
 
@@ -157,6 +157,8 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
   const sinReporte = !!consulta.error && !consulta.fuentes.length;
   return <div className="listas-resultado tusdatos-resultado">
     <h4>{etiquetaLista(consulta.estado_ejecucion)}</h4>
+    {consulta.ambiente_proveedor === 'sandbox'
+      && <p role="alert" className="listas-simulado tusdatos-sandbox"><strong>CONSULTA DE PRUEBA.</strong> {AVISO_CONSULTA_SANDBOX}</p>}
     <p>{consulta.conclusion_busqueda === 'CON_CANDIDATOS'
       ? `Tusdatos informa registros en ${conRegistro} ${conRegistro === 1 ? 'fuente' : 'fuentes'}. Cada registro requiere revisión humana.`
       : etiquetaLista(consulta.conclusion_busqueda)}</p>
@@ -166,6 +168,7 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
         ['Nombre según Tusdatos', consulta.titular_nombre],
         ['Documento validado', validado === null || validado === undefined ? 'No aplica' : (validado ? 'Sí' : 'No')],
         ['Sujeto consultado', etiquetaLista(consulta.contexto.sujeto_rol)],
+        ['Ambiente de Tusdatos', ambientesTusdatos[consulta.ambiente_proveedor]],
         ['Fecha de consulta', consulta.fecha_inicio && new Date(consulta.fecha_inicio).toLocaleString()],
         ['Nivel informado por Tusdatos', consulta.nivel_informado_proveedor && `${consulta.nivel_informado_proveedor} (lo configura la cuenta; solo referencia)`],
         ['Consulta', consulta.consulta_id],

@@ -180,8 +180,9 @@ export default function ConsultasListas({ expediente, enModal = false }) {
     <h3 className="listas-panel__titulo">Consultas de listas cautelares</h3>
     <p className="listas-aviso">Las coincidencias requieren revisión humana. No determinan aprobación, rechazo ni nivel de riesgo.</p>
     {capacidades.implementacion === 'simulado' && <p className="listas-simulado"><strong>SIMULADO: datos ficticios, sin consulta OFAC.</strong></p>}
-    {capacidades.sandbox && <p role="alert" className="listas-simulado"><strong>Tusdatos en modo de pruebas (sandbox): los resultados son
-      de ejemplo y no corresponden a personas ni empresas reales. Solo responde a los documentos de prueba de Tusdatos. No se gastan créditos.</strong></p>}
+    {capacidades.sandbox && <p role="alert" className="listas-simulado"><strong>Tusdatos está en modo de pruebas (sandbox): las consultas nuevas
+      dan resultados de ejemplo que no corresponden a personas ni empresas reales. Solo responde a los documentos de prueba de Tusdatos. No se gastan créditos.
+      Cada consulta del historial indica en qué ambiente se hizo.</strong></p>}
     {capacidades.implementacion === 'externo' && <p className="listas-nota">Consulta en proveedor externo: cada consulta nueva consume créditos. Si el mismo documento se consultó en este expediente en las últimas 6 horas, se reutiliza esa consulta.</p>}
     {error && <p role="alert" className="listas-error">{error}</p>}{aviso && <p role="status" className="listas-ok">{aviso}</p>}
     {fallosSeguimiento > 0 && <p role="alert" className="listas-error">{fallosSeguimiento < 3
@@ -200,6 +201,7 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       <ul className="listas-historial">{paginacionHistorial.elementosPagina.map(c => <li key={c.consulta_id}><button type="button" className="listas-item" aria-current={consulta?.consulta_id === c.consulta_id} onClick={() => ver(c.consulta_id)}>
         {(capacidades.implementacion === 'externo' && c.documento) || c.sujeto_rol} · <span className="listas-estado" data-estado={c.estado}>{etiquetas[c.estado]}</span> · {new Date(c.creado_en).toLocaleString()}
         {c.recupera && <> · <span title="Tusdatos volvió a consultar, sin gastar crédito, las fuentes que fallaron en la consulta anterior">recarga automática</span></>}
+        {c.ambiente_proveedor === 'sandbox' && <> · <span className="listas-marca-sandbox" title="Hecha con el ambiente de pruebas de Tusdatos: resultado de ejemplo">PRUEBA (sandbox)</span></>}
       </button></li>)}</ul>
       <ControlsPaginacion
         {...paginacionHistorial}

@@ -14,6 +14,16 @@ export const etiquetasListas = {
   campos_exigidos: 'Criterios exigidos', observacion: 'Observación',
 };
 
+// Ambiente de Tusdatos de cada consulta, fijado al admitirla. No depende de la configuración actual.
+export const ambientesTusdatos = {
+  sandbox: 'Pruebas (sandbox): resultado de ejemplo',
+  produccion: 'Servicio real',
+  pruebas: 'Simulación de pruebas automáticas',
+};
+
+export const AVISO_CONSULTA_SANDBOX = 'Consulta de prueba hecha con el ambiente de pruebas (sandbox) de Tusdatos: '
+  + 'el resultado es de ejemplo, no corresponde a una persona ni a una empresa real y no sirve como evidencia de cumplimiento.';
+
 export function etiquetaLista(valor) {
   return etiquetasListas[valor] ?? String(valor ?? 'No informado').replaceAll('_', ' ');
 }
