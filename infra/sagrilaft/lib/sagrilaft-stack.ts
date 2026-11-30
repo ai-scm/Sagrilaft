@@ -153,12 +153,11 @@ export class SagrilaftStack extends cdk.Stack {
     if (!/^(https:\/\/[A-Za-z0-9.-]+|http:\/\/docs\.tusdatos\.co)$/.test(tusdatosUrl)) {
       throw new Error('tusdatosUrl invalida: use https://<host> o el sandbox http://docs.tusdatos.co, sin ruta.');
     }
-    if (ambiente === 'prod' && tusdatosUrl === 'http://docs.tusdatos.co') {
-      throw new Error('El ambiente prod no permite el sandbox de Tusdatos.');
-    }
+    // Desde el 2026-11-30 producción admite el sandbox de Tusdatos (-c tusdatosUrl=http://docs.tusdatos.co)
+    // para probar el flujo sin gastar créditos; el portal avisa que los resultados son de ejemplo.
     // Producción admite Tusdatos (externo) desde el 2026-11-27, pero sus scripts siguen con
     // `deshabilitado`: se enciende pasando -c proveedorListasCautela=externo al desplegar, con el
-    // secreto sagrilaft/prod/tusdatos_credentials ya relleno. El simulador y el sandbox siguen prohibidos.
+    // secreto sagrilaft/prod/tusdatos_credentials ya relleno. El simulador sigue prohibido.
     if (proveedorListasCautela === 'sagrilaft' && ['staging', 'prod'].includes(ambiente) && !habilitarNatEgress) {
       throw new Error(
         'La modalidad externa necesita salida a Internet para llegar a Tusdatos: use -c habilitarNatEgress=true.',

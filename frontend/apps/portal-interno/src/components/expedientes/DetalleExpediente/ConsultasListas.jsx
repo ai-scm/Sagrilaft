@@ -180,6 +180,8 @@ export default function ConsultasListas({ expediente, enModal = false }) {
     <h3 className="listas-panel__titulo">Consultas de listas cautelares</h3>
     <p className="listas-aviso">Las coincidencias requieren revisión humana. No determinan aprobación, rechazo ni nivel de riesgo.</p>
     {capacidades.implementacion === 'simulado' && <p className="listas-simulado"><strong>SIMULADO: datos ficticios, sin consulta OFAC.</strong></p>}
+    {capacidades.sandbox && <p role="alert" className="listas-simulado"><strong>Tusdatos en modo de pruebas (sandbox): los resultados son
+      de ejemplo y no corresponden a personas ni empresas reales. Solo responde a los documentos de prueba de Tusdatos. No se gastan créditos.</strong></p>}
     {capacidades.implementacion === 'externo' && <p className="listas-nota">Consulta en proveedor externo: cada consulta nueva consume créditos. Si el mismo documento se consultó en este expediente en las últimas 6 horas, se reutiliza esa consulta.</p>}
     {error && <p role="alert" className="listas-error">{error}</p>}{aviso && <p role="status" className="listas-ok">{aviso}</p>}
     {fallosSeguimiento > 0 && <p role="alert" className="listas-error">{fallosSeguimiento < 3

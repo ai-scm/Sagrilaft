@@ -51,9 +51,10 @@ def test_configuracion_invalida_no_arranca(cambios):
         configuracion(**cambios)
 
 
-def test_produccion_rechaza_el_sandbox_y_acepta_token_o_usuario_y_clave():
-    with pytest.raises(ListasNoDisponibles, match="sandbox"):
-        configuracion().validar_entorno("production")
+def test_produccion_acepta_sandbox_token_o_usuario_y_clave():
+    # Sandbox en producción (2026-11-30): para probar sin gastar créditos; el portal avisa.
+    configuracion().validar_entorno("production")
+    assert configuracion().es_sandbox and not configuracion(url_base="https://dash-board.tusdatos.co").es_sandbox
     # Usuario y clave (Basic Auth): la cuenta demo no pudo crear API Tokens.
     configuracion(url_base="https://dash-board.tusdatos.co").validar_entorno("production")
     ConfiguracionTusdatos(url_base="https://dash-board.tusdatos.co", token="api_td_x").validar_entorno("production")

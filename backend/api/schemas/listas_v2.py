@@ -70,6 +70,7 @@ class DisponibilidadListas(BaseModel):
     version_contrato: Literal["2.0", "2.1"] | None = None
     forzar: bool = False
     ver_pdf_proveedor: bool = False
+    sandbox: bool = False  # Tusdatos en su ambiente de pruebas: resultados de ejemplo, sin créditos
 
 
 class RevisionRegistrada(BaseModel):

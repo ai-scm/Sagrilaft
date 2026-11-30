@@ -320,6 +320,16 @@ registrar revisiones y forzar una consulta nueva. Cada persona solo alcanza los 
 su tipo de acceso: quien tiene solo `acceso_clientes` no ve ni consulta expedientes de
 proveedores, y al revés. No hacen falta los roles `listas_operador` ni `listas_revisor`.
 
+## Tusdatos en producción contra el sandbox (modo de pruebas)
+
+Desde el 2026-11-30 producción puede usar el ambiente de pruebas de Tusdatos para probar el
+flujo sin gastar créditos: despliegue con `-c proveedorListasCautela=externo
+-c tusdatosUrl=http://docs.tusdatos.co` y el secreto `sagrilaft/prod/tusdatos_credentials` con
+el usuario y la clave de pruebas que publica Tusdatos. El portal muestra entonces un aviso fijo:
+los resultados son de ejemplo y solo responde a los documentos de prueba de Tusdatos (CC 111,
+112, 113…); cualquier documento real se rechaza. Para pasar al servicio real basta cambiar el
+secreto y `tusdatosUrl` (ver «Activar en producción»).
+
 ## Activar en producción
 
 El código queda listo: producción admite Tusdatos, pero sigue apagado (`deshabilitado`)
