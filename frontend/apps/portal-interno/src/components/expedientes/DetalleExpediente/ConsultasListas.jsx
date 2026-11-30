@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listas } from '../../../services/listas';
 import ResultadoConsultaListas from './ResultadoConsultaListas';
+import ResultadoTusdatos, { opcionesRevisionTusdatos } from './ResultadoTusdatos';
 import ConsultaForm from './ConsultaForm';
 import RevisionHistorial from './RevisionHistorial';
 import { etiquetasListas as etiquetas } from './presentacionListas';
@@ -11,9 +12,17 @@ import '../../modals/Modals.css';
 import './ConsultasListas.css';
 
 const pendientes = new Set(['PENDIENTE', 'EN_CURSO']);
+const CONTRATO_TUSDATOS = 'tusdatos-1';
+
+// Coincidencias que se pueden revisar una por una, según el formato del resultado.
+function opcionesRevision(consulta) {
+  if (consulta.version_contrato === CONTRATO_TUSDATOS) return opcionesRevisionTusdatos(consulta);
+  return (consulta.candidatos ?? []).map(c => ({ id: c.id, etiqueta: c.nombre_principal }));
+}
 const AVISO_REUTILIZADA = 'Ya había una consulta de este documento en las últimas 6 horas en este expediente; se muestra esa y no se consumió otro crédito.';
 
-function avisoAdmision(respuesta, ambos) {
+function avisoAdmision(respuesta, ambos, externo) {
+  if (!ambos && externo && !respuesta.reutilizada) return 'Reporte solicitado. El resultado aparece en el historial en unos minutos.';
   if (!ambos) return respuesta.reutilizada ? AVISO_REUTILIZADA : 'Consulta registrada.';
   const partes = respuesta.no_consultados.map(s => `${s.sujeto_rol}: ${s.motivo}`);
   const reutilizadas = respuesta.consultas.filter(c => c.reutilizada).map(c => c.sujeto_rol);
@@ -120,7 +129,7 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       sessionStorage.setItem(almacenamiento, JSON.stringify({ operacion, clave }));
       const respuesta = ambos ? await listas.grupo(expediente.id, clave) : await listas.crear(expediente.id, datos, clave);
       sessionStorage.removeItem(almacenamiento);
-      setAviso(avisoAdmision(respuesta, ambos));
+      setAviso(avisoAdmision(respuesta, ambos, capacidades.implementacion === 'externo'));
       if (capacidades.historial) {
         await cargar();
         const id = ambos ? respuesta.consultas[0]?.consulta_id : respuesta.consulta_id;
@@ -128,7 +137,7 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       }
     } catch (e) { setError(e.message); }
     finally { setOcupado(false); }
-  }, [capacidades.version_contrato, capacidades.historial, expediente.id, cargar, ver]);
+  }, [capacidades.version_contrato, capacidades.historial, capacidades.implementacion, expediente.id, cargar, ver]);
 
   // Consulta nueva del mismo sujeto aunque haya una reciente: gasta un crédito del proveedor.
   const forzarActualizacion = useCallback(async function forzarActualizacion(actual) {
@@ -165,10 +174,14 @@ export default function ConsultasListas({ expediente, enModal = false }) {
   }, []);
 
   const consulta = detalle?.consulta;
+  const opciones = useMemo(() => (consulta ? opcionesRevision(consulta) : []), [consulta]);
+  const etiquetaAlcance = useMemo(() => new Map(opciones.map(o => [o.id, o.etiqueta])), [opciones]);
   return <section id="consultas-listas" aria-label="Consultas de listas" className={`listas-panel${enModal ? ' listas-en-modal' : ''}`}>
     <h3 className="listas-panel__titulo">Consultas de listas cautelares</h3>
     <p className="listas-aviso">Las coincidencias requieren revisión humana. No determinan aprobación, rechazo ni nivel de riesgo.</p>
     {capacidades.implementacion === 'simulado' && <p className="listas-simulado"><strong>SIMULADO: datos ficticios, sin consulta OFAC.</strong></p>}
+    {capacidades.sandbox && <p role="alert" className="listas-simulado"><strong>Tusdatos en modo de pruebas (sandbox): los resultados son
+      de ejemplo y no corresponden a personas ni empresas reales. Solo responde a los documentos de prueba de Tusdatos. No se gastan créditos.</strong></p>}
     {capacidades.implementacion === 'externo' && <p className="listas-nota">Consulta en proveedor externo: cada consulta nueva consume créditos. Si el mismo documento se consultó en este expediente en las últimas 6 horas, se reutiliza esa consulta.</p>}
     {error && <p role="alert" className="listas-error">{error}</p>}{aviso && <p role="status" className="listas-ok">{aviso}</p>}
     {fallosSeguimiento > 0 && <p role="alert" className="listas-error">{fallosSeguimiento < 3
@@ -185,7 +198,7 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       {!!legado?.validaciones?.length && <details><summary>Antecedentes de listas del circuito anterior</summary><p>Información heredada sin versiones verificables; no constituye una nueva decisión.</p><ul>{legado.validaciones.map((v, i) => <li key={i}>{v.campo}: {v.resultado_original}. {v.detalle}</li>)}</ul></details>}
       {!historial.length && <p className="listas-vacio">No hay consultas registradas en el módulo nuevo.</p>}
       <ul className="listas-historial">{paginacionHistorial.elementosPagina.map(c => <li key={c.consulta_id}><button type="button" className="listas-item" aria-current={consulta?.consulta_id === c.consulta_id} onClick={() => ver(c.consulta_id)}>
-        {c.sujeto_rol} · <span className="listas-estado" data-estado={c.estado}>{etiquetas[c.estado]}</span> · {new Date(c.creado_en).toLocaleString()}
+        {(capacidades.implementacion === 'externo' && c.documento) || c.sujeto_rol} · <span className="listas-estado" data-estado={c.estado}>{etiquetas[c.estado]}</span> · {new Date(c.creado_en).toLocaleString()}
         {c.recupera && <> · <span title="Tusdatos volvió a consultar, sin gastar crédito, las fuentes que fallaron en la consulta anterior">recarga automática</span></>}
       </button></li>)}</ul>
       <ControlsPaginacion
@@ -201,17 +214,22 @@ export default function ConsultasListas({ expediente, enModal = false }) {
         <button type="button" className="btn-modal btn-modal-secondary" onClick={cerrarDetalle}>✕ Cerrar</button>
       </div>
       {pendientes.has(consulta.estado_ejecucion) && <p role="status" className="listas-progreso">La consulta se está procesando. Esta pantalla se actualiza sola.</p>}
-      <ResultadoConsultaListas consulta={consulta} descargar={descargar} puedeVerPdfProveedor={!!capacidades.ver_pdf_proveedor} />
+      {consulta.version_contrato === CONTRATO_TUSDATOS
+        ? <ResultadoTusdatos consulta={consulta} descargar={descargar} puedeVerPdfProveedor={!!capacidades.ver_pdf_proveedor} />
+        : <ResultadoConsultaListas consulta={consulta} descargar={descargar} puedeVerPdfProveedor={!!capacidades.ver_pdf_proveedor} />}
       {capacidades.forzar && consulta.implementacion === 'externo' && !pendientes.has(consulta.estado_ejecucion) && (
         <button type="button" className="btn-modal btn-modal-secondary" disabled={ocupado} onClick={() => forzarActualizacion(consulta)}>Forzar actualización</button>
       )}
       <h4>Revisiones humanas</h4>
       {!detalle.revisiones.length && <p className="listas-vacio">Aún no hay revisiones humanas registradas.</p>}
-      <ul className="listas-revisiones">{detalle.revisiones.map(r => <li key={r.id}>{r.resultado}: {r.justificacion}{r.revision_previa_id && ' (corrección de revisión anterior)'}</li>)}</ul>
+      <ul className="listas-revisiones">{detalle.revisiones.map(r => <li key={r.id}>
+        {r.coincidencia_id && <strong>{etiquetaAlcance.get(r.coincidencia_id) ?? 'Registro'} — </strong>}
+        {r.resultado}: {r.justificacion}{r.revision_previa_id && ' (corrección de revisión anterior)'}
+      </li>)}</ul>
       {capacidades.revisar && !pendientes.has(consulta.estado_ejecucion) && (
         <RevisionHistorial
           key={consulta.consulta_id}
-          consulta={consulta}
+          opciones={opciones}
           revisiones={detalle.revisiones}
           ocupado={ocupado}
           onRevisar={revisar}

@@ -105,6 +105,15 @@ export class SagrilaftStack extends cdk.Stack {
       throw new Error(`proveedorListasCautela desconocido: ${listasSolicitada}. Use deshabilitado, simulado (dummy) o externo (sagrilaft).`);
     }
     const sagrilaftApiUrl = String(this.node.tryGetContext('sagrilaftApiUrl') ?? '');
+    // Zoho Sign en modo prueba (testing=true): documentos con marca de agua, sin validez legal
+    // y sin gastar créditos. Por defecto, real solo en prod; -c zohoSignTesting=true lo mantiene
+    // en prueba también allí mientras se terminan las validaciones.
+    const zohoSignTestingRaw = String(
+      this.node.tryGetContext('zohoSignTesting') ?? (ambiente === 'prod' ? 'false' : 'true'),
+    ).toLowerCase();
+    if (!['true', 'false'].includes(zohoSignTestingRaw)) {
+      throw new Error(`zohoSignTesting invalido: ${zohoSignTestingRaw}. Use true o false.`);
+    }
     // Tusdatos: producción usa HTTPS; el sandbox público (HTTP, sin créditos) solo fuera de prod.
     const tusdatosUrl = String(this.node.tryGetContext('tusdatosUrl') ?? 'https://dash-board.tusdatos.co').replace(/\/+$/, '');
     // Una copia por servicio: es lo que corre hoy en staging y producción (plan de
@@ -144,13 +153,11 @@ export class SagrilaftStack extends cdk.Stack {
     if (!/^(https:\/\/[A-Za-z0-9.-]+|http:\/\/docs\.tusdatos\.co)$/.test(tusdatosUrl)) {
       throw new Error('tusdatosUrl invalida: use https://<host> o el sandbox http://docs.tusdatos.co, sin ruta.');
     }
-    if (ambiente === 'prod' && tusdatosUrl === 'http://docs.tusdatos.co') {
-      throw new Error('El ambiente prod no permite el sandbox de Tusdatos.');
-    }
-    if (proveedorListasCautela === 'sagrilaft' && ambiente === 'prod') {
-      // El backend (validar_entorno) también lo rechaza: habilitarlo es la decisión de la Fase 8.
-      throw new Error('El ambiente prod mantiene las listas deshabilitadas hasta aprobar su salida a producción.');
-    }
+    // Desde el 2026-11-30 producción admite el sandbox de Tusdatos (-c tusdatosUrl=http://docs.tusdatos.co)
+    // para probar el flujo sin gastar créditos; el portal avisa que los resultados son de ejemplo.
+    // Producción admite Tusdatos (externo) desde el 2026-11-27, pero sus scripts siguen con
+    // `deshabilitado`: se enciende pasando -c proveedorListasCautela=externo al desplegar, con el
+    // secreto sagrilaft/prod/tusdatos_credentials ya relleno. El simulador sigue prohibido.
     if (proveedorListasCautela === 'sagrilaft' && ['staging', 'prod'].includes(ambiente) && !habilitarNatEgress) {
       throw new Error(
         'La modalidad externa necesita salida a Internet para llegar a Tusdatos: use -c habilitarNatEgress=true.',
@@ -200,6 +207,7 @@ export class SagrilaftStack extends cdk.Stack {
       proveedorListasCautela,
       sagrilaftApiUrl,
       tusdatosUrl,
+      zohoSignTesting: zohoSignTestingRaw === 'true',
       redesProxyConfiables: networking.vpc.vpcCidrBlock,
     });
 

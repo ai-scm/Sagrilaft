@@ -38,11 +38,12 @@ test('staging: habilitar dummy solo cambia el parámetro del proveedor y enciend
   deepEqual(after, before);
 });
 
-test('comandos de staging usan dummy y comandos de producción mantienen deshabilitado', () => {
+test('comandos de staging usan el sandbox de Tusdatos y los de producción mantienen deshabilitado', () => {
   const { scripts } = JSON.parse(readFileSync(join(__dirname, '../package.json'), 'utf8'));
   for (const action of ['synth', 'diff', 'deploy', 'deploy:staging:bootstrap']) {
     const key = action.includes(':') ? action : `${action}:staging`;
-    equal(scripts[key].includes('-c proveedorListasCautela=dummy'), true, key);
+    equal(scripts[key].includes('-c proveedorListasCautela=externo -c tusdatosUrl=http://docs.tusdatos.co'), true, key);
+    equal(scripts[key].includes('-c habilitarNatEgress=true'), true, key);
   }
   for (const key of ['synth:prod', 'diff:prod', 'deploy:prod', 'deploy:prod:bootstrap']) {
     equal(scripts[key].includes('-c proveedorListasCautela=deshabilitado'), true, key);
@@ -124,10 +125,34 @@ test('URL de Tusdatos inválida o modalidad desconocida no sintetizan', () => {
   throws(() => synthCon({ proveedorListasCautela: 'tusdatos' }), /desconocido/);
 });
 
-test('producción: deshabilitado por defecto y rechaza la modalidad externa y el sandbox', () => {
+test('producción: deshabilitado por defecto; admite Tusdatos real o su sandbox, pero no sin salida a Internet', () => {
   const base = { environment: 'prod', habilitarNatEgress: 'true' };
   equal(parametro(synthCon(base), '/sagrilaft/prod/config/PROVEEDOR_LISTAS_CAUTELA'), 'deshabilitado');
-  throws(() => synthCon({ ...base, proveedorListasCautela: 'externo' }), /prod mantiene las listas deshabilitadas/);
-  throws(() => synthCon({ ...base, proveedorListasCautela: 'sagrilaft' }), /prod mantiene las listas deshabilitadas/);
-  throws(() => synthCon({ ...base, proveedorListasCautela: 'deshabilitado', tusdatosUrl: 'http://docs.tusdatos.co' }), /sandbox/);
+  const encendida = synthCon({ ...base, proveedorListasCautela: 'externo' });
+  equal(parametro(encendida, '/sagrilaft/prod/config/PROVEEDOR_LISTAS_CAUTELA'), 'sagrilaft');
+  equal(parametro(encendida, '/sagrilaft/prod/config/LISTAS_TUSDATOS_URL'), 'https://dash-board.tusdatos.co');
+  const sandbox = synthCon({ ...base, proveedorListasCautela: 'externo', tusdatosUrl: 'http://docs.tusdatos.co' });
+  equal(parametro(sandbox, '/sagrilaft/prod/config/LISTAS_TUSDATOS_URL'), 'http://docs.tusdatos.co');
+  throws(() => synthCon({ environment: 'prod', proveedorListasCautela: 'externo' }), /habilitarNatEgress/);
+});
+
+test('producción: encender Tusdatos solo cambia el parámetro del proveedor y enciende el trabajador', () => {
+  const base = { environment: 'prod', habilitarNatEgress: 'true' };
+  const antes = synthCon({ ...base, proveedorListasCautela: 'deshabilitado' });
+  const despues = synthCon({ ...base, proveedorListasCautela: 'externo' });
+  const cambiados = Object.keys(despues.Resources).filter(key =>
+    JSON.stringify(antes.Resources[key]) !== JSON.stringify(despues.Resources[key]));
+  deepEqual(cambiados.map(key => despues.Resources[key].Type).sort(), ['AWS::ECS::Service', 'AWS::SSM::Parameter']);
+});
+
+test('staging: pasar del simulador al sandbox de Tusdatos solo cambia dos parámetros', () => {
+  const antes = synthCon({ proveedorListasCautela: 'dummy', habilitarNatEgress: 'true' });
+  const despues = synthCon({ proveedorListasCautela: 'externo', habilitarNatEgress: 'true', tusdatosUrl: 'http://docs.tusdatos.co' });
+  const cambiados = Object.keys(despues.Resources).filter(key =>
+    JSON.stringify(antes.Resources[key]) !== JSON.stringify(despues.Resources[key]));
+  deepEqual(cambiados.map(key => despues.Resources[key].Properties.Name).sort(), [
+    '/sagrilaft/staging/config/LISTAS_TUSDATOS_URL',
+    '/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA',
+  ]);
+  equal(parametro(despues, '/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA'), 'sagrilaft');
 });

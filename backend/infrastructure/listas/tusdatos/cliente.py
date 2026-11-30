@@ -1,4 +1,4 @@
-"""Cliente HTTP de Tusdatos: verificar documento, lanzar, estado, reporte JSON, PDF, capturas, recarga, historial y salud.
+"""Cliente HTTP de Tusdatos: lanzar, estado, reporte JSON, PDF, capturas, recarga, historial y salud.
 
 Solo conoce el protocolo. No decide qué fuentes interesan ni interpreta coincidencias:
 eso lo hace el adaptador de listas. Reglas que aplica:
@@ -101,37 +101,6 @@ class EstadoFuente:
 
 
 @dataclass(frozen=True)
-class VerificacionDocumento:
-    """Respuesta de verify/nit o verify/ce, sin nombres ni datos personales.
-
-    `estado` es el que informa la fuente oficial («ACTIVA», «VIGENTE», «CANCELADA»…);
-    `avisos` son los `findings` de Tusdatos («Nit no encontrado», «Cédula no vigente»).
-    """
-    estado: str | None
-    avisos: tuple[str, ...]
-
-    @property
-    def no_encontrado(self) -> bool:
-        return any("no encontrad" in a.casefold() or "no se encuentra" in a.casefold()
-                   or "no registrad" in a.casefold() for a in self.avisos)
-
-    @property
-    def vigente(self) -> bool | None:
-        """False si el documento existe pero no está vigente o activo; None si no se sabe."""
-        if self.no_encontrado:
-            return None
-        if any("no vigente" in a.casefold() for a in self.avisos):
-            return False
-        if not self.estado:
-            return None
-        return self.estado.strip().upper() in ESTADOS_VIGENTES
-
-
-# Estados de cámara de comercio (NIT) y Migración (CE) que cuentan como vigentes.
-ESTADOS_VIGENTES = frozenset({"ACTIVA", "ACTIVO", "VIGENTE"})
-
-
-@dataclass(frozen=True)
 class ConsultaPrevia:
     """Una consulta del historial de la cuenta (`/api/v1/checks`)."""
     reporte_id: str
@@ -227,44 +196,6 @@ class ClienteTusdatos:
 
     # ── Operaciones ───────────────────────────────────────────────────────────
 
-    def verificar_documento(self, tipo_documento: str, numero: str,
-                            fecha_expedicion: date | None = None) -> VerificacionDocumento:
-        """Valida un NIT (cámaras de comercio) o una CE (Migración Colombia) antes de consultar.
-
-        Puede gastar crédito según el plan: nunca se reintenta sola.
-        """
-        documento = limpiar_documento(numero)
-        if not documento.isdigit():
-            raise ValueError("Número de documento no válido para el tipo")
-        if tipo_documento == "NIT":
-            ruta, cuerpo = "/api/launch/verify/nit", {"nit": int(documento)}
-        elif tipo_documento == "CE":
-            if fecha_expedicion is None:
-                raise ValueError("Cédula de extranjería requiere fecha de expedición")
-            ruta, cuerpo = "/api/launch/verify/ce", {"ce": int(documento),
-                                                      "fecha_expedicion": fecha_expedicion.strftime("%d/%m/%Y")}
-        else:
-            raise ValueError("Solo se verifican NIT y cédula de extranjería")
-        respuesta = self._llamar("verificar", "POST", ruta, json=cuerpo, reintentos=0)
-        self._exigir(respuesta, "verificar", {200})
-        datos = self._json(respuesta, "verificar")
-        avisos = datos.get("findings") or []
-        if not isinstance(avisos, list):
-            raise RespuestaInesperada("verificar", 200, "Lista de avisos no válida")
-        avisos = [a.strip() for a in avisos if isinstance(a, str) and a.strip()]
-        fuente = datos.get("data") if isinstance(datos.get("data"), dict) else {}
-        estado = fuente.get("estado")
-        verificacion = VerificacionDocumento(estado=estado.strip() if isinstance(estado, str) and estado.strip() else None,
-                                             avisos=tuple(avisos))
-        error = datos.get("error")
-        if isinstance(error, str) and error.strip():
-            # El aviso puede venir en `error` en vez de `findings`; cualquier otro error no se interpreta.
-            con_error = VerificacionDocumento(estado=verificacion.estado, avisos=(*avisos, error.strip()))
-            if not (con_error.no_encontrado or con_error.vigente is False):
-                raise RespuestaInesperada("verificar", 200, "Tusdatos informó un error en la verificación")
-            return con_error
-        return verificacion
-
     def lanzar(self, tipo_documento: str, numero: str, *, nombre: str | None = None,
                fecha_expedicion: date | None = None, forzar: bool = False, referencia: str | None = None) -> Lanzamiento:
         if tipo_documento not in TIPOS_DOCUMENTO:
@@ -276,7 +207,11 @@ class ClienteTusdatos:
             raise ValueError("Pasaporte requiere el nombre completo")
         if tipo_documento == "CE" and fecha_expedicion is None:
             raise ValueError("Cédula de extranjería requiere fecha de expedición")
-        cuerpo = {"doc": documento, "typedoc": tipo_documento, "force": bool(forzar)}
+        cuerpo = {"doc": documento, "typedoc": tipo_documento}
+        if tipo_documento == "CC":
+            # Tusdatos: `force` es «válido únicamente» para cédula de ciudadanía (su caché de 6 h).
+            # CE, NIT y pasaporte se consultan siempre desde cero, así que no se envía.
+            cuerpo["force"] = bool(forzar)
         if tipo_documento == "PP":
             cuerpo["name"] = nombre.strip()
         if fecha_expedicion is not None:
@@ -413,8 +348,17 @@ class ClienteTusdatos:
     def creditos_restantes(self) -> int | None:
         respuesta = self._llamar("plan", "GET", "/api/plans", params={"exclude": "checks"})
         self._exigir(respuesta, "plan", {200})
-        cantidad = self._json(respuesta, "plan").get("amount")
-        return cantidad if isinstance(cantidad, int) else None
+        try:
+            datos = respuesta.json()
+        except ValueError:
+            raise RespuestaInesperada("plan", 200, "La respuesta no es JSON") from None
+        # Producción responde una lista (una fila por compra de créditos); el sandbox, un objeto.
+        # Con varias compras se suman los saldos de cada una.
+        planes = datos if isinstance(datos, list) else [datos]
+        cantidades = [p.get("amount") for p in planes if isinstance(p, dict)]
+        if not cantidades or not all(isinstance(c, int) and not isinstance(c, bool) for c in cantidades):
+            return None
+        return sum(cantidades)
 
     # ── Transporte ────────────────────────────────────────────────────────────
 
@@ -433,7 +377,7 @@ class ClienteTusdatos:
                     peticion.headers.pop("Authorization", None)
                     respuesta = self._http.send(peticion, auth=None)
                 else:
-                    respuesta = self._http.request(metodo, ruta, **opciones)
+                    respuesta = self._pedir_ajustando_barra(metodo, ruta, opciones)
             except _SIN_EFECTO:
                 error = ProveedorNoDisponible(operacion, detalle="No se pudo conectar")
             except httpx.HTTPError:
@@ -459,6 +403,24 @@ class ClienteTusdatos:
                 raise error
             self.dormir(0.5 * (2 ** intento))
         raise AssertionError("inalcanzable")  # pragma: no cover
+
+    def _pedir_ajustando_barra(self, metodo, ruta, opciones):
+        """Sigue una sola redirección 307/308 cuando solo agrega o quita la «/» final de la ruta.
+
+        Producción exige «/api/plans/» y «/api/v1/checks/»; el sandbox, sin barra. El servidor
+        redirige antes de atender la petición, así que repetirla no gasta crédito. Cualquier otra
+        redirección (otro host, otro esquema, otra ruta) se devuelve tal cual y falla en `_exigir`:
+        ni las credenciales ni el documento salen hacia otro destino.
+        """
+        respuesta = self._http.request(metodo, ruta, **opciones)
+        if respuesta.status_code not in (307, 308) or "location" not in respuesta.headers:
+            return respuesta
+        origen = respuesta.request.url
+        destino = origen.join(respuesta.headers["location"])
+        if ((destino.scheme, destino.host, destino.port) != (origen.scheme, origen.host, origen.port)
+                or destino.path == origen.path or destino.path.rstrip("/") != origen.path.rstrip("/")):
+            return respuesta
+        return self._http.request(metodo, destino.path, **opciones)
 
     def _medir(self, operacion, inicio, estado_http):
         exito = estado_http is not None and estado_http < 500

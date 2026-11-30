@@ -5,7 +5,7 @@ y Tusdatos simulado con las respuestas grabadas del sandbox. Sin red.
 """
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -16,7 +16,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from api import dependencias_listas
 from api.middleware import autenticacion
@@ -27,7 +27,7 @@ from infrastructure.listas.tusdatos.cliente import ClienteTusdatos
 from infrastructure.listas.tusdatos.configuracion import ConfiguracionTusdatos
 from infrastructure.persistencia.models import Formulario
 from infrastructure.persistencia.modelos_listas import (
-    ConsultaLista, EventoConsulta, EvidenciaConsulta, ProgresoConsultaExterna, TrabajoConsulta,
+    CoincidenciaLista, ConsultaLista, EventoConsulta, EvidenciaConsulta, ProgresoConsultaExterna, TrabajoConsulta,
 )
 from services.listas import modalidades
 from services.listas.modalidad_externa import ModalidadExterna
@@ -73,10 +73,10 @@ def externo(sesiones, tmp_path, monkeypatch):
                 razon_social="EMPRESA DE PRUEBAS S A S", numero_identificacion="900000152", tipo_identificacion="NIT",
                 nombre_representante="MIGUEL FERNANDO PEREZ GOMEZ", numero_doc_representante="111", tipo_doc_representante="CC"))
 
-    def token(*roles):
+    def token(*roles, acceso=("acceso_clientes",)):
         return jwt.encode({"sub": "persona-local", "iss": keycloak.issuer, "aud": "portal", "azp": "portal",
                            "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
-                           "realm_access": {"roles": ["acceso_clientes", *(roles or ("listas_revisor",))]}},
+                           "realm_access": {"roles": [*acceso, *(roles or ("listas_revisor",))]}},
                           clave, algorithm="RS256", headers={"kid": "clave-local"})
     cliente = TestClient(aplicacion)
     cliente.headers["Authorization"] = f"Bearer {token()}"
@@ -156,13 +156,19 @@ def test_cc_con_hallazgos_completa_y_solo_guarda_lo_aprobado(externo):
     procesar(externo)
     consulta = detalle(externo, consulta_id)
     assert consulta["estado_ejecucion"] == "COMPLETADA" and consulta["conclusion_busqueda"] == "CON_CANDIDATOS"
-    assert consulta["proveedor"] == "tusdatos" and len(consulta["cobertura"]) == 12  # 12 fuentes para cédula
-    assert {c["motivos"][0]["campo"] for c in consulta["candidatos"]} >= {"ofac", "peps", "procuraduria", "peps_funcion_publica"}
+    assert consulta["proveedor"] == "tusdatos" and consulta["version_contrato"] == "tusdatos-1"
+    assert len(consulta["fuentes"]) == 12  # 12 fuentes para cédula
+    assert {f["codigo"] for f in consulta["fuentes"] if f["estado"] == "CON_REGISTRO"} >= {
+        "ofac", "peps", "procuraduria", "peps_funcion_publica", "lista_onu", "policia"}
+    with externo.sesiones() as sesion:  # cada registro es una coincidencia revisable, también ONU y Policía
+        registros = sum(len(f["registros"]) for f in consulta["fuentes"])
+        assert sesion.scalar(select(func.count()).select_from(CoincidenciaLista)
+                             .where(CoincidenciaLista.consulta_id == UUID(consulta_id))) == registros
     assert [e["tipo"] for e in consulta["evidencias"]] == ["INFORME_INTERNO"]
-    # Un solo lanzamiento, con el documento limpio y sin fecha (solo CE la exige).
+    # Un solo lanzamiento, con el documento limpio y la fecha de expedición (opcional en CC).
     assert len(lanzamientos(externo)) == 1
     assert json.loads(lanzamientos(externo)[0].content) == {"doc": "111", "typedoc": "CC", "force": False,
-                                                            "webhook_reference": consulta_id}
+                                                            "fechaE": "01/12/2014", "webhook_reference": consulta_id}
     guardado = progreso(externo, consulta_id)
     assert guardado.etapa == "TERMINADA" and guardado.reporte_id == REPORTE_CC and len(guardado.huella_respuesta) == 64
     texto = json.dumps(guardado.respuesta_filtrada).casefold()
@@ -205,7 +211,7 @@ def test_grupo_empresa_y_representante_respeta_turno_de_5_segundos(externo):
     procesar(externo)
     assert len(lanzamientos(externo)) == 2
     empresa, persona = detalle(externo, consultas["CONTRAPARTE"]), detalle(externo, consultas["REPRESENTANTE"])
-    assert empresa["estado_ejecucion"] == "COMPLETADA" and len(empresa["cobertura"]) == 6
+    assert empresa["estado_ejecucion"] == "COMPLETADA" and len(empresa["fuentes"]) == 6
     assert persona["conclusion_busqueda"] == "CON_CANDIDATOS"
 
 
@@ -219,6 +225,62 @@ def test_recarga_gratuita_de_fuentes_con_error(externo):
     assert "RECARGA_FUENTES_EXTERNAS" in eventos(externo, consulta_id) and len(lanzamientos(externo)) == 1
 
 
+def test_cada_registro_de_tusdatos_se_revisa_por_separado(externo):
+    """ONU y Policía antes quedaban como «hallazgo sin estructura» y no admitían revisión individual."""
+    consulta_id = crear(externo, valor="111", fecha_expedicion="2014-12-01").json()["consulta_id"]
+    procesar(externo)
+    consulta = detalle(externo, consulta_id)
+    onu = next(f for f in consulta["fuentes"] if f["codigo"] == "lista_onu")["registros"][0]
+    assert onu["sin_detalle"] is True
+    respuesta = externo.cliente.post(f"/api/consultas-listas/{consulta_id}/revisiones", json={
+        "resultado": "DESCARTADA", "justificacion": "Homónimo: otra fecha de nacimiento", "coincidencia_id": onu["id"]},
+        headers={"Authorization": f"Bearer {externo.token('listas_revisor')}"})
+    assert respuesta.status_code == 201, respuesta.text
+    revisiones = externo.cliente.get(f"/api/consultas-listas/{consulta_id}").json()["revisiones"]
+    assert [r["coincidencia_id"] for r in revisiones] == [onu["id"]]
+
+
+def test_consulta_pendiente_del_adaptador_anterior_se_cierra_sin_lanzar(externo, monkeypatch):
+    from infrastructure.listas.tusdatos import adaptador
+    from services.listas import modalidad_externa
+    with monkeypatch.context() as cambio:  # admitida antes del cambio de contrato (la base no deja alterarla después)
+        cambio.setattr(adaptador, "ADAPTADOR_VERSION", "tusdatos-v1")
+        cambio.setattr(modalidad_externa, "VERSION_CONTRATO_TUSDATOS", "2.0")
+        consulta_id = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    assert lanzamientos(externo) == []
+    with externo.sesiones() as sesion:
+        trabajo = sesion.scalar(select(TrabajoConsulta).where(TrabajoConsulta.consulta_id == UUID(consulta_id)))
+        assert trabajo.error == "ADAPTADOR_RETIRADO"
+
+
+def test_historial_muestra_el_documento_consultado(externo):
+    crear(externo, valor="111", fecha_expedicion="2014-12-01")
+    crear(externo, tipo="NIT", valor="900000152")
+    historial = externo.cliente.get(f"/api/expedientes/{externo.expediente}/consultas-listas").json()["consultas"]
+    assert {c["documento"] for c in historial} == {"CC 111", "NIT 900000152"}
+
+
+def test_constancia_de_tusdatos_es_auditoria_interna_y_no_el_informe_oficial(externo):
+    import io
+    from pypdf import PdfReader
+    consulta_id = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    constancia = next(e for e in detalle(externo, consulta_id)["evidencias"] if e["tipo"] == "INFORME_INTERNO")
+    assert constancia["generador_version"] == "constancia-tusdatos-v2"
+    respuesta = externo.cliente.get(f"/api/consultas-listas/{consulta_id}/evidencias/{constancia['id']}")
+    assert respuesta.status_code == 200 and respuesta.content.startswith(b"%PDF-")
+    texto = " ".join(" ".join(p.extract_text().split()) for p in PdfReader(io.BytesIO(respuesta.content)).pages)
+    assert "Constancia técnica del sistema" in texto and "Informe de consulta de listas" not in texto
+    assert "No es el informe oficial" in texto and "PDF que entrega Tusdatos" in texto
+    # Dos tablas legibles, sin el registro en JSON; con las huellas para cotejar con lo guardado.
+    assert "Datos de la consulta" in texto and "Fuentes" in texto and "Registro técnico" not in texto
+    assert '"consulta_id"' not in texto and "{" not in texto
+    assert "CC 112" in texto and "Sin registro" in texto and "Huella SHA-256 del resultado conservado" in texto
+    progreso_externo = progreso(externo, consulta_id)
+    assert progreso_externo.reporte_id in texto and progreso_externo.huella_respuesta in texto
+
+
 # ── Respuestas sin reporte ───────────────────────────────────────────────────
 
 @pytest.mark.parametrize("valor,codigo", [("128", "TITULAR_NO_AUTORIZA"), ("126", "RESULTADO_EN_CACHE_SIN_REFERENCIA")])
@@ -227,7 +289,8 @@ def test_respuestas_sin_reporte_cierran_con_constancia(externo, valor, codigo):
     procesar(externo)
     consulta = detalle(externo, consulta_id)
     assert consulta["estado_ejecucion"] == "FALLIDA" and consulta["conclusion_busqueda"] == "NO_CONCLUYENTE"
-    assert codigo in {a["codigo"] for a in consulta["advertencias"]}
+    assert consulta["error"]["codigo"] == codigo
+    assert {f["estado"] for f in consulta["fuentes"]} == {"NO_CONSULTADA"}
     assert [e["tipo"] for e in consulta["evidencias"]] == ["INFORME_INTERNO"]
 
 
@@ -343,20 +406,51 @@ def test_forzar_actualizacion_lanza_con_force_y_queda_en_el_manifiesto(externo):
     assert forzada["consulta_id"] != primera and forzada["reutilizada"] is False
     procesar(externo)
     cuerpos = [json.loads(p.content) for p in lanzamientos(externo)]
-    assert [c["force"] for c in cuerpos] == [False, True]
+    assert [c["force"] for c in cuerpos] == [False, True]  # el expediente de prueba consulta una CC
     with externo.sesiones() as sesion:
         assert sesion.get(ConsultaLista, UUID(forzada["consulta_id"])).manifiesto["forzar"] is True
 
 
-def test_forzar_exige_el_permiso_del_equipo_revisor(externo):
-    assert crear(externo, forzar=True, roles=("listas_operador",)).status_code == 403
-    assert externo.cliente.get("/api/listas/disponibilidad").json()["forzar"] is True
-    operador = externo.cliente.get("/api/listas/disponibilidad",
-                                   headers={"Authorization": f"Bearer {externo.token('listas_operador')}"}).json()
-    assert operador["forzar"] is False and operador["ver_pdf_proveedor"] is False
+def test_forzar_un_nit_hace_una_consulta_nueva_sin_enviar_force(externo):
+    crear(externo, tipo="NIT", valor="900000152")
+    crear(externo, tipo="NIT", valor="900000152", forzar=True)
+    procesar(externo)
+    cuerpos = [json.loads(p.content) for p in lanzamientos(externo)]
+    assert len(cuerpos) == 2 and all("force" not in c for c in cuerpos)
 
 
-def test_pdf_del_proveedor_solo_para_el_equipo_revisor_y_queda_auditado(externo):
+def test_el_acceso_del_portal_basta_para_todas_las_funciones_de_listas(externo):
+    """Desde el 2026-11-27 no hacen falta roles de listas: acceso_clientes / acceso_proveedores bastan."""
+    sin_acceso = {"Authorization": f"Bearer {externo.token(acceso=())}"}  # sin acceso al portal: nada
+    assert externo.cliente.get("/api/listas/disponibilidad", headers=sin_acceso).status_code == 403
+    clientes = {"Authorization": f"Bearer {externo.token(acceso=('acceso_clientes',))}"}
+    capacidades = externo.cliente.get("/api/listas/disponibilidad", headers=clientes).json()
+    assert all(capacidades[c] for c in ("consultar", "historial", "revisar", "forzar", "ver_pdf_proveedor"))
+
+
+def test_disponibilidad_avisa_si_tusdatos_esta_en_su_sandbox(externo):
+    """El fixture `externo` usa el sandbox: el portal debe avisar que los resultados son de ejemplo."""
+    assert externo.cliente.get("/api/listas/disponibilidad").json()["sandbox"] is True
+
+
+def test_disponibilidad_no_marca_sandbox_con_el_servicio_real(produccion):
+    assert produccion.cliente.get("/api/listas/disponibilidad").json()["sandbox"] is False
+
+
+def test_cada_acceso_solo_alcanza_los_expedientes_de_su_tipo(externo):
+    """El expediente de prueba es de un cliente: quien solo tiene acceso a proveedores no lo alcanza."""
+    proveedores = {"Authorization": f"Bearer {externo.token(acceso=('acceso_proveedores',))}"}
+    respuesta = externo.cliente.post(f"/api/expedientes/{externo.expediente}/consultas-listas", headers={
+        **proveedores, "Idempotency-Key": "cruzado"}, json={"criterio": {"tipo_sujeto": "PERSONA",
+        "identificadores": [{"tipo": "CC", "valor": "112"}]}})
+    assert respuesta.status_code in (403, 404)
+    assert lanzamientos(externo) == []
+    consulta_id = crear(externo, valor="112").json()["consulta_id"]
+    procesar(externo)
+    assert externo.cliente.get(f"/api/consultas-listas/{consulta_id}", headers=proveedores).status_code in (403, 404)
+
+
+def test_pdf_del_proveedor_para_el_acceso_del_expediente_y_queda_auditado(externo):
     externo.simulador.extras[("GET", f"/api/v2/report_pdf/{REPORTE_CC}")] = httpx.Response(
         200, content=PDF_MINIMO, headers={"content-type": "application/pdf"})
     consulta_id = crear(externo, valor="111").json()["consulta_id"]
@@ -366,12 +460,15 @@ def test_pdf_del_proveedor_solo_para_el_equipo_revisor_y_queda_auditado(externo)
     respuesta = externo.cliente.get(ruta)
     assert respuesta.status_code == 200 and respuesta.content == PDF_MINIMO
     assert f'filename="proveedor_{consulta_id}.pdf"' in respuesta.headers["content-disposition"]
-    operador = {"Authorization": f"Bearer {externo.token('listas_operador')}"}
-    assert externo.cliente.get(ruta, headers=operador).status_code == 403
+    # Cualquier persona con acceso a clientes lo descarga; quien solo ve proveedores, no.
+    clientes = {"Authorization": f"Bearer {externo.token(acceso=('acceso_clientes',))}"}
+    assert externo.cliente.get(ruta, headers=clientes).status_code == 200
+    proveedores = {"Authorization": f"Bearer {externo.token(acceso=('acceso_proveedores',))}"}
+    assert externo.cliente.get(ruta, headers=proveedores).status_code in (403, 404)
     with externo.sesiones() as sesion:
         lecturas = [ev.detalle for ev in sesion.scalars(select(EventoConsulta).where(
             EventoConsulta.consulta_id == UUID(consulta_id), EventoConsulta.tipo == "EVIDENCIA_LEIDA"))]
-    assert lecturas == [{"tipo": "PDF_PROVEEDOR", "evidencia_id": pdf["id"]}]
+    assert lecturas == [{"tipo": "PDF_PROVEEDOR", "evidencia_id": pdf["id"]}] * 2  # cada descarga queda auditada
 
 
 def test_documento_que_tusdatos_no_valida_queda_advertido(externo):
@@ -381,7 +478,7 @@ def test_documento_que_tusdatos_no_valida_queda_advertido(externo):
     procesar(externo)
     consulta = detalle(externo, consulta_id)
     assert consulta["estado_ejecucion"] == "COMPLETADA"
-    assert "DOCUMENTO_NO_VALIDADO" in {a["codigo"] for a in consulta["advertencias"]}
+    assert "DOCUMENTO_NO_VALIDADO" in {a["codigo"] for a in consulta["avisos"]}
 
 
 # ── Documento inexistente y revisión previa de fuentes y créditos ────────────
@@ -508,7 +605,7 @@ def test_si_la_fuente_no_vuelve_a_tiempo_no_gasta_la_recarga_y_dice_por_que(prod
     consulta = detalle(produccion, consulta_id)
     # El sandbox con error falla en todas las fuentes: sin ninguna consultada, la consulta queda FALLIDA.
     assert consulta["estado_ejecucion"] == "FALLIDA" and consulta["conclusion_busqueda"] == "NO_CONCLUYENTE"
-    procuraduria = next(c for c in consulta["cobertura"] if c["fuente_codigo"] == "procuraduria")
+    procuraduria = next(f for f in consulta["fuentes"] if f["codigo"] == "procuraduria")
     assert "caída o en mantenimiento" in procuraduria["motivo"]
     assert recargas_pedidas(produccion) == [] and "RECARGA_OMITIDA_FUENTES_CAIDAS" in eventos(produccion, consulta_id)
 
@@ -578,83 +675,47 @@ def test_si_el_historial_no_sirve_se_cierra_como_antes(externo, filas):
     procesar(externo)
     consulta = detalle(externo, consulta_id)
     assert consulta["estado_ejecucion"] == "FALLIDA"
-    assert "RESULTADO_EN_CACHE_SIN_REFERENCIA" in {a["codigo"] for a in consulta["advertencias"]}
+    assert consulta["error"]["codigo"] == "RESULTADO_EN_CACHE_SIN_REFERENCIA"
     assert not any(p.url.path.startswith("/api/report_json") for p in externo.simulador.peticiones)
 
 
-# ── Verificación previa del documento (verify/nit, verify/ce) ────────────────
+# ── Sin verificación previa (verify/nit y verify/ce retirados el 2026-11-25) ──
 
-def verificaciones(e):
-    return [p for p in e.simulador.peticiones if p.url.path.startswith("/api/launch/verify/")]
-
-
-def respuesta_verificacion(estado="ACTIVA", hallazgos=()):
-    return httpx.Response(200, json={"status": "true", "data": {"estado": estado}, "error": "", "findings": list(hallazgos)})
-
-
-def test_nit_inexistente_se_detecta_antes_de_consultar_listas(externo):
-    externo.simulador.extras[("POST", "/api/launch/verify/nit")] = respuesta_verificacion("", ["Nit no encontrado"])
-    consulta_id = crear(externo, tipo="NIT", valor="900123456").json()["consulta_id"]
+@pytest.mark.parametrize("tipo,numero,extra", [("NIT", "900000152", {}),
+                                               ("CE", "960696", {"fecha_expedicion": "2001-11-01"})])
+def test_nit_y_ce_se_lanzan_sin_verificar_antes(externo, tipo, numero, extra):
+    respuesta = crear(externo, tipo=tipo, valor=numero, **extra)
+    assert respuesta.status_code == 202, respuesta.text
+    consulta_id = respuesta.json()["consulta_id"]
     procesar(externo)
-    consulta = detalle(externo, consulta_id)
-    assert consulta["estado_ejecucion"] == "FALLIDA" and consulta["error"]["codigo"] == "DOCUMENTO_NO_ENCONTRADO"
-    assert "antes de consultar listas" in consulta["error"]["mensaje"]
-    assert lanzamientos(externo) == [] and "DOCUMENTO_NO_ENCONTRADO" in eventos(externo, consulta_id)
-    assert progreso(externo, consulta_id).verificacion_documento == {
-        "tipo": "NIT", "resultado": "NO_ENCONTRADO", "estado": None, "avisos": ["Nit no encontrado"]}
-
-
-def test_empresa_no_activa_se_consulta_igual_con_aviso(externo):
-    externo.simulador.extras[("POST", "/api/launch/verify/nit")] = respuesta_verificacion("CANCELADA")
-    consulta_id = crear(externo, tipo="NIT", valor="900000152").json()["consulta_id"]
-    procesar(externo)
-    consulta = detalle(externo, consulta_id)
-    assert consulta["estado_ejecucion"] == "COMPLETADA" and len(lanzamientos(externo)) == 1
-    aviso = {a["codigo"]: a["descripcion"] for a in consulta["advertencias"]}["DOCUMENTO_NO_VIGENTE"]
-    assert "La empresa" in aviso and "CANCELADA" in aviso
-
-
-def test_cedula_de_extranjeria_no_vigente_se_consulta_igual(externo):
-    externo.simulador.extras[("POST", "/api/launch/verify/ce")] = respuesta_verificacion("VIGENTE", ["Cédula no vigente"])
-    consulta_id = crear(externo, tipo="CE", valor="960696", fecha_expedicion="2001-11-01").json()["consulta_id"]
-    procesar(externo)
-    assert json.loads(verificaciones(externo)[0].content) == {"ce": 960696, "fecha_expedicion": "01/11/2001"}
+    rutas = [p.url.path for p in externo.simulador.peticiones]
+    assert not [r for r in rutas if "/verify/" in r]
     assert len(lanzamientos(externo)) == 1
-    assert progreso(externo, consulta_id).verificacion_documento["resultado"] == "NO_VIGENTE"
+    assert progreso(externo, consulta_id).verificacion_documento is None
 
 
-def test_nit_vigente_se_verifica_una_sola_vez_aunque_espere_turno(externo):
-    from infrastructure.listas.tusdatos.adaptador import PROVEEDOR
-    externo.trabajador.repositorio.reservar_turno(PROVEEDOR, 5.0)  # otro trabajador acaba de lanzar
-    consulta_id = crear(externo, tipo="NIT", valor="900000152").json()["consulta_id"]
+def test_cc_envia_la_fecha_de_expedicion_si_se_informa(externo):
+    assert crear(externo, valor="111", fecha_expedicion="2014-12-01").status_code == 202
+    assert crear(externo, valor="112").status_code == 202
     procesar(externo)
-    assert detalle(externo, consulta_id)["estado_ejecucion"] == "COMPLETADA"
-    assert len(verificaciones(externo)) == 1 and len(lanzamientos(externo)) == 1
-    assert progreso(externo, consulta_id).verificacion_documento["resultado"] == "VIGENTE"
-    assert "DOCUMENTO_VERIFICADO" in eventos(externo, consulta_id)
+    cuerpos = {c["doc"]: c for c in (json.loads(p.content) for p in lanzamientos(externo))}
+    assert cuerpos["111"]["fechaE"] == "01/12/2014" and "fechaE" not in cuerpos["112"]
 
 
-def test_si_la_verificacion_falla_la_consulta_sigue(externo):
-    externo.simulador.extras[("POST", "/api/launch/verify/nit")] = httpx.Response(503)
-    consulta_id = crear(externo, tipo="NIT", valor="900000152").json()["consulta_id"]
-    procesar(externo)
-    assert detalle(externo, consulta_id)["estado_ejecucion"] == "COMPLETADA" and len(lanzamientos(externo)) == 1
-    assert len(verificaciones(externo)) == 1  # no se repite: puede costar
-    assert progreso(externo, consulta_id).verificacion_documento["resultado"] == "SIN_VERIFICAR"
-    assert "VERIFICACION_DOCUMENTO_FALLIDA" in eventos(externo, consulta_id)
-
-
-def test_cedula_de_ciudadania_y_verificacion_apagada_no_verifican(externo, monkeypatch):
-    crear(externo, valor="112")
-    procesar(externo)
-    assert verificaciones(externo) == []
-    apagada = ConfiguracionTusdatos(url_base="http://docs.tusdatos.co", usuario="pruebas", clave="password",
-                                    verificar_documento=False)
-    monkeypatch.setitem(modalidades.MODALIDADES, "externo", ModalidadExterna(fabrica_cliente=lambda _e: ClienteTusdatos(
-        apagada, transporte=externo.simulador.transporte, dormir=lambda _s: None, metricas=lambda *_: None)))
-    crear(externo, tipo="NIT", valor="900000152")
-    procesar(externo)
-    assert verificaciones(externo) == [] and len(lanzamientos(externo)) == 2
+def test_grupo_usa_la_fecha_del_paso_3_solo_para_el_representante(externo):
+    # La fecha del expediente es la del documento del representante legal (paso 3 del formulario).
+    with externo.sesiones.begin() as sesion:
+        sesion.get(Formulario, externo.expediente).fecha_expedicion = date(2014, 12, 1)
+    respuesta = externo.cliente.post(f"/api/expedientes/{externo.expediente}/consultas-listas/grupos",
+                                     headers={"Idempotency-Key": "grupo-fecha"})
+    assert respuesta.status_code == 202, respuesta.text
+    alinear_reloj(externo)
+    for _ in range(3):
+        procesar(externo)
+        externo.reloj[0] += timedelta(seconds=6)
+    cuerpos = {c["typedoc"]: c for c in (json.loads(p.content) for p in lanzamientos(externo))}
+    assert cuerpos["CC"]["fechaE"] == "01/12/2014"   # representante
+    assert "fechaE" not in cuerpos["NIT"]              # la empresa no lleva fecha
 
 
 # ── Capturas de pantalla por fuente ──────────────────────────────────────────
@@ -686,17 +747,27 @@ def test_capturas_de_las_fuentes_quedan_como_evidencia_restringida(externo):
     assert respuesta.status_code == 200 and respuesta.content == JPEG + b"ofac"
     assert respuesta.headers["content-type"] == "image/jpeg"
     assert f'filename="captura_ofac_{consulta_id}.jpg"' in respuesta.headers["content-disposition"]
-    assert externo.cliente.get(ruta, headers={"Authorization": f"Bearer {externo.token('listas_operador')}"}).status_code == 403
+    proveedores = {"Authorization": f"Bearer {externo.token(acceso=('acceso_proveedores',))}"}
+    assert externo.cliente.get(ruta, headers=proveedores).status_code in (403, 404)
 
 
-def test_la_misma_imagen_en_dos_consultas_no_rompe_el_cierre(externo):
+def test_la_misma_imagen_en_dos_consultas_queda_como_evidencia_de_ambas(externo):
+    """Antes la segunda consulta se quedaba sin la captura (la clave de custodia era única en la tabla)."""
     externo.simulador.extras[("GET", f"{DEST_CC}/ofac.jpg")] = httpx.Response(200, content=JPEG)
     primera = crear(externo, valor="111").json()["consulta_id"]
     procesar(externo)
     segunda = crear(externo, valor="111", forzar=True).json()["consulta_id"]
     procesar(externo)
+    capturas_de = {c: [e for e in detalle(externo, c)["evidencias"] if e["tipo"] == "CAPTURA_PROVEEDOR"] for c in (primera, segunda)}
     assert detalle(externo, segunda)["estado_ejecucion"] == "COMPLETADA"
-    assert [e["fuente_codigo"] for e in detalle(externo, primera)["evidencias"] if e["tipo"] == "CAPTURA_PROVEEDOR"] == ["ofac"]
+    assert [e["fuente_codigo"] for e in capturas_de[primera]] == [e["fuente_codigo"] for e in capturas_de[segunda]] == ["ofac"]
+    assert "CAPTURAS_PROVEEDOR_CUSTODIADAS" in eventos(externo, segunda)
+    for consulta_id, (captura,) in capturas_de.items():
+        respuesta = externo.cliente.get(f"/api/consultas-listas/{consulta_id}/evidencias/{captura['id']}")
+        assert respuesta.status_code == 200 and respuesta.content == JPEG
+    with externo.sesiones() as sesion:  # un solo objeto custodiado, referido por las dos consultas
+        claves = sesion.scalars(select(EvidenciaConsulta.clave).where(EvidenciaConsulta.tipo == "CAPTURA_PROVEEDOR")).all()
+    assert len(claves) == 2 and len(set(claves)) == 1
 
 
 def test_sin_capturas_o_apagadas_la_consulta_cierra_igual(externo, monkeypatch):
@@ -746,7 +817,7 @@ def test_fuentes_fallidas_se_recargan_solas_despues_del_cierre_sin_gastar_credit
     procesar(externo)
     consulta = detalle(externo, recarga)
     assert consulta["estado_ejecucion"] == "COMPLETADA" and consulta["contexto"]["sujeto_rol"] == "CONTRAPARTE"
-    aviso = next(a for a in consulta["advertencias"] if a["codigo"] == "RECUPERACION_AUTOMATICA")
+    aviso = next(a for a in consulta["avisos"] if a["codigo"] == "RECUPERACION_AUTOMATICA")
     assert original in aviso["descripcion"] and "intento 1 de 3" in aviso["descripcion"]
     assert len(lanzamientos(externo)) == 1 and len(recargas_pedidas(externo)) == 2
     assert "RECUPERACION_PROGRAMADA" in eventos(externo, original)
@@ -766,7 +837,7 @@ def test_la_recarga_automatica_se_detiene_a_las_tres(externo):
         cadena += recargas_de(externo, cadena[-1])
         procesar(externo)
     assert len(cadena) == 4 and len(recargas_pedidas(externo)) == 4 and len(lanzamientos(externo)) == 1
-    assert "intento 3 de 3" in next(a["descripcion"] for a in detalle(externo, cadena[-1])["advertencias"]
+    assert "intento 3 de 3" in next(a["descripcion"] for a in detalle(externo, cadena[-1])["avisos"]
                                      if a["codigo"] == "RECUPERACION_AUTOMATICA")
 
 

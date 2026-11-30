@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from domain.listas.contratos import Criterio, ConsultaV2
 from domain.listas.contratos_busqueda import CriterioBusqueda, ConsultaBusquedaF6
+from domain.listas.contratos_tusdatos import ConsultaTusdatos
 
 
 class SolicitudConsultaLista(BaseModel):
@@ -39,7 +40,7 @@ class AdmisionLista(BaseModel):
 
 
 class DetalleConsultaLista(BaseModel):
-    consulta: ConsultaV2 | ConsultaBusquedaF6 = Field(discriminator="version_contrato")
+    consulta: ConsultaV2 | ConsultaBusquedaF6 | ConsultaTusdatos = Field(discriminator="version_contrato")
     revisiones: list[dict]
 
 
@@ -69,6 +70,7 @@ class DisponibilidadListas(BaseModel):
     version_contrato: Literal["2.0", "2.1"] | None = None
     forzar: bool = False
     ver_pdf_proveedor: bool = False
+    sandbox: bool = False  # Tusdatos en su ambiente de pruebas: resultados de ejemplo, sin créditos
 
 
 class RevisionRegistrada(BaseModel):
@@ -82,6 +84,7 @@ class ResumenConsultaLista(BaseModel):
     sujeto_rol: Literal["CONTRAPARTE", "REPRESENTANTE"]
     creado_en: str
     recupera: UUID | None = None  # recarga automática de esa consulta anterior
+    documento: str | None = None  # tipo y número consultados (p. ej. «CC 111»), para distinguir las consultas
 
 
 class AntecedenteLista(BaseModel):

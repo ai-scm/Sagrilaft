@@ -25,8 +25,6 @@ class ConfiguracionTusdatos:
     tiempo_pdf: float = 60.0
     # Con este saldo o menos se registra un aviso (y la métrica TusdatosCreditosRestantes).
     alerta_creditos: int = 100
-    # Validar NIT y cédula de extranjería (verify/nit, verify/ce) antes de consultar listas.
-    verificar_documento: bool = True
     # Guardar las capturas de pantalla por fuente que Tusdatos publica junto con el reporte.
     capturas: bool = True
     # Recuperar gratis, después del cierre, lo que quedó incompleto: recargar las fuentes que
@@ -54,10 +52,11 @@ class ConfiguracionTusdatos:
         return urlsplit(self.url_base).hostname == HOST_SANDBOX
 
     def validar_entorno(self, entorno: str) -> None:
-        if entorno == "production" and self.es_sandbox:
-            raise ListasNoDisponibles("Producción no puede usar el sandbox de Tusdatos")
-        if entorno == "production" and not self.token:
-            raise ListasNoDisponibles("Producción usa API Token de Tusdatos, no usuario y clave")
+        """Producción acepta API Token (preferido) o usuario y clave (Basic Auth): la cuenta demo no
+        pudo crear tokens (403), así que no se depende de que Tusdatos los habilite en el plan.
+
+        Desde el 2026-11-30 producción también admite el sandbox, para probar el flujo sin gastar
+        créditos. El portal avisa entonces que los resultados son de ejemplo (`es_sandbox`)."""
 
     @classmethod
     def desde_entorno(cls, entorno: str) -> "ConfiguracionTusdatos":
@@ -78,7 +77,6 @@ class ConfiguracionTusdatos:
             tiempo_lectura=segundos("LISTAS_TUSDATOS_TIEMPO_LECTURA", 20.0),
             tiempo_pdf=segundos("LISTAS_TUSDATOS_TIEMPO_PDF", 60.0),
             alerta_creditos=int(segundos("LISTAS_TUSDATOS_ALERTA_CREDITOS", 100)),
-            verificar_documento=_activo("LISTAS_TUSDATOS_VERIFICAR_DOCUMENTO"),
             capturas=_activo("LISTAS_TUSDATOS_CAPTURAS"),
             recuperar=_activo("LISTAS_TUSDATOS_RECUPERAR"))
         configuracion.validar_entorno(entorno)

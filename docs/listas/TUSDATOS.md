@@ -15,14 +15,22 @@ Tusdatos busca por **número de documento**. Se aceptan cuatro tipos:
 
 | Documento | Qué hace falta |
 |---|---|
-| Cédula de ciudadanía (CC) | Solo el número |
+| Cédula de ciudadanía (CC) | El número. La fecha de expedición es opcional: con ella Tusdatos valida que coincida y consulta fuentes adicionales |
 | Cédula de extranjería (CE) | El número y la fecha de expedición |
 | Pasaporte | El número y el nombre completo |
 | NIT | Solo el número, sin dígito de verificación (si se escribe «900.123.456-7», el sistema quita el «-7») |
 
 Si falta algo, el portal rechaza la consulta antes de enviarla y no se gasta ningún
-crédito. El nombre que se escribe en el formulario solo se envía con el pasaporte; en
-los demás casos Tusdatos resuelve el nombre por su cuenta.
+crédito. El nombre solo se pide y se envía con el pasaporte; en los demás casos Tusdatos
+resuelve el nombre por su cuenta. País del documento y fecha de nacimiento no se piden:
+Tusdatos no los usa (siguen en la búsqueda simulada).
+
+Desde el 2026-11-27, en modo Tusdatos el portal tiene un solo botón, «Generar reporte»: el
+equipo escribe a mano el tipo y el número de documento (y la fecha de expedición o el nombre
+cuando aplican); no se precarga nada del expediente. Antes de consultar se muestra un resumen
+de los datos para verificarlos y confirmar. Cada reporte consulta un solo documento; para la
+contraparte y el representante legal se generan dos reportes. El historial muestra el
+documento consultado. La búsqueda por archivos y la simulada conservan sus dos botones.
 
 ## Qué fuentes se revisan
 
@@ -50,15 +58,32 @@ categoría para que el revisor la vea.
 
 ## Cómo leer el resultado
 
+Desde el 2026-11-25 Tusdatos tiene su propio formato de resultado (`tusdatos-1`, en
+`backend/domain/listas/contratos_tusdatos.py`), separado del de la búsqueda propia sobre
+archivos de listas: una entrada por fuente con su estado, sus registros con el detalle tal
+como lo publica la fuente (sin aplanar ni recortar), los códigos de hallazgo que Tusdatos
+asoció y, en PEP, la versión de la base y el resumen de listas si vienen. No lleva versiones
+fijadas, hashes, puntajes ni motivos de comparación, que son de la búsqueda por archivos.
+Cada registro se guarda como una coincidencia revisable. Las consultas anteriores conservan
+el formato 2.0.
+
 Cada fuente queda en uno de estos estados:
 
-- **Consultada:** Tusdatos la revisó. Si encontró algo, aparece como candidato.
-- **Fallida:** Tusdatos no pudo consultarla. Se intenta una vez más, sin costo; si
+- **Con registro:** Tusdatos la revisó y encontró al menos un registro. Todos quedan en
+  la fuente, también los que solo vienen marcados (ONU, INTERPOL, Contraloría) o como
+  frase (Policía).
+- **Sin registro:** Tusdatos la revisó y no encontró nada.
+- **No consultada:** Tusdatos no pudo consultarla. Se intenta una vez más, sin costo; si
   sigue fallando, la consulta no puede concluir. Si Tusdatos dice que la fuente está
   caída, el sistema espera a que vuelva antes de intentarlo. Si no vuelve a tiempo, la
-  fuente queda fallida con el motivo «caída o en mantenimiento».
-- **No disponible:** la fuente no vino en el reporte, por ejemplo porque no está en el
+  fuente queda con el motivo «caída o en mantenimiento».
+- **No incluida:** la fuente no vino en el reporte, por ejemplo porque no está en el
   plan contratado.
+
+Los nombres de las fuentes y las descripciones de los hallazgos salen de los catálogos
+oficiales de Tusdatos, guardados en `backend/infrastructure/listas/tusdatos/catalogos/`.
+OFAC, ONU, INTERPOL, EUROPOL y PEP por función pública no tienen modelo publicado: su
+detalle se muestra tal como llega y queda marcado como estructura no documentada.
 
 Con eso, la consulta termina así:
 
@@ -66,6 +91,7 @@ Con eso, la consulta termina así:
   registros.
 - **Completada, con candidatos:** hay registros para revisar. Un candidato es una
   alerta, no una decisión: alguien tiene que confirmar si se trata de la misma persona.
+  Cada registro se revisa por separado.
 - **Parcial o no concluyente:** faltó alguna fuente obligatoria o pasó algo que impide
   afirmar que no hay registros. Hay que repetir la consulta o revisarla a mano.
 
@@ -79,41 +105,16 @@ Casos especiales:
   portal lo muestra en rojo. Un «sin candidatos» con este aviso no es confiable:
   conviene revisar el número y el tipo de documento antes de darlo por bueno.
 
-- **Documento no encontrado:** si el NIT no está en el registro mercantil, o la cédula
-  de extranjería no está en Migración Colombia, Tusdatos lo dice de una vez. La consulta
-  se cierra con ese mensaje para que se revise el número antes de repetirla.
-- **Documento no vigente:** si la empresa no está activa en la cámara de comercio, o la
-  cédula de extranjería no está vigente, las listas se consultan igual y el resultado
-  lleva un aviso en rojo. Se consulta igual porque una empresa cancelada o una cédula
-  vencida puede seguir apareciendo en una lista.
+- **Documento no encontrado:** si Tusdatos responde a la consulta que no encontró el
+  documento (por ejemplo, un NIT fuera del registro mercantil), la consulta se cierra con
+  ese mensaje para que se revise el número antes de repetirla.
 
-## Verificación del NIT y de la cédula de extranjería
+## Sin verificación previa del documento
 
-Antes de consultar listas de un NIT o de una cédula de extranjería, el sistema le pide a
-Tusdatos que confirme que el documento existe:
-
-- **NIT:** lo busca en las cámaras de comercio (RUES) y devuelve si la empresa está activa.
-- **Cédula de extranjería:** la busca en Migración Colombia, con la fecha de expedición,
-  y devuelve si está vigente.
-
-Con eso pasa una de tres cosas:
-
-- **No existe:** la consulta se cierra sin consultar listas, con el mensaje «Tusdatos no
-  encontró el NIT…» o «…la cédula de extranjería…».
-- **Existe pero no está vigente o activa:** se consultan las listas y el resultado lleva
-  el aviso «Documento no vigente».
-- **Existe y está vigente:** se consultan las listas normalmente.
-
-Si la verificación falla (Tusdatos no responde o contesta algo que no se entiende), la
-consulta sigue sin ella. Se hace una sola vez por consulta y nunca se repite sola.
-
-Solo se guarda el resultado (por ejemplo «ACTIVA» o «Nit no encontrado»). No se guardan
-la razón social, el nombre, la nacionalidad ni las fechas que devuelve Tusdatos.
-
-**Sobre el costo:** la documentación no lo dice; Tusdatos respondió que estas
-verificaciones no cobran (falta tenerlo por escrito). Si resultara distinto, se apagan con
-`LISTAS_TUSDATOS_VERIFICAR_DOCUMENTO=false`. Las cédulas de
-ciudadanía y los pasaportes no se verifican.
+Hasta el 2026-11-25, antes de consultar un NIT o una cédula de extranjería se llamaba a
+`verify/nit` o `verify/ce`. Se retiró: no hace falta para consultar listas y no estaba
+confirmado por escrito que no cobrara. Un documento inexistente lo informa la propia
+consulta. Las consultas viejas pueden conservar el aviso «Documento no vigente».
 
 El nivel de riesgo que calcula Tusdatos (alto, medio, bajo) se muestra solo como
 referencia. Ese nivel depende de cómo esté configurada la cuenta en Tusdatos y no es
@@ -158,20 +159,34 @@ gastado el crédito. Hay que revisarla y, si hace falta, forzar una nueva.
 
 ## Evidencias
 
-- **Informe interno:** lo genera el sistema con lo encontrado. Lo descarga cualquiera
-  que vea el historial.
-- **PDF de Tusdatos:** es el reporte oficial del proveedor. Trae datos de todas sus
-  fuentes, no solo de las de SAGRILAFT, así que solo lo descarga el equipo revisor y cada
-  descarga queda registrada.
+- **PDF oficial de Tusdatos:** es el reporte oficial del proveedor y la descarga principal
+  («Descargar PDF oficial», en «Reporte oficial de Tusdatos»). Trae datos de todas las
+  fuentes del plan, no solo de las de SAGRILAFT. El sistema lo pide al cerrar la consulta
+  (`/api/v2/report_pdf` o `report_nit_pdf`) y, si no llega, lo vuelve a pedir solo durante
+  24 horas. Mientras no exista, la pantalla lo dice. El ambiente de pruebas de Tusdatos no
+  entrega PDF, así que en staging nunca aparece.
 - **Capturas de pantalla:** para OFAC (por documento y por nombre), ONU, INTERPOL,
   EUROPOL, CIDOB, Procuraduría y Policía, Tusdatos publica una foto de la página de la
-  fuente tal como la vio al consultar. El sistema guarda una por fuente de la consulta,
-  con su huella, junto al PDF. Sirven de prueba si alguien pregunta qué mostraba la
-  fuente ese día. Las ve el mismo equipo que ve el PDF y cada descarga queda registrada.
-  No cuestan crédito. Si alguna no está, la consulta se cierra igual. Para apagarlas,
-  `LISTAS_TUSDATOS_CAPTURAS=false`. Listas y PEP no tiene captura: su evidencia es el
-  registro que trae el reporte.
+  fuente tal como la vio al consultar. El sistema guarda una por fuente, con su huella, y
+  se abre con «Ver captura de la fuente». No cuestan crédito. Si alguna no está, la
+  consulta se cierra igual. Para apagarlas, `LISTAS_TUSDATOS_CAPTURAS=false`. Listas y PEP
+  no tiene captura: su evidencia es el registro que trae el reporte. Si dos consultas
+  reciben una imagen idéntica (siempre en el sandbox; en producción, por ejemplo, al forzar
+  una consulta), las dos la conservan: comparten el mismo archivo custodiado (migración
+  `o65e78f901ab`, 2026-11-27). Antes de ese cambio la segunda se quedaba sin captura.
+- **Constancia técnica del sistema** (sección «Auditoría», generador
+  `constancia-tusdatos-v2`): documento de auditoría interna de SAGRILAFT, **no el informe
+  oficial**. La genera el sistema al cerrar cada consulta (la base de datos la exige para
+  cerrar). Tiene dos tablas: los datos de la consulta (documento consultado, estado,
+  conclusión del sistema, id del reporte en Tusdatos y huellas SHA-256 de la respuesta de
+  Tusdatos y del resultado conservado) y el estado de cada fuente con su número de
+  registros. No repite el detalle de los registros (está en la pantalla y en el PDF
+  oficial) ni el registro en JSON: el resultado completo queda en la base de datos y las
+  huellas permiten cotejarlo. Las constancias anteriores conservan su versión (`v1`, con
+  JSON; antes del 2026-11-27, «Informe de consulta de listas»).
 
+Pueden abrir y descargar todo quienes tengan acceso al expediente (`acceso_clientes` o
+`acceso_proveedores`, según su tipo). Cada descarga del PDF o de una captura queda registrada.
 ## Tiempos
 
 Una consulta tarda en promedio un minuto. Si en 15 minutos Tusdatos no responde, la
@@ -214,7 +229,7 @@ lo veamos con credenciales reales.
 |---|---|
 | Cada consulta (`launch`) en producción gasta un crédito | `/api/launch`: «Cada petición realizada a este endpoint en producción, consume créditos» |
 | Una cédula de ciudadanía repetida dentro de 6 horas no se cobra (sin `force`) | `/api/launch`, mismo texto. Solo lo dice para CC |
-| `force: true` solo sirve para cédula de ciudadanía | `/api/launch`, ejemplo 127: «válido únicamente para este tipo de documento» |
+| `force: true` solo sirve para cédula de ciudadanía | `/api/launch`, ejemplo 127: «válido únicamente para este tipo de documento». Desde el 2026-11-29 el sistema solo envía `force` con CC; CE, NIT y pasaporte se consultan siempre desde cero |
 | 5 segundos entre una consulta y la siguiente | `/api/launch` |
 | El reintento de fuentes con error no gasta crédito | `/api/retry`: «sin descontar consultas del plan» |
 | Reintentar con la fuente caída no sirve; hay que esperar | `/api/v1/sources/status`, tabla de estados: «Un reintento inmediato suele ser inútil» |
@@ -236,13 +251,25 @@ lo veamos con credenciales reales.
 
 Como la propuesta ya venció, el precio y las condiciones hay que pedirlos de nuevo.
 
+**Visto con credenciales reales** (25-11-2026, cuenta de cortesía con 5 consultas)
+
+| Dato | Cómo se vio |
+|---|---|
+| El usuario y la clave del portal sirven para la API (Basic Auth). El correo se escribió en minúsculas | `GET /api/plans/` respondió 200 |
+| Crear API Tokens no está habilitado para nuestro cliente: hay que pedírselo a Tusdatos antes de producción | `POST /api/v1/auth/token` respondió 403 «El acceso a API Tokens no está disponible para tu cliente» |
+| Producción exige la barra final en `/api/plans/` y `/api/v1/checks/` (sin ella responde 308). El sandbox hace lo contrario (307 hacia la ruta sin barra). El cliente sigue solo esas redirecciones, en el mismo host | Sondeo de rutas sin costo |
+| `sources/status`, `results` y `report_json` responden sin redirección. `report_pdf` y `report_nit_pdf` dan 410 con un id inexistente | Mismo sondeo, con identificadores falsos |
+| `/api/plans` responde una lista (una fila por compra) con `amount`, `purchase_amount` y `demo`; el sandbox, un objeto | `GET /api/plans/` |
+| Si `/api/launch` también redirige no se pudo ver sin gastar: el cliente lo cubre igual | Pendiente de la primera consulta |
+
+Tusdatos informó después que una cuenta demo no tiene API Token ni consultas por API: las 5 consultas de cortesía solo se usan en su portal web. Lo de arriba sigue sirviendo para cuando se contrate el plan.
+
 **Respuestas de Tusdatos pendientes de tener por escrito** (13-11-2026)
 
-- `verify/nit` y `verify/ce` no cobran crédito. Por eso la verificación previa queda
-  encendida.
+- `verify/nit` y `verify/ce` no cobran crédito (ya no se usan: se retiraron el 2026-11-25).
 - El documento inexistente (400), el titular que no autoriza (403) y la consulta con
-  todas las fuentes en error sí cobran. Es la razón de verificar el documento y revisar
-  las fuentes caídas antes de lanzar.
+  todas las fuentes en error sí cobran. Es la razón de revisar las fuentes caídas antes
+  de lanzar.
 
 Mientras no estén por escrito, se tratan como probables, no como seguras.
 
@@ -250,8 +277,8 @@ Mientras no estén por escrito, se tratan como probables, no como seguras.
 
 - Si se cobra al repetir dentro de 6 horas una cédula de extranjería, un pasaporte o un
   NIT. La regla de las 6 horas solo se menciona para la cédula de ciudadanía.
-- Si `verify/nit` y `verify/ce` vienen incluidas en el plan (la propuesta nombra
-  «Información estado documento de identidad»).
+- Qué fuentes adicionales consulta Tusdatos cuando una CC lleva fecha de expedición, y si
+  una fecha que no coincide hace fallar o cobrar la consulta (solo está documentado para PPT).
 - Si la consulta servida desde la caché de 6 horas aparece en el historial
   (`/api/v1/checks`), si `check_id` es el mismo id que recibe `report_json` y en qué formato
   viene `created_at`. El esquema solo dice que son textos, y el ejemplo de la página web
@@ -283,6 +310,47 @@ Mientras no estén por escrito, se tratan como probables, no como seguras.
 - Cuánto tiempo guarda Tusdatos los reportes y PDF, y si se puede pedir que los borren.
 - Si firman un contrato de transmisión de datos personales. La propuesta solo pide nuestra
   política de tratamiento.
+
+## Quién puede usar las consultas
+
+Desde el 2026-11-27, los mismos roles del portal interno (`acceso_clientes` y
+`acceso_proveedores`) dan todas las funciones de listas: consultar («Generar reporte»), ver
+resultados, descargar el PDF oficial de Tusdatos, las capturas y la constancia técnica,
+registrar revisiones y forzar una consulta nueva. Cada persona solo alcanza los expedientes de
+su tipo de acceso: quien tiene solo `acceso_clientes` no ve ni consulta expedientes de
+proveedores, y al revés. No hacen falta los roles `listas_operador` ni `listas_revisor`.
+
+## Tusdatos en producción contra el sandbox (modo de pruebas)
+
+Desde el 2026-11-30 producción puede usar el ambiente de pruebas de Tusdatos para probar el
+flujo sin gastar créditos: despliegue con `-c proveedorListasCautela=externo
+-c tusdatosUrl=http://docs.tusdatos.co` y el secreto `sagrilaft/prod/tusdatos_credentials` con
+el usuario y la clave de pruebas que publica Tusdatos. El portal muestra entonces un aviso fijo:
+los resultados son de ejemplo y solo responde a los documentos de prueba de Tusdatos (CC 111,
+112, 113…); cualquier documento real se rechaza. Para pasar al servicio real basta cambiar el
+secreto y `tusdatosUrl` (ver «Activar en producción»).
+
+## Activar en producción
+
+El código queda listo: producción admite Tusdatos, pero sigue apagado (`deshabilitado`)
+hasta comprar el plan. Producción acepta API Token (preferido) o usuario y clave del portal
+de Tusdatos (Basic Auth). Pasos el día de la compra, sin desarrollo:
+
+1. **Credenciales.** Rellenar el secreto `sagrilaft/prod/tusdatos_credentials` con
+   `{"token":"api_td_…","usuario":"","clave":""}` o, si Tusdatos no habilita tokens,
+   `{"token":"","usuario":"<correo>","clave":"<clave>"}`. Nunca los dos a la vez.
+2. **Cuenta de Tusdatos.** En su panel, categorizar como «alto» las fuentes SAGRILAFT
+   (OFAC, ONU, PEP, Procuraduría, Contraloría, Policía…): no decide nada aquí, pero así el
+   PDF oficial y su panel coinciden con el portal.
+3. **Despliegue.** `cdk diff` de producción con `-c proveedorListasCautela=externo`: debe
+   cambiar solo el parámetro `PROVEEDOR_LISTAS_CAUTELA` y el número de tareas del trabajador
+   de listas (0 → 1). La NAT ya está encendida en producción. Como cambia SSM, se aplica
+   aparte de una release `compatible`; los planes de release siguientes deben llevar
+   `"proveedorListasCautela": "externo"` en `context`.
+4. **Primera consulta real** (gasta un crédito), con un documento autorizado. Comprobar:
+   que llega el «PDF del proveedor» (`report_pdf`), el saldo (`plans`, métrica
+   `TusdatosCreditosRestantes`), y si alguna fuente falla, la recarga (`retry`).
+5. **Alarma de créditos** sobre `TusdatosCreditosRestantes` (pendiente, ver abajo).
 
 ## Pendiente
 

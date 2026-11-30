@@ -69,7 +69,8 @@ def test_externo_sin_configuracion_de_tusdatos_no_esta_disponible(monkeypatch):
     monkeypatch.setenv("LISTAS_TUSDATOS_USUARIO", "pruebas")
     monkeypatch.setenv("LISTAS_TUSDATOS_CLAVE", "password")
     assert isinstance(modalidad_disponible(configuracion("externo"), "development"), ModalidadExterna)
-    assert modalidad_disponible(configuracion("externo"), "production") is None  # producción rechaza el sandbox
+    # Producción admite el sandbox desde el 2026-11-30 (para probar sin créditos; el portal avisa).
+    assert isinstance(modalidad_disponible(configuracion("externo"), "production"), ModalidadExterna)
 
 
 def test_manifiesto_simulado_conserva_su_forma_y_huella():
@@ -136,7 +137,7 @@ def test_modalidad_nueva_se_conecta_solo_registrandola(monkeypatch):
     assert comun.crear("exp-1", solicitud_20(), "clave-1").consulta_id == "id-externo" and nueva.creadas == ["clave-1"]
     assert disponibilidad(comun) == {"consultar": True, "historial": False, "revisar": False,
                                      "implementacion": "externo", "version_contrato": "2.0",
-                                     "forzar": False, "ver_pdf_proveedor": False}
+                                     "forzar": False, "ver_pdf_proveedor": False, "sandbox": False}
     assert modalidad_de_consulta(admitida("externo")) is nueva
 
 
@@ -149,11 +150,12 @@ def test_disponibilidad_sin_modalidad_no_ofrece_consultar(monkeypatch):
 
 # ── Forzar actualización y permisos del equipo revisor ───────────────────────
 
-def test_revisor_abre_pdf_del_proveedor_y_fuerza_consultas():
-    revisor = ActorListas.desde_identidad_validada("e", "s", ("listas_revisor",))
-    operador = ActorListas.desde_identidad_validada("e", "s", ("listas_operador",))
-    assert {"listas.ver_pdf_proveedor", "listas.forzar_actualizacion"} <= revisor.permisos
-    assert not {"listas.ver_pdf_proveedor", "listas.forzar_actualizacion"} & operador.permisos
+def test_roles_del_portal_abren_pdf_del_proveedor_y_fuerzan_consultas():
+    for roles in (("acceso_clientes",), ("acceso_proveedores",), ("listas_revisor",)):
+        actor = ActorListas.desde_identidad_validada("e", "s", roles)
+        assert {"listas.ver_pdf_proveedor", "listas.forzar_actualizacion", "listas.revisar"} <= actor.permisos
+    heredado = ActorListas.desde_identidad_validada("e", "s", ("listas_operador",))
+    assert not {"listas.ver_pdf_proveedor", "listas.forzar_actualizacion"} & heredado.permisos
 
 
 def test_forzar_exige_permiso_antes_de_tocar_la_modalidad():

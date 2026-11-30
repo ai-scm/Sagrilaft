@@ -323,6 +323,9 @@ Otras reglas:
   independientes en una sola admisión. Un sujeto sin datos utilizables aparece como
   «no consultado» con su motivo. En modo archivos los datos salen del expediente
   guardado (sección 2 de [reglas](BUSCADOR_REGLAS_Y_CASOS.md#2-de-dónde-salen-los-datos-consultados)).
+- En modo Tusdatos el portal no usa la consulta de contraparte y representante (desde el
+  2026-11-27): cada «Generar reporte» es una consulta individual con los datos escritos a
+  mano, confirmados en un resumen. El endpoint de grupos se conserva para las otras modalidades.
 - La consulta **individual** usa el nombre y el documento editados en pantalla y no
   les añade datos personales guardados, porque podrían ser de otra persona.
 
@@ -340,9 +343,9 @@ modalidad al arrancar:
 - `simulado` exige `LISTAS_SIMULACION_ESCENARIO` (`sin_coincidencias_v1`,
   `coincidencia_v1`, `parcial_v1`, `error_v1`). Si la modalidad viene solo de la
   variable heredada `dummy`, se usa `sin_coincidencias_v1`.
-- **Producción:** `validar_entorno` rechaza cualquier modalidad distinta de
-  `deshabilitado` y la administración habilitada. Habilitar producción exige cambiar
-  esa regla, por decisión expresa.
+- **Producción:** `validar_entorno` admite solo `deshabilitado` (valor por defecto) o
+  `externo` (Tusdatos, desde el 2026-11-27), y rechaza el simulador, los archivos y la
+  administración habilitada. El CDK aplica la misma regla y prohíbe el sandbox.
 
 **Registro único de modalidades** (`backend/services/listas/modalidades.py`). La
 configuración solo elige el nombre; lo que significa cada modalidad lo declara su
@@ -380,18 +383,20 @@ en `archivos` o `externo` cuando su configuración está completa.
   cliente, sujeto y `exp` obligatorio; un JWT sin `exp` o con `exp=null` recibe 401).
   El actor se identifica por `issuer` y `sub`, nunca por datos del cuerpo. Las
   operaciones administrativas vuelven a validar el JWT antes de confirmar una mutación.
-- **Acceso a expedientes.** Además del permiso de listas, se exige `acceso_clientes`
-  o `acceso_proveedores` según el tipo de contraparte, comprobado sobre el expediente
-  real en cada lectura y escritura.
-- **Permisos por rol** (`services/listas/politica_v2.py`). `listas_operador` y
-  `listas_revisor` vienen en `keycloak/realm-sagrilaft.json` para realms nuevos; en un
-  realm existente se crean con `scripts/listas/crear_roles_listas_keycloak.sh`. No se ha
-  verificado si están creados y asignados en el Keycloak de producción.
+- **Acceso a expedientes.** Se exige `acceso_clientes` o `acceso_proveedores` según el
+  tipo de contraparte, comprobado sobre el expediente real en cada lectura y escritura.
+- **Permisos por rol** (`services/listas/politica_v2.py`). Desde el 2026-11-27 los mismos
+  roles del portal (`acceso_clientes`, `acceso_proveedores`) dan todas las funciones de
+  listas sobre expedientes: consultar, ver resultados y evidencias (también el PDF y las
+  capturas del proveedor), revisar y forzar. Cada uno solo sobre los expedientes de su tipo.
+  `listas_operador` y `listas_revisor` ya no hacen falta; se conservan para no quitar
+  acceso a quien los tenga.
 
 | Rol | Permisos |
 |---|---|
-| `listas_operador` | `listas.consultar`, `listas.ver_evidencias` |
-| `listas_revisor` | los anteriores + `listas.revisar`, `listas.ver_pdf_proveedor` (PDF del proveedor) y `listas.forzar_actualizacion` (consulta externa nueva) |
+| `acceso_clientes`, `acceso_proveedores` | `listas.consultar`, `listas.ver_evidencias`, `listas.revisar`, `listas.ver_pdf_proveedor` (PDF y capturas del proveedor), `listas.forzar_actualizacion` (consulta externa nueva) |
+| `listas_operador` (heredado) | `listas.consultar`, `listas.ver_evidencias` |
+| `listas_revisor` (heredado) | igual que `acceso_clientes` |
 | `listas_cargador` | `listas.importar`, `listas.comparar`, `listas.ver_administracion` |
 | `listas_aprobador` | `listas.comparar`, `listas.ver_administracion`, `listas.aprobar_version`, `listas.activar_version` |
 | `listas_incidentes` | `listas.ver_administracion`, `listas.bloquear_version`, `listas.reconstruir_version` |
@@ -675,22 +680,11 @@ libera la consulta entre pasadas (`posponer`):
   qué fuentes aprobadas no aparecen en la respuesta y qué códigos sí trae. La
   documentación no publica esos códigos, y el sandbox solo informa cuatro; con ese
   registro se corrige `codigos_estado` si hace falta.
-- **Verificación previa del documento (NIT y CE):** después de la revisión de fuentes y
-  antes de `launch`, se llama `POST /api/launch/verify/nit` (`{"nit": <número>}`) o
-  `/api/launch/verify/ce` (`{"ce": <número>, "fecha_expedicion": "dd/mm/aaaa"}`). El
-  resultado queda en `progreso_consulta_externa.verificacion_documento` (migración
-  `m43b56c789da`) como `{tipo, resultado, estado, avisos}`, con `resultado` en
-  `VIGENTE`, `NO_VIGENTE`, `NO_ENCONTRADO`, `SIN_DATO` o `SIN_VERIFICAR`. Solo se
-  guardan el estado y los `findings`, no los datos personales. Se hace una vez por
-  consulta: si ya hay resultado guardado, no se repite (por ejemplo, tras esperar turno).
-  `NO_ENCONTRADO` («Nit no encontrado», también si llega en `error`) cierra `FALLIDA`
-  con `DOCUMENTO_NO_ENCONTRADO` sin lanzar. `NO_VIGENTE` (estado distinto de
-  ACTIVA/ACTIVO/VIGENTE, o «Cédula no vigente») lanza igual y agrega la advertencia
-  `DOCUMENTO_NO_VIGENTE`, que el portal resalta. Si la llamada falla o la respuesta no
-  se entiende, queda `SIN_VERIFICAR` (evento `VERIFICACION_DOCUMENTO_FALLIDA`) y se
-  lanza igual. No se reintenta nunca, porque puede costar crédito. Se apaga con
-  `LISTAS_TUSDATOS_VERIFICAR_DOCUMENTO=false`. Sí corre contra el sandbox, que responde
-  siempre ACTIVA o VIGENTE.
+- **Verificación previa del documento (retirada el 2026-11-25):** ya no se llama a
+  `verify/nit` ni `verify/ce`. La columna `progreso_consulta_externa.verificacion_documento`
+  (migración `m43b56c789da`) queda sin uso, con los datos de las consultas anteriores; no se
+  borra para no perderlos. La fecha de expedición viaja en `launch` (`fechaE`) con CE
+  (obligatoria) y con CC (opcional).
 - **Documento no encontrado:** un 400 de `launch` con «no encontrado» o «no se
   encuentra» (NIT fuera de RUES, CE fuera de Migración) cierra `FALLIDA` con
   `DOCUMENTO_NO_ENCONTRADO` y un mensaje por tipo de documento. El NIT se envía sin
@@ -755,9 +749,7 @@ regrabable con `scripts/listas/grabar_sandbox_tusdatos.py`):
   ejemplo de documento no validado.
 - Los PDF del sandbox no son PDF (devuelve un texto JSON) y `/api/retry` responde 404:
   ambos solo se prueban con respuestas escritas a mano hasta tener credenciales reales.
-- `verify/nit` y `verify/ce` responden siempre ACTIVA o VIGENTE y repiten el número
-  enviado; los casos «no encontrado» y «no vigente» solo se prueban con respuestas
-  escritas a mano. `sources/status` informa solo cuatro fuentes con estado fijo.
+- `sources/status` informa solo cuatro fuentes con estado fijo.
 - `tests/contracts/test_cliente_tusdatos.py` incluye un flujo contra el sandbox real
   que se activa con `LISTAS_TUSDATOS_SANDBOX=1`.
 

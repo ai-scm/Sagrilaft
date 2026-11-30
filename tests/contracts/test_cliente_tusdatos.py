@@ -51,11 +51,12 @@ def test_configuracion_invalida_no_arranca(cambios):
         configuracion(**cambios)
 
 
-def test_produccion_exige_https_real_y_token():
-    with pytest.raises(ListasNoDisponibles, match="sandbox"):
-        configuracion().validar_entorno("production")
-    with pytest.raises(ListasNoDisponibles, match="Token"):
-        configuracion(url_base="https://dash-board.tusdatos.co").validar_entorno("production")
+def test_produccion_acepta_sandbox_token_o_usuario_y_clave():
+    # Sandbox en producción (2026-11-30): para probar sin gastar créditos; el portal avisa.
+    configuracion().validar_entorno("production")
+    assert configuracion().es_sandbox and not configuracion(url_base="https://dash-board.tusdatos.co").es_sandbox
+    # Usuario y clave (Basic Auth): la cuenta demo no pudo crear API Tokens.
+    configuracion(url_base="https://dash-board.tusdatos.co").validar_entorno("production")
     ConfiguracionTusdatos(url_base="https://dash-board.tusdatos.co", token="api_td_x").validar_entorno("production")
 
 
@@ -101,6 +102,17 @@ def test_lanzar_forzado_y_pasaporte_con_nombre():
     assert simulador.cuerpos()[-1]["force"] is True
     assert c.lanzar("PP", "381310014", nombre=" JUAN PEREZ PEREZ ").jobid
     assert simulador.cuerpos()[-1]["name"] == "JUAN PEREZ PEREZ"
+
+
+@pytest.mark.parametrize("tipo,numero,extra", [("CE", "960696", {"fecha_expedicion": date(2001, 11, 1)}),
+                                               ("NIT", "900000152", {}),
+                                               ("PP", "381310014", {"nombre": "JUAN PEREZ PEREZ"})])
+@pytest.mark.parametrize("forzar", [False, True])
+def test_force_solo_viaja_con_cedula_de_ciudadania(tipo, numero, extra, forzar):
+    """Tusdatos documenta `force` como «válido únicamente» para CC: CE, NIT y pasaporte no lo llevan."""
+    c, simulador = cliente()
+    c.lanzar(tipo, numero, forzar=forzar, **extra)
+    assert "force" not in simulador.cuerpos()[-1]
 
 
 def test_cc_en_cache_del_proveedor_no_trae_jobid():
@@ -249,6 +261,70 @@ def test_salud_y_creditos():
     assert c.creditos_restantes() == 0
 
 
+def test_creditos_con_la_lista_que_responde_produccion():
+    # Respuesta real de producción (2026-11-25): una fila por compra de créditos.
+    filas = [{"amount": 5, "purchase_amount": 5, "demo": True, "user": "x"}, {"amount": 2, "purchase_amount": 10}]
+    c, _ = cliente(SimuladorTusdatos({("GET", "/api/plans"): httpx.Response(200, json=filas)}))
+    assert c.creditos_restantes() == 7
+    c, _ = cliente(SimuladorTusdatos({("GET", "/api/plans"): httpx.Response(200, json=[])}))
+    assert c.creditos_restantes() is None
+
+
+# ── Redirecciones por la «/» final ───────────────────────────────────────────
+
+def _redirige(destino, codigo=308):
+    return lambda peticion: httpx.Response(codigo, headers={"location": destino})
+
+
+def test_sigue_la_redireccion_que_solo_agrega_la_barra_final():
+    # Producción redirige /api/plans → /api/plans/ (308) y conserva la consulta.
+    simulador = SimuladorTusdatos({
+        ("GET", "/api/plans"): _redirige("https://dash-board.tusdatos.co/api/plans/?exclude=checks"),
+        ("GET", "/api/plans/"): httpx.Response(200, json=[{"amount": 5}]),
+    })
+    c, _ = cliente(simulador, config=configuracion(url_base="https://dash-board.tusdatos.co"))
+    assert c.creditos_restantes() == 5
+    segunda = simulador.peticiones[-1]
+    assert segunda.url.path == "/api/plans/" and segunda.url.params["exclude"] == "checks"
+    assert segunda.headers["authorization"].startswith("Basic ")
+
+
+def test_lanzar_sigue_la_barra_final_una_sola_vez_y_conserva_el_cuerpo():
+    simulador = SimuladorTusdatos({
+        ("POST", "/api/launch"): _redirige("/api/launch/"),
+        ("POST", "/api/launch/"): httpx.Response(200, json={"jobid": JOB_CON_HALLAZGO, "validado": True}),
+    })
+    c, _ = cliente(simulador)
+    assert c.lanzar("CC", "111").jobid == JOB_CON_HALLAZGO
+    assert [p.url.path for p in simulador.peticiones] == ["/api/launch", "/api/launch/"]
+    assert simulador.cuerpos()[0] == simulador.cuerpos()[1]
+
+
+@pytest.mark.parametrize("destino", [
+    "https://otro.example.com/api/plans/",     # otro host: las credenciales no salen
+    "http://docs.tusdatos.co.evil/api/plans/",
+    "https://docs.tusdatos.co/api/plans/",     # cambia el esquema
+    "/api/otra/",                              # otra ruta
+])
+def test_no_sigue_redirecciones_que_no_son_solo_la_barra(destino):
+    simulador = SimuladorTusdatos({("GET", "/api/plans"): _redirige(destino)})
+    c, _ = cliente(simulador)
+    with pytest.raises(RespuestaInesperada):
+        c.creditos_restantes()
+    assert len(simulador.peticiones) == 1
+
+
+def test_no_encadena_redirecciones():
+    simulador = SimuladorTusdatos({
+        ("GET", "/api/plans"): _redirige("/api/plans/"),
+        ("GET", "/api/plans/"): _redirige("/api/plans"),
+    })
+    c, _ = cliente(simulador)
+    with pytest.raises(RespuestaInesperada):
+        c.creditos_restantes()
+    assert len(simulador.peticiones) == 2
+
+
 # ── Interruptor y métricas ───────────────────────────────────────────────────
 
 def test_interruptor_corta_tras_fallas_seguidas_y_se_recupera():
@@ -348,63 +424,6 @@ def test_historial_inexistente_o_malformado():
     simulador.extras[("GET", "/api/v1/checks")] = httpx.Response(200, json={"data": "no es una lista"})
     with pytest.raises(RespuestaInesperada):
         c.historial("CC", "126", date(2026, 11, 13))
-
-
-# ── Verificación previa del documento (verify/nit, verify/ce) ───────────────
-
-def verificacion(estado="ACTIVA", hallazgos=(), error=""):
-    return httpx.Response(200, json={"status": "true", "data": {"estado": estado, "razon_social": "EMPRESA",
-                                                                 "nombre_completo": "NOMBRE"},
-                                     "error": error, "findings": list(hallazgos)})
-
-
-def test_verificar_nit_y_ce_con_las_respuestas_del_sandbox():
-    c, simulador = cliente()
-    nit = c.verificar_documento("NIT", "900.000.152")
-    ce = c.verificar_documento("CE", "960696", fecha_expedicion=date(2001, 11, 1))
-    assert (nit.estado, nit.vigente, nit.no_encontrado) == ("ACTIVA", True, False)
-    assert (ce.estado, ce.vigente) == ("VIGENTE", True)
-    cuerpos = simulador.cuerpos()
-    assert cuerpos == [{"nit": 900000152}, {"ce": 960696, "fecha_expedicion": "01/11/2001"}]  # números, sin nombre
-    assert [p.url.path for p in simulador.peticiones] == ["/api/launch/verify/nit", "/api/launch/verify/ce"]
-
-
-@pytest.mark.parametrize("respuesta,no_encontrado,vigente", [
-    (verificacion(hallazgos=["Nit no encontrado"]), True, None),
-    (verificacion(estado="", error="Nit no encontrado"), True, None),          # el aviso puede venir en `error`
-    (verificacion(estado="VIGENTE", hallazgos=["Cédula no vigente"]), False, False),
-    (verificacion(estado="CANCELADA"), False, False),
-    (verificacion(estado=""), False, None),
-])
-def test_avisos_de_la_verificacion(respuesta, no_encontrado, vigente):
-    c, simulador = cliente()
-    simulador.extras[("POST", "/api/launch/verify/nit")] = respuesta
-    resultado = c.verificar_documento("NIT", "900000152")
-    assert (resultado.no_encontrado, resultado.vigente) == (no_encontrado, vigente)
-
-
-def test_verificacion_no_se_reintenta_ni_adivina():
-    c, simulador = cliente()
-    simulador.extras[("POST", "/api/launch/verify/nit")] = verificacion(error="Servicio temporalmente fuera de línea")
-    with pytest.raises(RespuestaInesperada):
-        c.verificar_documento("NIT", "900000152")
-    simulador.extras[("POST", "/api/launch/verify/nit")] = httpx.Response(503)
-    with pytest.raises(ProveedorNoDisponible):
-        c.verificar_documento("NIT", "900000152")
-    assert len([p for p in simulador.peticiones if p.url.path.endswith("/verify/nit")]) == 2  # una por llamada
-    with pytest.raises(ValueError):
-        c.verificar_documento("CE", "960696")  # sin fecha de expedición
-    with pytest.raises(ValueError):
-        c.verificar_documento("CC", "111")
-
-
-def test_verificacion_configurable(monkeypatch):
-    monkeypatch.setenv("LISTAS_TUSDATOS_URL", SANDBOX)
-    monkeypatch.setenv("LISTAS_TUSDATOS_USUARIO", "pruebas")
-    monkeypatch.setenv("LISTAS_TUSDATOS_CLAVE", "password")
-    assert ConfiguracionTusdatos.desde_entorno("development").verificar_documento is True
-    monkeypatch.setenv("LISTAS_TUSDATOS_VERIFICAR_DOCUMENTO", "false")
-    assert ConfiguracionTusdatos.desde_entorno("development").verificar_documento is False
 
 
 # ── Capturas de pantalla por fuente (static.tusdatos.co) ─────────────────────
