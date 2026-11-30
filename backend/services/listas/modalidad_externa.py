@@ -30,6 +30,11 @@ Después del cierre (`revisar_pendientes`, cada minuto, sin gastar créditos):
   consultar ese documento en el expediente, no se recarga.
 - Si el PDF o las capturas no llegaron antes del cierre, se vuelven a pedir en esos mismos
   tiempos y se suman como evidencia a la misma consulta.
+
+Sandbox y servicio real no se mezclan (2026-11-30): el manifiesto fija el ambiente de Tusdatos de
+cada consulta (`ambiente`). La reutilización de 6 h, la ejecución y la recuperación posterior solo
+actúan dentro del ambiente actual; una consulta de otro ambiente se cierra sin contactar al
+proveedor (`AMBIENTE_PROVEEDOR_CAMBIADO`).
 """
 import logging
 import time
@@ -78,17 +83,29 @@ def bloquear_documento(sesion, expediente_id, documento) -> None:
     sesion.execute(text("SELECT pg_advisory_xact_lock(:clave)"), {"clave": int(clave[:15], 16)})
 
 
-def consulta_reutilizable(sesion, expediente_id, documento, ahora):
-    """Consulta externa reciente del mismo documento en el expediente, en curso o con resultado usable."""
+def ambiente_de(manifiesto) -> str | None:
+    """Ambiente de Tusdatos en que se admitió la consulta («sandbox», «produccion» o «pruebas»).
+
+    Se fija en el manifiesto al admitir y no cambia después. Todas las consultas externas lo
+    tienen desde la primera versión de la modalidad (2026-11-12)."""
+    return (manifiesto or {}).get("ambiente")
+
+
+def consulta_reutilizable(sesion, expediente_id, documento, ahora, ambiente):
+    """Consulta externa reciente del mismo documento en el expediente, en curso o con resultado usable.
+
+    Solo del mismo ambiente de Tusdatos: un resultado de ejemplo del sandbox nunca se entrega como
+    respuesta del servicio real, ni al revés. Una consulta sin ambiente no se reutiliza."""
     from sqlalchemy import select
     from infrastructure.listas.tusdatos.adaptador import PROVEEDOR
     from infrastructure.persistencia.modelos_listas import ConsultaLista
-    filas = sesion.execute(select(ConsultaLista.id, ConsultaLista.criterio_original).where(
+    filas = sesion.execute(select(ConsultaLista.id, ConsultaLista.criterio_original, ConsultaLista.manifiesto).where(
         ConsultaLista.expediente_id == expediente_id, ConsultaLista.implementacion == "externo",
         ConsultaLista.proveedor == PROVEEDOR, ConsultaLista.estado.in_(ESTADOS_REUTILIZABLES),
         ConsultaLista.creado_en >= ahora - VENTANA_REUTILIZACION,
     ).order_by(ConsultaLista.creado_en.desc(), ConsultaLista.id.desc()))
-    return next((fila.id for fila in filas if _documento(fila.criterio_original) == documento), None)
+    return next((fila.id for fila in filas if _documento(fila.criterio_original) == documento
+                 and ambiente_de(fila.manifiesto) == ambiente), None)
 
 PLAZO = timedelta(minutes=15)
 INTERVALO_LANZAMIENTOS = 5.0   # Tusdatos exige 5 s entre lanzamientos.
@@ -181,9 +198,12 @@ class ModalidadExterna:
             return False
 
     def _ambiente(self, entorno):
-        if self._fabrica is not None:
+        """Ambiente de Tusdatos al que apunta hoy la configuración. Sale de la URL configurada,
+        también con un cliente inyectado; «pruebas» solo si el cliente no tiene configuración."""
+        configuracion = getattr(self.cliente(entorno), "configuracion", None)
+        if configuracion is None:
             return "pruebas"
-        return "sandbox" if self._configuracion(entorno).es_sandbox else "produccion"
+        return "sandbox" if getattr(configuracion, "es_sandbox", False) else "produccion"
 
     def manifiesto(self, entorno, sujeto: str, forzar: bool = False) -> dict:
         from infrastructure.listas.tusdatos.adaptador import ADAPTADOR_VERSION, ALGORITMO_VERSION, PROVEEDOR, fuentes_para
@@ -214,7 +234,8 @@ class ModalidadExterna:
                 ConsultaLista.actor_sujeto == servicio.actor.sub, ConsultaLista.clave_idempotencia == clave,
                 ConsultaLista.ambito_idempotencia == f"expediente:{contexto.expediente_id}:{contexto.sujeto_rol}"))
             if not forzar and propia is None:
-                anterior = consulta_reutilizable(sesion, contexto.expediente_id, documento, servicio.repositorio.reloj())
+                anterior = consulta_reutilizable(sesion, contexto.expediente_id, documento, servicio.repositorio.reloj(),
+                                                 self._ambiente(servicio.entorno))
                 if anterior:
                     return Admision(anterior, reutilizada=True)
             identificador = servicio.repositorio.admitir(servicio.actor, peticion, PROVEEDOR,
@@ -254,7 +275,8 @@ class ModalidadExterna:
         def reutilizable(criterio, sesion_grupo):
             documento = _documento(criterio)
             bloquear_documento(sesion_grupo, expediente_id, documento)
-            return consulta_reutilizable(sesion_grupo, expediente_id, documento, servicio.repositorio.reloj())
+            return consulta_reutilizable(sesion_grupo, expediente_id, documento, servicio.repositorio.reloj(),
+                                         self._ambiente(servicio.entorno))
 
         return crear_grupo_por_documento(servicio, expediente_id, clave, sesion, proveedor=PROVEEDOR,
                                          criterio_para=criterio_para, manifiesto_para=manifiesto_para,
@@ -276,6 +298,10 @@ class ModalidadExterna:
             # Admitida con el contrato anterior (2.0): no se puede cerrar con el resultado nuevo.
             # No se relanza sola: se cierra para que quien consulta la repita.
             return self._terminar_con_fallo(repositorio, concesion, "ADAPTADOR_RETIRADO")
+        if ambiente_de(consulta.manifiesto) != self._ambiente(trabajador.politica.entorno):
+            # Admitida en otro ambiente de Tusdatos (sandbox ↔ real): sus identificadores no existen en el
+            # ambiente actual y su resultado no debe mezclarse con él. No se contacta al proveedor.
+            return self._cerrar_por_cambio_de_ambiente(repositorio, concesion, consulta)
         try:
             criterio = Criterio.model_validate(consulta.criterio)
             solicitud = traducir_criterio(criterio)
@@ -393,7 +419,11 @@ class ModalidadExterna:
                        ConsultaLista.estado.in_(("COMPLETADA", "PARCIAL", "FALLIDA")), ConsultaLista.finalizada_en >= desde,
                        ProgresoConsultaExterna.reporte_id.is_not(None))
                 .order_by(ConsultaLista.finalizada_en, ConsultaLista.id)).all()
-            filas = [f for f in filas if (f[0].manifiesto or {}).get("adaptador") == ADAPTADOR_VERSION]
+            # Solo las del ambiente actual: el reporte de una consulta del sandbox no existe en el servicio
+            # real (y al revés), así que pedirle PDF, capturas o recargas sería inútil o mezclaría datos.
+            ambiente = self._ambiente(trabajador.politica.entorno)
+            filas = [f for f in filas if (f[0].manifiesto or {}).get("adaptador") == ADAPTADOR_VERSION
+                     and ambiente_de(f[0].manifiesto) == ambiente]
             ids = [f[0].id for f in filas]
             evidencias, eventos = {}, {}
             if ids:
@@ -644,7 +674,7 @@ class ModalidadExterna:
                              reporte=None, puede_esperar=True):
         """Recarga si hace falta, interpreta el reporte y pasa a descargar el PDF."""
         from infrastructure.listas.tusdatos.adaptador import FUENTES_POR_CODIGO, interpretar_reporte
-        from infrastructure.listas.tusdatos.errores import ErrorTusdatos, ProveedorNoDisponible
+        from infrastructure.listas.tusdatos.errores import ErrorTusdatos, ProveedorNoDisponible, SolicitudRechazada
         repositorio = trabajador.repositorio
         entorno = trabajador.politica.entorno
         cliente = self.cliente(entorno)
@@ -674,6 +704,9 @@ class ModalidadExterna:
                 reporte = cliente.reporte(estado.reporte_id)
             except ProveedorNoDisponible:
                 return repositorio.posponer(concesion, ESPERA_RED)
+            except SolicitudRechazada:
+                # Tusdatos dio la consulta por terminada pero no entrega su reporte («reporte no encontrado»).
+                return self._terminar_con_fallo(repositorio, concesion, "REPORTE_NO_ENTREGADO", indeterminada=True)
             except ErrorTusdatos as error:
                 return self._terminar_con_fallo(repositorio, concesion, error.codigo, indeterminada=True)
         interpretacion = interpretar_reporte(reporte.datos, consulta_id=consulta.id, solicitud=solicitud, criterio=criterio,
@@ -760,6 +793,22 @@ class ModalidadExterna:
             repositorio.cerrar(concesion)
         except (ErrorIntegridadEvidencia, OSError):
             repositorio.fallar(concesion, "CUSTODIA_NO_DISPONIBLE")
+
+    def _cerrar_por_cambio_de_ambiente(self, repositorio, concesion, consulta):
+        """Cierra, sin llamar a Tusdatos, una consulta admitida en otro ambiente que el actual.
+
+        - Con el resultado ya interpretado (borrador): se cierra con él, sin PDF ni capturas, que
+          habría que pedir al ambiente original.
+        - Sin lanzar todavía: falla sin gasto; quien consulta la repite en el ambiente actual.
+        - Lanzada sin resultado: queda indeterminada, porque pudo gastar un crédito en el otro ambiente.
+        """
+        progreso = repositorio.progreso_externo(consulta.id)
+        if consulta.tiene_borrador:
+            if progreso is not None and progreso.etapa != "TERMINADA":
+                repositorio.guardar_progreso(concesion, etapa="TERMINADA", evento="PDF_PROVEEDOR_NO_DISPONIBLE")
+            return self._informe_y_cierre(repositorio, concesion)
+        lanzada = progreso is not None and progreso.etapa not in {"POR_LANZAR", "TERMINADA"}
+        return self._terminar_con_fallo(repositorio, concesion, "AMBIENTE_PROVEEDOR_CAMBIADO", indeterminada=lanzada)
 
     @staticmethod
     def _terminar_con_fallo(repositorio, concesion, codigo, indeterminada=False):

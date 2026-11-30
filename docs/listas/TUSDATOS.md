@@ -5,9 +5,10 @@ Tusdatos (la modalidad «externa»). Está pensada para quien revisa los resulta
 atiende la operación. El detalle técnico está en la
 [arquitectura, sección 11](ARQUITECTURA_LISTAS.md#11-cómo-se-añade-una-fuente-o-un-proveedor).
 
-Revisada contra el código el 24-11-2026. En AWS el adaptador está desplegado, pero
-ninguno de los dos ambientes tiene credenciales: producción no permite esta modalidad
-([P15](../produccion/PENDIENTES_PRODUCCION.md#p15)) y staging usa listas simuladas.
+Revisada contra el código y AWS el 30-11-2026. Staging y producción usan esta modalidad
+**contra el sandbox de Tusdatos** (resultados de ejemplo, sin créditos). Ninguno tiene todavía
+credenciales del servicio real ([P15](../produccion/PENDIENTES_PRODUCCION.md#p15)). Qué se probó
+y en qué ambiente: [pruebas de punta a punta](PRUEBAS_E2E_TUSDATOS.md).
 
 ## Qué se consulta
 
@@ -154,9 +155,6 @@ Antes de cada consulta nueva, el sistema pregunta a Tusdatos (sin costo) dos cos
 En el sandbox esta revisión no se hace: allí el estado de las fuentes es fijo
 (Procuraduría aparece siempre en mantenimiento) y los créditos siempre son cero.
 
-Para NIT y cédula de extranjería hay además una tercera revisión, la del documento
-(ver «Verificación del NIT y de la cédula de extranjería»). Esa no se sabe si cobra.
-
 Si la cédula ya se había consultado en las últimas 6 horas, Tusdatos no la repite ni la
 cobra, pero tampoco dice dónde está el reporte. El sistema lo busca en el historial de la
 cuenta y sigue con ese. Si no lo encuentra, la consulta se cierra con un aviso que sugiere
@@ -165,6 +163,13 @@ cuenta y sigue con ese. Si no lo encuentra, la consulta se cierra con un aviso q
 Una consulta que se envió a Tusdatos pero cuya respuesta se perdió (caída de red,
 reinicio del servidor) queda **indeterminada** y no se repite sola, porque pudo haber
 gastado el crédito. Hay que revisarla y, si hace falta, forzar una nueva.
+
+Si Tusdatos da la consulta por terminada pero luego no entrega su reporte (`report_json`
+responde 400 «reporte no encontrado»), la consulta también queda **indeterminada**, con
+el código `REPORTE_NO_ENTREGADO` y el mensaje «Tusdatos no entregó el reporte de esta
+consulta…». No hay resultados por fuente ni PDF oficial. El sandbox lo hace siempre con
+cédula de extranjería y pasaporte, porque solo tiene reportes de ejemplo para las cédulas
+111 a 113 y el NIT 900000152.
 
 ## Evidencias
 
@@ -184,15 +189,16 @@ gastado el crédito. Hay que revisarla y, si hace falta, forzar una nueva.
   una consulta), las dos la conservan: comparten el mismo archivo custodiado (migración
   `o65e78f901ab`, 2026-11-27). Antes de ese cambio la segunda se quedaba sin captura.
 - **Constancia técnica del sistema** (sección «Auditoría», generador
-  `constancia-tusdatos-v2`): documento de auditoría interna de SAGRILAFT, **no el informe
+  `constancia-tusdatos-v3`): documento de auditoría interna de SAGRILAFT, **no el informe
   oficial**. La genera el sistema al cerrar cada consulta (la base de datos la exige para
   cerrar). Tiene dos tablas: los datos de la consulta (documento consultado, estado,
   conclusión del sistema, id del reporte en Tusdatos y huellas SHA-256 de la respuesta de
   Tusdatos y del resultado conservado) y el estado de cada fuente con su número de
   registros. No repite el detalle de los registros (está en la pantalla y en el PDF
   oficial) ni el registro en JSON: el resultado completo queda en la base de datos y las
-  huellas permiten cotejarlo. Las constancias anteriores conservan su versión (`v1`, con
-  JSON; antes del 2026-11-27, «Informe de consulta de listas»).
+  huellas permiten cotejarlo. Desde `v3` dice en qué ambiente de Tusdatos se hizo la consulta
+  y, si fue el sandbox, lo advierte arriba: «CONSULTA DE PRUEBA». Las constancias anteriores
+  conservan su versión (`v2`, sin el ambiente; `v1`, con JSON, antes del 2026-11-27).
 
 Pueden abrir y descargar todo quienes tengan acceso al expediente (`acceso_clientes` o
 `acceso_proveedores`, según su tipo). Cada descarga del PDF o de una captura queda registrada.
@@ -331,19 +337,54 @@ proveedores, y al revés. No hacen falta los roles `listas_operador` ni `listas_
 
 ## Tusdatos en producción contra el sandbox (modo de pruebas)
 
-Desde el 2026-11-30 producción puede usar el ambiente de pruebas de Tusdatos para probar el
-flujo sin gastar créditos: despliegue con `-c proveedorListasCautela=externo
--c tusdatosUrl=http://docs.tusdatos.co` y el secreto `sagrilaft/prod/tusdatos_credentials` con
-el usuario y la clave de pruebas que publica Tusdatos. El portal muestra entonces un aviso fijo:
-los resultados son de ejemplo y solo responde a los documentos de prueba de Tusdatos (CC 111,
-112, 113…); cualquier documento real se rechaza. Para pasar al servicio real basta cambiar el
-secreto y `tusdatosUrl` (ver «Activar en producción»).
+Desde el 2026-11-30 producción usa el ambiente de pruebas de Tusdatos para probar el flujo sin
+gastar créditos: `PROVEEDOR_LISTAS_CAUTELA=sagrilaft`, `LISTAS_TUSDATOS_URL=http://docs.tusdatos.co`
+y el secreto `sagrilaft/prod/tusdatos_credentials` con el usuario y la clave de pruebas que publica
+Tusdatos. El portal muestra un aviso mientras la configuración apunte al sandbox. El sandbox solo
+tiene datos para sus documentos de prueba (CC 111, 112, 113, 126, 128, NIT 900000152). Un
+documento real no da resultado: la consulta queda indeterminada (`TRABAJO_PROVEEDOR_VENCIDO`), nunca
+«sin candidatos».
+
+**Riesgo de configuración:** los scripts `deploy:prod` y `diff:prod` de `infra/sagrilaft/package.json`
+siguen pasando `-c proveedorListasCautela=deshabilitado`. Un `cdk deploy` con ellos apagaría
+Tusdatos en producción (parámetro a `deshabilitado` y trabajador a 0). Hay que decidir si los
+scripts pasan al sandbox o si producción vuelve a `deshabilitado`.
+
+<a id="sandbox-y-servicio-real"></a>
+## Sandbox y servicio real nunca se mezclan
+
+Cada consulta guarda en su manifiesto, al admitirla y sin poder cambiarlo después, el ambiente
+de Tusdatos al que se envió: `sandbox`, `produccion` (servicio real) o `pruebas` (pruebas
+automáticas). Todas las consultas externas lo tienen desde el 2026-11-12. Con ese dato
+(rama `feature/tusdatos-separar-sandbox`, **sin desplegar**):
+
+- **Reutilización de 6 horas:** solo dentro del mismo ambiente. Una consulta del sandbox nunca se
+  entrega como respuesta del servicio real, ni al revés. Lo mismo en las consultas de grupo.
+- **Consultas en curso al cambiar de ambiente** (por ejemplo, al pasar al servicio real con
+  consultas del sandbox sin terminar): el trabajador no contacta al proveedor.
+  - Sin enviar: se cierra como fallida, `AMBIENTE_PROVEEDOR_CAMBIADO`, sin gasto.
+  - Ya enviada y sin resultado: queda indeterminada con el mismo código.
+  - Con el resultado ya interpretado: se cierra con él, sin PDF ni capturas.
+
+  En todos los casos el portal pide repetirla.
+- **Recuperación después del cierre** (PDF, capturas y recargas): solo para consultas del
+  ambiente actual.
+- **Portal:** el historial marca «PRUEBA (sandbox)» en cada consulta de prueba. El resultado
+  muestra «Ambiente de Tusdatos» y, si es sandbox, el aviso «CONSULTA DE PRUEBA». Depende de la
+  consulta, no de la configuración actual, así que una consulta real vieja no aparece como de
+  prueba aunque el sistema esté en sandbox.
+- **Constancia:** `constancia-tusdatos-v3` incluye el ambiente y el mismo aviso.
+
+Las consultas que se hagan con la versión desplegada hoy también quedan marcadas en la base,
+pero esa versión no muestra la marca ni la usa al reutilizar. Por eso, antes de pasar al
+servicio real, hay que desplegar esta separación.
 
 ## Activar en producción
 
-El código queda listo: producción admite Tusdatos, pero sigue apagado (`deshabilitado`)
-hasta comprar el plan. Producción acepta API Token (preferido) o usuario y clave del portal
-de Tusdatos (Basic Auth). Pasos el día de la compra, sin desarrollo:
+El código queda listo: producción admite Tusdatos y hoy lo usa contra el sandbox. Producción
+acepta API Token (preferido) o usuario y clave del portal de Tusdatos (Basic Auth). Antes de
+empezar: desplegar la [separación entre sandbox y servicio real](#sandbox-y-servicio-real).
+Pasos el día de la compra, sin desarrollo:
 
 1. **Credenciales.** Rellenar el secreto `sagrilaft/prod/tusdatos_credentials` con
    `{"token":"api_td_…","usuario":"","clave":""}` o, si Tusdatos no habilita tokens,
@@ -351,11 +392,12 @@ de Tusdatos (Basic Auth). Pasos el día de la compra, sin desarrollo:
 2. **Cuenta de Tusdatos.** En su panel, categorizar como «alto» las fuentes SAGRILAFT
    (OFAC, ONU, PEP, Procuraduría, Contraloría, Policía…): no decide nada aquí, pero así el
    PDF oficial y su panel coinciden con el portal.
-3. **Despliegue.** `cdk diff` de producción con `-c proveedorListasCautela=externo`: debe
-   cambiar solo el parámetro `PROVEEDOR_LISTAS_CAUTELA` y el número de tareas del trabajador
-   de listas (0 → 1). La NAT ya está encendida en producción. Como cambia SSM, se aplica
-   aparte de una release `compatible`; los planes de release siguientes deben llevar
-   `"proveedorListasCautela": "externo"` en `context`.
+3. **Despliegue.** `cdk diff` de producción con `-c proveedorListasCautela=externo` y sin
+   `tusdatosUrl` (el valor por defecto es `https://dash-board.tusdatos.co`): debe cambiar solo
+   `LISTAS_TUSDATOS_URL`. La NAT ya está encendida y el trabajador ya corre con 1 tarea. Como
+   cambia SSM, se aplica aparte de una release `compatible`. Los planes de release y los scripts
+   `*:prod` deben llevar `proveedorListasCautela=externo` (hoy dicen `deshabilitado`, ver arriba).
+   Reiniciar el backend y el trabajador para que lean el secreto nuevo.
 4. **Primera consulta real** (gasta un crédito), con un documento autorizado. Comprobar:
    que llega el «PDF del proveedor» (`report_pdf`), el saldo (`plans`, métrica
    `TusdatosCreditosRestantes`), y si alguna fuente falla, la recarga (`retry`).
@@ -373,4 +415,8 @@ de Tusdatos (Basic Auth). Pasos el día de la compra, sin desarrollo:
   no validado.
 - Falta la alarma de CloudWatch sobre la métrica de créditos, para que el aviso le llegue
   a alguien y no se quede solo en los registros.
+- La recarga gratuita (`/api/retry`) responde 404 en el sandbox (visto en staging): sin
+  probar con el servicio real.
+- Desplegar la [separación entre sandbox y servicio real](#sandbox-y-servicio-real) y el mensaje
+  de reporte no entregado (`fix/tusdatos-mensaje-sin-reporte`).
 - Para activarlo en staging, ver [operación, «En AWS»](OPERACION_PRUEBAS_Y_PENDIENTES.md#en-aws).

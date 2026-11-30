@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { etiquetaLista } from './presentacionListas';
+import { AVISO_CONSULTA_SANDBOX, ambientesTusdatos, etiquetaLista } from './presentacionListas';
 import './ResultadoConsultaListas.css';
 import './ResultadoTusdatos.css';
 
@@ -153,23 +153,31 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
   const constancias = consulta.evidencias.filter(e => e.tipo === 'INFORME_INTERNO');
   const pendiente = ['PENDIENTE', 'EN_CURSO'].includes(consulta.estado_ejecucion);
   const validado = consulta.documento_validado;
+  // Terminó con error y sin fuentes: Tusdatos no entregó reporte y el PDF nunca llegará.
+  const sinReporte = !!consulta.error && !consulta.fuentes.length;
   return <div className="listas-resultado tusdatos-resultado">
     <h4>{etiquetaLista(consulta.estado_ejecucion)}</h4>
+    {consulta.ambiente_proveedor === 'sandbox'
+      && <p role="alert" className="listas-simulado tusdatos-sandbox"><strong>CONSULTA DE PRUEBA.</strong> {AVISO_CONSULTA_SANDBOX}</p>}
     <p>{consulta.conclusion_busqueda === 'CON_CANDIDATOS'
       ? `Tusdatos informa registros en ${conRegistro} ${conRegistro === 1 ? 'fuente' : 'fuentes'}. Cada registro requiere revisión humana.`
       : etiquetaLista(consulta.conclusion_busqueda)}</p>
-    <p className="listas-nota">Un registro indica que la fuente reporta algo sobre el documento consultado. No es un nivel de riesgo ni una decisión de cumplimiento.</p>
+    {!!grupos.length && <p className="listas-nota">Un registro indica que la fuente reporta algo sobre el documento consultado. No es un nivel de riesgo ni una decisión de cumplimiento.</p>}
     <dl className="listas-datos">
       {[['Documento consultado', documentoConsultado(consulta.criterio)],
         ['Nombre según Tusdatos', consulta.titular_nombre],
         ['Documento validado', validado === null || validado === undefined ? 'No aplica' : (validado ? 'Sí' : 'No')],
         ['Sujeto consultado', etiquetaLista(consulta.contexto.sujeto_rol)],
+        ['Ambiente de Tusdatos', ambientesTusdatos[consulta.ambiente_proveedor]],
         ['Fecha de consulta', consulta.fecha_inicio && new Date(consulta.fecha_inicio).toLocaleString()],
         ['Nivel informado por Tusdatos', consulta.nivel_informado_proveedor && `${consulta.nivel_informado_proveedor} (lo configura la cuenta; solo referencia)`],
         ['Consulta', consulta.consulta_id],
       ].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
     </dl>
-    {consulta.error && <p role="alert" className="listas-error">{consulta.error.mensaje} ({consulta.error.codigo})</p>}
+    {consulta.error && <>
+      <p role="alert" className="listas-error">{consulta.error.mensaje}</p>
+      <p className="listas-nota">Código técnico: {consulta.error.codigo}</p>
+    </>}
     {consulta.avisos.map((a, i) => AVISOS_DESTACADOS.has(a.codigo)
       ? <p key={`${a.codigo}-${i}`} role="alert" className="listas-error"><strong>Documento no validado:</strong> {a.descripcion}</p>
       : <p key={`${a.codigo}-${i}`} className="listas-nota">{a.descripcion}</p>)}
@@ -193,6 +201,7 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
         </div>
       : <p className="listas-nota">{pendiente
           ? 'El PDF oficial estará disponible cuando termine la consulta.'
+          : sinReporte ? 'Esta consulta no tiene reporte de Tusdatos, así que tampoco hay PDF oficial.'
           : 'Tusdatos todavía no ha entregado el PDF oficial de esta consulta. El sistema lo vuelve a pedir solo durante 24 horas y, si llega, aparece aquí. (El ambiente de pruebas de Tusdatos no entrega PDF.)'}</p>}
     {(pdfOficial || capturas.size > 0) && <p className="listas-nota">
       El PDF y las capturas del proveedor contienen datos de la fuente; su acceso queda registrado.

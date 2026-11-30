@@ -85,6 +85,8 @@ class ResumenConsultaLista(BaseModel):
     creado_en: str
     recupera: UUID | None = None  # recarga automática de esa consulta anterior
     documento: str | None = None  # tipo y número consultados (p. ej. «CC 111»), para distinguir las consultas
+    # Solo Tusdatos: ambiente en que se hizo. «sandbox» = resultado de ejemplo, no corresponde a nadie real.
+    ambiente_proveedor: Literal["sandbox", "produccion", "pruebas"] | None = None
 
 
 class AntecedenteLista(BaseModel):

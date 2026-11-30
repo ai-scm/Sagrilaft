@@ -17,6 +17,7 @@
 .listas-progreso { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }
 .listas-nota { background: #F8FAFC; border-color: #E2E8F0; color: #475569; }
 .listas-simulado { background: #FEF3C7; border: 1px dashed #D97706; color: #92400E; padding: 8px 12px; border-radius: 8px; }
+.listas-marca-sandbox { background: #FEF3C7; border: 1px solid #D97706; color: #92400E; padding: 0 6px; border-radius: 6px; font-weight: 600; }
 
 /* Formulario de consulta */
 .listas-formulario { border: 1px solid #E2E8F0; border-radius: 10px; padding: 16px 18px; margin: 0; background: #F8FAFC; }

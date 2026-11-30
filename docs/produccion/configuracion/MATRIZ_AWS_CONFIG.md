@@ -95,7 +95,7 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 
 | Parámetro | Para qué sirve | Staging | Producción |
 |---|---|---|---|
-| `ZOHO_SIGN_TESTING` | Modo de pruebas de Zoho (no gasta créditos) | `true` | `false` |
+| `ZOHO_SIGN_TESTING` | Modo de pruebas de Zoho (no gasta créditos; marca de agua y sin validez legal) | `true` | `true` desde el 2026-11-25, mientras no haya créditos ([P05](../PENDIENTES_PRODUCCION.md#p05)); `false` al abrir con firmas reales |
 | `ZOHO_REDIRECT_URI` | Dirección para obtener el permiso de Zoho | `https://<portal>/oauth/zoho/callback` | igual, con su dominio |
 | `ZOHO_WEBHOOK_SIGNATURE_HEADER` | Cabecera con la firma de los avisos de Zoho | `X-ZS-WEBHOOK-SIGNATURE` | igual |
 | `ZOHO_SIGN_REQUEST_EXPIRATION_DAYS` | Días que tiene la contraparte para firmar | `15` | igual |
@@ -105,9 +105,9 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 
 | Parámetro | Para qué sirve | Staging | Producción |
 |---|---|---|---|
-| `PROVEEDOR_LISTAS_CAUTELA` | Cómo se consultan las listas | `dummy` (simulado) | `deshabilitado`: el código no permite otro valor en producción |
+| `PROVEEDOR_LISTAS_CAUTELA` | Cómo se consultan las listas | `sagrilaft` (Tusdatos) desde el 2026-11-25 | `sagrilaft` (Tusdatos) desde el 2026-11-30. Producción admite `sagrilaft` o `deshabilitado` |
 | `SAGRILAFT_API_URL` | Dirección del proveedor antiguo; sin uso con estos valores | `dummy://listas-cautela` | igual |
-| `LISTAS_TUSDATOS_URL` | Dirección de Tusdatos (proveedor externo) | `https://dash-board.tusdatos.co` | igual |
+| `LISTAS_TUSDATOS_URL` | Dirección de Tusdatos (proveedor externo) | `http://docs.tusdatos.co` (sandbox) | `http://docs.tusdatos.co` (sandbox) desde el 2026-11-30; `https://dash-board.tusdatos.co` con el servicio real |
 | `LISTAS_CUSTODIA_BACKEND` / `LISTAS_CUSTODIA_S3_PREFIJO` | Dónde se guardan los informes de las consultas | `s3` / `listas/custodia/` | igual |
 
 Activar el proveedor externo en producción requiere contrato, credenciales y un cambio

@@ -345,7 +345,9 @@ modalidad al arrancar:
   variable heredada `dummy`, se usa `sin_coincidencias_v1`.
 - **Producción:** `validar_entorno` admite solo `deshabilitado` (valor por defecto) o
   `externo` (Tusdatos, desde el 2026-11-27), y rechaza el simulador, los archivos y la
-  administración habilitada. El CDK aplica la misma regla y prohíbe el sandbox.
+  administración habilitada. El CDK aplica la misma regla. Desde el 2026-11-30 admite también
+  el sandbox de Tusdatos; cada consulta guarda en su manifiesto el ambiente (`sandbox` o
+  `produccion`) y los dos nunca se mezclan ([TUSDATOS.md](TUSDATOS.md#sandbox-y-servicio-real)).
 
 **Registro único de modalidades** (`backend/services/listas/modalidades.py`). La
 configuración solo elige el nombre; lo que significa cada modalidad lo declara su
@@ -792,7 +794,8 @@ versionado):
 | T03 | Lotes con checkpoint y número de control; activación idempotente; cierre recuperable | 2026-11-04 | Vigente |
 | T06 | Tusdatos: lo incompleto se recupera después del cierre solo si es gratis (`/api/retry`, PDF, capturas); cada recarga es una consulta nueva enlazada (`consulta_previa_id`), máximo tres en 24 h | 2026-11-13 | Vigente |
 | T05 | Contrato común con dobles de prueba; sin llamadas ni credenciales externas en la primera entrega | 2026-11-04 | Cumplida; el adaptador de Tusdatos se agregó después (sección 11) |
-| — | Producción permanece deshabilitada | 2026-11-04 | Vigente; aplicada en el código |
+| — | Producción permanece deshabilitada | 2026-11-04 | **Sustituida** el 2026-11-27 (producción admite Tusdatos) y el 2026-11-30 (producción usa el sandbox) |
+| T07 | Sandbox y servicio real de Tusdatos no se mezclan: la reutilización, la ejecución y la recuperación solo actúan dentro del ambiente fijado en el manifiesto; el portal y la constancia marcan las consultas de prueba | 2026-11-30 | Implementada en `feature/tusdatos-separar-sandbox`, sin desplegar |
 | — | Descarga de listas manual; nunca automática ni desde el buscador web de OFAC | 2026-11-04 | Vigente |
 | P02 | Vigencia: advertir a las 48 h y bloquear a las 96 h sin comprobación | — | **Propuesto**, no aprobado ni implementado |
 | P04 | Advertir si cambia más del 10 % de los UID o baja más del 5 % el total | — | **Propuesto**, no aprobado ni implementado |
