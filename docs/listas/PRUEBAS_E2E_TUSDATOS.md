@@ -1,0 +1,151 @@
+# Pruebas de punta a punta de la consulta con Tusdatos
+
+Recorrido completo de una consulta de listas en modalidad externa: el equipo la pide en el
+portal, el trabajador la envía a Tusdatos, el sistema interpreta el reporte y el portal muestra
+el resultado, las evidencias y la constancia.
+
+Cómo leer este documento:
+
+- **Ejecutada** quiere decir que alguien hizo la acción y se vio el resultado. Revisar el código no
+  cuenta como prueba.
+- Cada ambiente tiene su propia columna. Lo que no se ejecutó dice por qué y qué hace falta.
+- Funcionamiento y reglas: [TUSDATOS.md](TUSDATOS.md). Comandos de todas las pruebas del módulo:
+  [operación, sección 4](OPERACION_PRUEBAS_Y_PENDIENTES.md#4-cómo-se-prueba).
+
+Última ejecución: **2026-11-30**, rama `feature/tusdatos-separar-sandbox` (sin commit), sobre
+`fix/tusdatos-mensaje-sin-reporte`.
+
+## Niveles de prueba
+
+| Nivel | Qué cubre | Qué no cubre | Cómo se corre |
+|---|---|---|---|
+| Local, respuestas grabadas | API con JWT firmado → admisión → trabajador → resultado, historial, evidencias y constancia, sobre PostgreSQL desechable. Tusdatos simulado con respuestas grabadas del sandbox | La red y el portal en un navegador | `scripts/validacion/probar_listas_postgres.py … --seleccion test_externo_tusdatos` |
+| Local, sandbox real | El mismo recorrido, pero cada llamada va al sandbox público de Tusdatos (`docs.tusdatos.co` y `static.tusdatos.co`) | El portal en un navegador | `… --tusdatos-sandbox-vivo --seleccion sandbox_vivo`. Deja `e2e_sandbox_vivo.jsonl` con la entrada, lo esperado y lo obtenido de cada escenario |
+| Portal local | Que la pantalla muestre la marca de prueba y el ambiente | Datos de una consulta real | Render del componente con React en el servidor (no hay pruebas propias del portal: [P19](../produccion/PENDIENTES_PRODUCCION.md#p19)) |
+| Staging | Lo desplegado, con el sandbox | La versión de esta rama (no desplegada) | Portal de staging con un usuario de Keycloak; registros del trabajador |
+| Producción | Lo desplegado, con el sandbox | — | Portal de producción; **no ejecutada** (ver [Producción](#produccion)) |
+
+## Escenarios
+
+Expediente de prueba: persona jurídica, NIT 900000152, representante con CC 111. Los documentos
+son los de prueba que publica Tusdatos; el sandbox no tiene datos de nadie real.
+
+| # | Datos | Acción | Qué debe mostrar el sistema | Local, sandbox real (2026-11-30) |
+|---|---|---|---|---|
+| E1 | CC 111, expedición 2014-12-01 | «Generar reporte» | Completada, «Candidatos para revisión humana», registros en 11 fuentes, capturas, constancia, **marca «PRUEBA (sandbox)»**, sin PDF oficial (el sandbox no lo entrega) | ✅ Completada, con candidatos en 11 fuentes, 6 capturas y constancia. Ambiente `sandbox`. Sin PDF |
+| E2 | CC 112 | «Generar reporte» | Completada, «Sin candidatos en las fuentes consultadas», marca de prueba | ✅ Completada, sin candidatos, 6 capturas. Titular según Tusdatos: «MIGUEL FERNANDO PEREZ GOMEZ» |
+| E3 | CC 113 | «Generar reporte» | No concluyente: fuentes no consultadas; intenta una recarga gratuita | ✅ Fallida, no concluyente, código `FUENTES_NO_CONSULTADAS`, 11 fuentes no consultadas |
+| E4 | NIT 900.000.152-1 (con dígito de verificación) | «Generar reporte» | Envía el NIT sin el dígito; completada; sin PDF | ✅ Completada, sin candidatos, 3 capturas (ONU, OFAC y Procuraduría). Sin PDF |
+| E5 | CE 960696, expedición 2001-11-01 | «Generar reporte» | Indeterminada: «Tusdatos no entregó el reporte…»; sin fuentes ni PDF | ✅ Indeterminada, `REPORTE_NO_ENTREGADO`, sin fuentes |
+| E6 | Pasaporte 381310014, «JUAN PEREZ PEREZ» | «Generar reporte» | Igual que E5 | ✅ Igual que E5 |
+| E7 | CC 128 | «Generar reporte» | Fallida: el titular no autoriza la consulta | ✅ Fallida, `TITULAR_NO_AUTORIZA` |
+| E8 | CC 126 | «Generar reporte» | Fallida: Tusdatos devolvió una consulta en caché sin referencia (el sandbox no tiene historial) | ✅ Fallida, `RESULTADO_EN_CACHE_SIN_REFERENCIA` |
+| E9 | CC 79123456 (no es de prueba) | «Generar reporte» | No debe concluir «sin candidatos»: el sandbox no conoce el documento | ✅ Indeterminada, `TRABAJO_PROVEEDOR_VENCIDO` (el sandbox no da resultado). El mensaje habla de vencimiento, no de «documento fuera del sandbox» |
+| E10 | CC 112 dos veces seguidas | «Generar reporte» ×2 | La segunda muestra la misma consulta, avisa que se reutilizó y no lanza otra | ✅ Misma consulta, `reutilizada: true`, una sola consulta en la base |
+| E11 | Expediente completo | Consulta de grupo (contraparte y representante) | Dos consultas: NIT y CC 111, ambas en sandbox | ✅ NIT completada sin candidatos; CC 111 completada con candidatos |
+| E12 | CC 112 | Descargar la constancia de «Auditoría» | PDF con «CONSULTA DE PRUEBA» y «Ambiente de Tusdatos: Pruebas (sandbox)», generador `constancia-tusdatos-v3` | ✅ Correcto |
+
+Estos 12 escenarios también corren con respuestas grabadas (`test_externo_tusdatos.py`), junto
+con los de fallas que el sandbox no produce a pedido: sin red, caída del trabajador al lanzar,
+plazo de 15 minutos, fuentes caídas, créditos y recarga automática.
+
+### Separación entre sandbox y servicio real
+
+Estas pruebas cambian la configuración del sandbox al servicio real **sobre la misma base**. Solo
+corren con respuestas grabadas: el servicio real exige contrato y credenciales.
+
+| # | Situación | Qué debe pasar | Local, respuestas grabadas (2026-11-30) |
+|---|---|---|---|
+| S1 | Consulta hecha en el sandbox; se pasa al servicio real; se pide el mismo documento | Consulta nueva, no se reutiliza la de prueba | ✅ |
+| S2 | Al revés: consulta real y luego se vuelve al sandbox | Consulta nueva | ✅ |
+| S3 | Consulta de grupo después del cambio | No reutiliza la del otro ambiente | ✅ |
+| S4 | Consulta admitida en el sandbox y todavía sin enviar cuando cambia el ambiente | Fallida, `AMBIENTE_PROVEEDOR_CAMBIADO`, sin llamar al servicio real | ✅ Sin ninguna llamada |
+| S5 | Consulta ya enviada al sandbox, esperando resultado, cuando cambia el ambiente | Indeterminada, `AMBIENTE_PROVEEDOR_CAMBIADO`, sin preguntar su `jobid` al servicio real | ✅ Sin ninguna llamada |
+| S6 | Consulta del sandbox cerrada sin PDF; se pasa al servicio real | La recuperación automática no pide al servicio real el PDF ni las capturas | ✅ Ninguna llamada en 4 h simuladas |
+| S7 | Historial y detalle con consultas de los dos ambientes | Cada una muestra su ambiente; la marca de prueba no depende de la configuración actual | ✅ |
+| S8 | Constancia del sandbox y del servicio real | La del sandbox dice «CONSULTA DE PRUEBA»; la real, «Servicio real» y sin ese aviso | ✅ |
+
+Con el código anterior a este cambio, las pruebas S1 a S8 fallan (comprobado el 2026-11-30): la
+consulta del sandbox se reutilizaba como real y se enviaba al servicio real.
+
+**Portal (render local del componente):** consulta `sandbox` → aviso «CONSULTA DE PRUEBA» y fila
+«Ambiente de Tusdatos: Pruebas (sandbox)»; consulta `produccion` → fila «Servicio real» y sin
+aviso; consulta sin el dato → ni aviso ni fila. ✅
+
+<a id="staging"></a>
+## Staging
+
+**Lo que se ve en los registros** (versiones `191a1d5` a `4413c43`, del 25 al 30-nov). Son las
+llamadas que hizo el trabajador a Tusdatos durante las pruebas manuales del equipo. Sirven para
+saber hasta dónde llegó cada consulta, pero **no muestran lo que se vio en el portal**.
+
+| Documento | Consultas | Lo que hizo Tusdatos | Conclusión |
+|---|---:|---|---|
+| CC 111 | 4 | Reporte entregado; capturas 200; PDF 400 | Llegaron a resultado (E1) |
+| CC 112 | 2 | Reporte entregado | Llegaron a resultado (E2) |
+| CC 113 | 2 | Reporte entregado con errores; las 3 recargas (`/api/retry`) respondieron 404 | La recarga gratuita **no funciona en el sandbox**; sin probar en el servicio real |
+| NIT 900000152 | 3 | Reporte entregado; `report_nit_pdf` respondió 200 once veces, pero sin un PDF | El sistema lo descarta y lo vuelve a pedir hasta 3 veces (E4) |
+| CE 960696 | 1 | `report_json` 400 | Con la versión desplegada se cierra con el código genérico; el mensaje claro (E5) está en `fix/tusdatos-mensaje-sin-reporte`, sin desplegar |
+| Pasaporte 381310014 | 1 | `report_json` 400 | Igual que la CE |
+| Sin identificar | 1 | `launch` 400 | Documento rechazado por Tusdatos; los registros no dicen cuál |
+
+Otros datos de los registros:
+
+- `report_pdf` respondió 400 en las 31 peticiones (CC): el sandbox nunca entrega el PDF oficial.
+- La captura `ofac_nombre` responde 403 siempre.
+- Hubo una recarga automática el 2026-11-25.
+- Ningún `ERROR` en el backend de staging entre el 23 y el 30-nov.
+
+**No ejecutado en staging (hace falta):**
+
+- Repetir E1 a E12 en el portal y confirmar lo que se ve. Hace falta un usuario de Keycloak de
+  staging con `acceso_clientes` o `acceso_proveedores`, que no está disponible para estas pruebas
+  automatizadas.
+- Probar la separación sandbox/real y la constancia v3. Hace falta desplegar esta rama en
+  staging (requiere autorización).
+- Leer la base de staging para cotejar estado y conclusión de las 14 consultas. ECS Exec funciona,
+  pero la sesión no ve `DATABASE_URL`; leerla exige sacar la clave de Secrets Manager. No se hizo
+  sin autorización.
+
+<a id="produccion"></a>
+## Producción
+
+**No ejecutada.** Producción no tiene ninguna consulta de listas (registros del trabajador y
+custodia vacía al 2026-11-30).
+
+Para ejecutarla hace falta:
+
+1. **Autorización** para escribir datos de prueba en producción. Cada consulta queda guardada,
+   igual que en [P21](../produccion/PENDIENTES_PRODUCCION.md#p21), y no se puede borrar: los
+   triggers de auditoría lo impiden.
+2. Un usuario de Keycloak de producción con `acceso_clientes` o `acceso_proveedores`, y un
+   expediente de prueba.
+3. **Primero, desplegar la separación sandbox/real.** Las consultas que se hagan antes también
+   quedan marcadas en la base, porque el ambiente se guarda desde el 2026-11-12. Pero la versión
+   desplegada hoy no muestra la marca en el portal ni en la constancia, y reutilizaría esas
+   consultas al pasar al servicio real.
+
+Recorrido propuesto, con los mismos datos de la tabla de escenarios:
+
+| Paso | Acción | Comprobar |
+|---|---|---|
+| P1 | Abrir un expediente de prueba → «Verificar SAGRILAFT» | Aviso «Tusdatos está en modo de pruebas (sandbox)» |
+| P2 | E1 (CC 111) | Resultado con candidatos, capturas, marca «PRUEBA (sandbox)» en el historial, constancia con «CONSULTA DE PRUEBA» |
+| P3 | E2 (CC 112) y repetirlo (E10) | Sin candidatos; el segundo intento dice que se reutilizó |
+| P4 | E5 (CE) | Mensaje claro de reporte no entregado (si ya está desplegado `fix/tusdatos-mensaje-sin-reporte`) |
+| P5 | Registrar una revisión sobre un registro de E1 | La revisión aparece en el historial de la consulta |
+| P6 | Descargar una captura y la constancia | Cada descarga queda registrada (`EVIDENCIA_LEIDA`) |
+| P7 | Revisar registros del trabajador y `/health` | Sin errores |
+
+## Lo que solo se puede probar con el servicio real
+
+Requiere contrato y credenciales ([P15](../produccion/PENDIENTES_PRODUCCION.md#p15)). Cada
+consulta gasta un crédito.
+
+- Que llegue el PDF oficial (`report_pdf` / `report_nit_pdf`).
+- La recarga gratuita (`/api/retry`), que en el sandbox responde 404.
+- El historial (`/api/v1/checks`) para la CC en caché de 6 horas.
+- Los códigos de `sources/status` de las fuentes de listas, el saldo (`/api/plans`) y la métrica
+  `TusdatosCreditosRestantes`.
+- La regla de PEP por función pública y el aviso de documento no validado con datos reales.
+- Si la consulta acepta usuario y clave (Basic Auth) o exige API Token.

@@ -1,9 +1,8 @@
 # Módulo de listas cautelares: operación, pruebas y pendientes
 
-Estado verificado contra el código el 2026-11-24. Las secciones 1 a 6 describen el
-trabajo en local (`development`/`test`). En AWS, staging tiene el módulo con listas
-simuladas desde el 2026-11-17 y producción lo tiene deshabilitado por código (ver
-[En AWS](#en-aws)).
+Estado verificado contra el código el 2026-11-24 y contra AWS el 2026-11-30. Las secciones
+1 a 6 describen el trabajo en local (`development`/`test`). En AWS, staging y producción usan la
+modalidad externa (Tusdatos) contra el sandbox (ver [En AWS](#en-aws)).
 
 Documentos relacionados: [arquitectura](ARQUITECTURA_LISTAS.md) (componentes,
 contratos, rutas, decisiones) y [reglas de búsqueda](BUSCADOR_REGLAS_Y_CASOS.md)
@@ -214,6 +213,7 @@ Según el registro del 2026-11-08, no verificado de nuevo:
 | Contratos, motor, configuración y archivos (sin base) | `env AWS_EC2_METADATA_DISABLED=true PYTHONPATH=backend venv/bin/python -m pytest -q -p no:cacheprovider tests/contracts tests/validacion_archivos tests/unit/test_trabajador_listas_local.py tests/unit/test_autenticacion_jwt_pyjwt.py` | — |
 | Persistencia, HTTP, trabajador, navegador y migraciones | `venv/bin/python scripts/validacion/probar_listas_postgres.py --binarios-postgres /usr/lib/postgresql/17/bin --directorio-resultados /tmp/listas-NUEVO [--seleccion EXPR]` | Binarios de PostgreSQL 17, sockets locales, Chromium de Playwright y `pdftotext`. El directorio de resultados debe ser nuevo |
 | Endpoints del portal | `env -i PATH="$PATH" LANG=C.UTF-8 AWS_EC2_METADATA_DISABLED=true venv/bin/python -m pytest -q tests/integration --ignore=tests/integration/test_migraciones_alembic_postgres.py` | Sockets locales |
+| Tusdatos de punta a punta contra el sandbox real (red) | `probar_listas_postgres.py … --tusdatos-sandbox-vivo --seleccion sandbox_vivo` | Salida a internet hacia `docs.tusdatos.co` y `static.tusdatos.co`. Sin créditos. Deja `e2e_sandbox_vivo.jsonl` en el directorio de resultados ([escenarios y resultados](PRUEBAS_E2E_TUSDATOS.md)) |
 | Ensayo OFAC completo | `probar_listas_postgres.py … --archivo-ofac RUTA --seleccion importacion_ofac_completa` | El XML o ZIP exactos de la publicación del 2026-11-06 |
 | Anclas oficiales R-01–R-04 | `probar_listas_postgres.py … --archivo-ofac RUTA.zip --seleccion f66_ofac_oficial` | El ZIP exacto |
 
@@ -298,6 +298,18 @@ persistencia, el trabajador y las migraciones del módulo no se verifican en CI.
 
 Fallos esperados conocidos: tres `xfail` estrictos de migraciones antiguas (MIG-01–03,
 [pendientes](#7-pendientes)). No cuentan como aprobados.
+
+**Fallas abiertas del arnés** (corrida del 2026-11-30 sin las pruebas OFAC de archivo real:
+394 aprobadas, 7 fallidas, 3 `xfail`). Las mismas 7 fallan desde antes de los cambios de Tusdatos
+del 2026-11-25. Siguen sin analizar, salvo la primera:
+
+- `test_las_33_revisiones_desde_cero_y_head_idempotente`: espera 33 migraciones y hay 43.
+- `test_alembic_respeta_lock_antes_de_crear_esquema` y `test_upgrade_verificado_con_datos_y_segunda_ejecucion`
+  (migraciones).
+- `test_f62_migracion_revierte_solo_derivados_y_reaplica`, `test_carga_importa_sella_deduplica_y_conserva_fecha`
+  y las dos de `test_validacion_f53.py` (tiempo agotado y memoria insuficiente).
+
+Como el CI no corre el arnés, estas fallas no lo ponen en rojo ([P19](../produccion/PENDIENTES_PRODUCCION.md#p19)).
 
 ## 5. Resultados de referencia
 
@@ -442,7 +454,7 @@ Sirven como aviso para quien mantenga el módulo:
 <a id="en-aws"></a>
 ### En AWS
 
-**Desplegado** (staging el 2026-11-17, producción el 2026-11-18):
+**Desplegado** (staging el 2026-11-17, producción el 2026-11-18; estado del 2026-11-30):
 
 - Custodia en S3 (`LISTAS_CUSTODIA_BACKEND=s3`): informes y PDF del proveedor en el bucket
   de la aplicación, bajo `listas/custodia/<sha256>`. Solo el backend los entrega, después
@@ -451,27 +463,26 @@ Sirven como aviso para quien mantenga el módulo:
   `python -m infrastructure.listas.trabajador_servicio`), con un rol que solo accede a
   `listas/custodia/*` y registros en `/sagrilaft/<ambiente>/ecs/listas-worker`. Corre con
   una tarea si las listas están activas y con 0 si están deshabilitadas
-  (`-c listasWorkerCount` lo cambia).
-- Parámetros `LISTAS_CUSTODIA_BACKEND`, `LISTAS_CUSTODIA_S3_PREFIJO` y `LISTAS_TUSDATOS_URL`,
-  y el secreto `sagrilaft/<ambiente>/tusdatos_credentials` (vacío en los dos ambientes).
+  (`-c listasWorkerCount` lo cambia). Hoy corre con 1 tarea en los dos ambientes.
+- Parámetros `LISTAS_CUSTODIA_BACKEND`, `LISTAS_CUSTODIA_S3_PREFIJO` y `LISTAS_TUSDATOS_URL`
+  (`http://docs.tusdatos.co` en los dos ambientes), y el secreto
+  `sagrilaft/<ambiente>/tusdatos_credentials` con el usuario y la clave de pruebas del sandbox
+  (staging desde el 2026-11-25, producción desde el 2026-11-30).
 - CDK: `-c proveedorListasCautela` acepta `simulado`/`dummy`, `externo`/`sagrilaft` y
   `deshabilitado` (sin contexto: `dummy` en staging y `deshabilitado` en producción).
-  Externo exige `-c habilitarNatEgress=true`; producción admite externo (desde el
-  2026-11-27, apagado por defecto) y rechaza el simulador y el sandbox.
-  `-c tusdatosUrl` permite el sandbox fuera de producción.
+  Externo exige `-c habilitarNatEgress=true`. Producción admite externo desde el 2026-11-27 y
+  el sandbox desde el 2026-11-30; sigue rechazando el simulador. `-c tusdatosUrl` elige el
+  sandbox; sin él, el servicio real.
 - Roles `listas_operador` y `listas_revisor`: heredados; desde el 2026-11-27 no hacen
   falta, porque `acceso_clientes`/`acceso_proveedores` dan las funciones de listas.
 
 En staging, la consulta simulada con informe en S3 y revisión humana pasó el 2026-11-17
 ([pruebas de esa fecha](../produccion/ESTIMACION_COSTOS_AWS.md#staging-hecho-el-17-nov-2026)).
-
-**Activar Tusdatos en staging** (decidido el 2026-11-25: sandbox público, porque la cuenta demo de Tusdatos no permite consultas por API; los scripts `*:staging` ya lo pasan, ver `scripts/despliegue/README.md`):
-
-1. Rellenar `sagrilaft/staging/tusdatos_credentials`: `token` (producción de Tusdatos) o
-   `usuario` y `clave` del sandbox con `-c tusdatosUrl=http://docs.tusdatos.co`. Con
-   `externo` y el secreto vacío, el backend no arranca.
-2. Desplegar con `-c proveedorListasCautela=externo` (staging ya tiene NAT) y hacer una
-   consulta real de prueba.
+Desde el 2026-11-25 staging consulta el sandbox de Tusdatos: 14 consultas hasta el 2026-11-30
+([detalle](PRUEBAS_E2E_TUSDATOS.md#staging)). Se eligió el sandbox público porque la cuenta demo
+de Tusdatos no permite consultas por API. Los scripts `*:staging` ya pasan
+`-c proveedorListasCautela=externo -c tusdatosUrl=http://docs.tusdatos.co`. Con `externo` y el
+secreto vacío, el backend no arranca.
 
 **Sigue pendiente:**
 
