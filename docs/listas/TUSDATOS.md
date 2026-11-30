@@ -47,14 +47,23 @@ Solo las aprobadas para SAGRILAFT. El resto de lo que trae el reporte de Tusdato
 | Listas y PEP, por documento | ✓ | ✓ |
 | Listas y PEP, por nombre | ✓ | ✓ |
 | Listas y PEP, función pública (Colombia) | ✓ | |
-| CIDOB, PEP a nivel mundial | ✓ | |
 | Procuraduría General de la Nación | ✓ | ✓ |
 | Contraloría General de la República | ✓ | ✓ |
 | Policía Nacional | ✓ | |
 
 Las listas restrictivas, las vinculantes y los PEP internacionales no son fuentes
-aparte: vienen dentro de los registros de «Listas y PEP». Cada registro lleva su
-categoría para que el revisor la vea.
+aparte: vienen dentro de los registros de «Listas y PEP». La pantalla muestra en cada
+registro el nombre de la lista y la categoría tal como los envía Tusdatos
+(`NOMBRE_LISTA` y `CATEGORIA`, p. ej. «UK sanctions list · Listas restrictivas» o
+«FBI Most Wanted · Noticias criminales»). El sistema no las reclasifica. Las consultas
+anteriores a este cambio guardaban un código propio (`listas_restrictivas`, …) y se
+siguen mostrando con esa etiqueta.
+
+**CIDOB se retiró (2026-11-30).** CIDOB informa líderes políticos de todo el mundo. Esa
+función la cubre la categoría «PEPS internacionales de más de 30 países» de Listas y PEP,
+con una salvedad: Tusdatos no publica qué países son, así que un PEP de un país fuera de
+ese grupo podría no aparecer. Las consultas admitidas antes del retiro conservan CIDOB en
+su manifiesto y se siguen interpretando con ella.
 
 ## Cómo leer el resultado
 
@@ -166,7 +175,7 @@ gastado el crédito. Hay que revisarla y, si hace falta, forzar una nueva.
   24 horas. Mientras no exista, la pantalla lo dice. El ambiente de pruebas de Tusdatos no
   entrega PDF, así que en staging nunca aparece.
 - **Capturas de pantalla:** para OFAC (por documento y por nombre), ONU, INTERPOL,
-  EUROPOL, CIDOB, Procuraduría y Policía, Tusdatos publica una foto de la página de la
+  EUROPOL, Procuraduría y Policía, Tusdatos publica una foto de la página de la
   fuente tal como la vio al consultar. El sistema guarda una por fuente, con su huella, y
   se abre con «Ver captura de la fuente». No cuestan crédito. Si alguna no está, la
   consulta se cierra igual. Para apagarlas, `LISTAS_TUSDATOS_CAPTURAS=false`. Listas y PEP

@@ -70,7 +70,6 @@ FUENTES = (
     FuenteSagrilaft("europol", "EUROPOL", ("europol",), ("europol",), frozenset({PERSONA}), captura="europol", documentada=False),
     FuenteSagrilaft("peps", "Listas y PEP, por documento", ("peps",), ("peps",)),
     FuenteSagrilaft("peps_denom", "Listas y PEP, por nombre", ("peps_denom",), ("peps_denom",), AMBOS, True),
-    FuenteSagrilaft("cidob", "CIDOB, PEP a nivel mundial", ("cidob",), ("cidob",), frozenset({PERSONA}), True, captura="cidob"),
     # PEP por cargo en la función pública colombiana. En el sandbox solo aparece cuando hay
     # registro, así que su ausencia no impide concluir (por confirmar con datos reales).
     FuenteSagrilaft("peps_funcion_publica", "Listas y PEP, función pública (Colombia)", ("peps_funcion_publica",),
@@ -81,11 +80,17 @@ FUENTES = (
                     ("contraloria", "contraloria_db")),
     FuenteSagrilaft("policia", "Policía Nacional", ("policia",), ("policia",), frozenset({PERSONA}), captura="policia"),
 )
-FUENTES_POR_CODIGO = {f.codigo: f for f in FUENTES}
+# Fuentes que ya no se consultan. Siguen aquí solo para interpretar las consultas admitidas
+# antes del retiro (su manifiesto las nombra); no entran en consultas nuevas ni en lo que se guarda.
+# CIDOB (líderes políticos del mundo) se retiró: la cubren las «PEPS internacionales» de Listas y PEP.
+FUENTES_RETIRADAS = (
+    FuenteSagrilaft("cidob", "CIDOB, PEP a nivel mundial", ("cidob",), ("cidob",), frozenset({PERSONA}), True, captura="cidob"),
+)
+FUENTES_POR_CODIGO = {f.codigo: f for f in FUENTES + FUENTES_RETIRADAS}
 CATEGORIAS_PEP = (("restrictiv", "listas_restrictivas"), ("vinculant", "listas_vinculantes"), ("internacional", "peps_internacionales"))
 CAMPOS_APROBADOS = frozenset(c for f in FUENTES for c in f.campos)
-CODIGOS_HALLAZGO_APROBADOS = CAMPOS_APROBADOS | {c for _, c in CATEGORIAS_PEP} | {
-    f"{c}_denom" for _, c in CATEGORIAS_PEP}
+# Códigos de hallazgo con que Tusdatos marca los registros de Listas y PEP según su categoría.
+CODIGOS_HALLAZGO_PEP = frozenset({c for _, c in CATEGORIAS_PEP} | {f"{c}_denom" for _, c in CATEGORIAS_PEP})
 # Texto con que la Policía informa ausencia de antecedentes (por verificar con datos reales).
 _POLICIA_SIN_ANTECEDENTES = re.compile(r"no\s+tiene\s+asuntos\s+pendientes", re.IGNORECASE)
 _NOMBRE = ("NOMBRECOMPLETO", "NOMBRE_PEP", "name", "nombre", "Nombre", "nombres", "nombre_completo", "title", "contador")
@@ -177,9 +182,10 @@ def _uid(registro: dict) -> str | None:
     return None
 
 
-def _categoria_pep(registro: dict) -> str | None:
-    texto = " ".join(str(registro.get(c, "")) for c in ("CATEGORIA", "TIPO_LISTA", "ORIGEN_LISTA", "NOMBRE_LISTA")).casefold()
-    return next((codigo for patron, codigo in CATEGORIAS_PEP if patron in texto), None)
+def _texto_original(registro: dict, clave: str) -> str | None:
+    """Valor de texto de un campo del registro, tal como lo envía Tusdatos (sin clasificarlo)."""
+    valor = registro.get(clave)
+    return _texto(valor) if isinstance(valor, str) and valor.strip() else None
 
 
 def _registros(valor):
@@ -248,10 +254,12 @@ def _registros_de_campo(consulta_id, campo: str, valor, fuente: FuenteSagrilaft,
     registros = []
     for indice, registro in enumerate(estructurados):
         detalle, recortado = _detalle(registro)
-        categoria = _categoria_pep(registro) if fuente.codigo in {"peps", "peps_denom"} else None
+        es_pep = fuente.codigo in {"peps", "peps_denom"}
         registros.append(RegistroTusdatos(id=_id(consulta_id, "registro", campo, indice), campo=campo,
             titulo=_nombre_registro(registro, _texto(titular) if titular else f"Registro reportado en {fuente.nombre}"),
-            identificador_origen=_uid(registro), categoria=categoria, detalle=detalle, detalle_recortado=recortado))
+            identificador_origen=_uid(registro), detalle=detalle, detalle_recortado=recortado,
+            categoria=_texto_original(registro, "CATEGORIA") if es_pep else None,
+            lista=_texto_original(registro, "NOMBRE_LISTA") if es_pep else None))
     for indice, texto in enumerate(textos):
         if fuente.codigo == "policia" and _POLICIA_SIN_ANTECEDENTES.search(texto):
             continue
@@ -331,21 +339,26 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
         nivel_informado_proveedor=_texto(nivel, 64) if isinstance(nivel, str) and nivel.strip() else None,
         fuentes=tuple(resultado_fuentes), avisos=tuple(avisos), reporte_proveedor_id=reporte_id,
         huella_respuesta=huella_respuesta, fecha_inicio=fecha_inicio, fecha_fin=max(fecha_fin, fecha_inicio), error=error)
-    return Interpretacion(resultado=resultado, respuesta_filtrada=filtrar_reporte(reporte))
+    return Interpretacion(resultado=resultado, respuesta_filtrada=filtrar_reporte(reporte, codigos))
 
 
-def filtrar_reporte(reporte: dict) -> dict:
-    """Subconjunto que se guarda en PostgreSQL: solo fuentes aprobadas y metadatos del reporte."""
+def filtrar_reporte(reporte: dict, fuentes: tuple[str, ...] | None = None) -> dict:
+    """Subconjunto que se guarda en PostgreSQL: solo las fuentes de la consulta y metadatos del reporte.
+
+    `fuentes`: las del manifiesto; por defecto, las vigentes."""
+    seleccion = [FUENTES_POR_CODIGO[c] for c in fuentes] if fuentes is not None else FUENTES
+    campos = {c for f in seleccion for c in f.campos}
+    errores = {c for f in seleccion for c in f.errores}
     hallazgos = {}
     for nivel, lista in (reporte.get("dict_hallazgos") or {}).items():
         if isinstance(lista, list):
             hallazgos[nivel] = [h for h in lista if isinstance(h, dict)
-                                and (h.get("codigo") in CODIGOS_HALLAZGO_APROBADOS or h.get("fuente") in CAMPOS_APROBADOS)]
+                                and (h.get("codigo") in campos | CODIGOS_HALLAZGO_PEP or h.get("fuente") in campos)]
     return {"id": reporte.get("id"), "typedoc": reporte.get("typedoc"), "fecha": reporte.get("fecha"),
             "nombre": reporte.get("nombre"), "nivel": reporte.get("hallazgos"),
             "dest": reporte.get("dest") if isinstance(reporte.get("dest"), str) else None,  # ruta de las capturas
-            "errores": sorted(e for e in (reporte.get("errores") or []) if e in {c for f in FUENTES for c in f.errores}),
-            "fuentes": {campo: reporte[campo] for campo in sorted(CAMPOS_APROBADOS) if campo in reporte},
+            "errores": sorted(e for e in (reporte.get("errores") or []) if e in errores),
+            "fuentes": {campo: reporte[campo] for campo in sorted(campos) if campo in reporte},
             "dict_hallazgos": hallazgos}
 
 

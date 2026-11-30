@@ -157,7 +157,7 @@ def test_cc_con_hallazgos_completa_y_solo_guarda_lo_aprobado(externo):
     consulta = detalle(externo, consulta_id)
     assert consulta["estado_ejecucion"] == "COMPLETADA" and consulta["conclusion_busqueda"] == "CON_CANDIDATOS"
     assert consulta["proveedor"] == "tusdatos" and consulta["version_contrato"] == "tusdatos-1"
-    assert len(consulta["fuentes"]) == 12  # 12 fuentes para cédula
+    assert len(consulta["fuentes"]) == 11  # 11 fuentes para cédula
     assert {f["codigo"] for f in consulta["fuentes"] if f["estado"] == "CON_REGISTRO"} >= {
         "ofac", "peps", "procuraduria", "peps_funcion_publica", "lista_onu", "policia"}
     with externo.sesiones() as sesion:  # cada registro es una coincidencia revisable, también ONU y Policía
@@ -737,7 +737,7 @@ def test_capturas_de_las_fuentes_quedan_como_evidencia_restringida(externo):
     assert sorted(e["fuente_codigo"] for e in evidencias) == ["lista_onu", "ofac"]
     # Se piden solo las fuentes de la consulta que generan captura, sin credenciales.
     pedidas = {p.url.path.rsplit("/", 1)[-1] for p in capturas(externo)}
-    assert pedidas == {"ofac.jpg", "ofac_nombre.jpg", "onu.jpg", "interpol.jpg", "europol.jpg", "cidob.jpg",
+    assert pedidas == {"ofac.jpg", "ofac_nombre.jpg", "onu.jpg", "interpol.jpg", "europol.jpg",
                        "procuraduria.jpg", "policia.jpg"}
     assert all("authorization" not in p.headers for p in capturas(externo))
     assert "CAPTURAS_PROVEEDOR_CUSTODIADAS" in eventos(externo, consulta_id)

@@ -60,7 +60,19 @@ def test_sin_documento_soportado_no_se_consulta():
 
 def test_empresa_no_incluye_fuentes_solo_de_personas():
     assert set(fuentes_para("EMPRESA")) == {"ofac", "lista_onu", "peps", "peps_denom", "procuraduria", "contraloria"}
-    assert {"interpol", "europol", "cidob", "policia", "ofac_nombre", "peps_funcion_publica"} <= set(fuentes_para("PERSONA"))
+    assert {"interpol", "europol", "policia", "ofac_nombre", "peps_funcion_publica"} <= set(fuentes_para("PERSONA"))
+
+
+def test_cidob_retirada_no_entra_en_consultas_nuevas_pero_las_anteriores_se_interpretan():
+    """CIDOB la cubren las «PEPS internacionales» de Listas y PEP. Una consulta admitida antes del
+    retiro la tiene en su manifiesto y debe poder cerrarse (o recuperarse) igual."""
+    assert "cidob" not in fuentes_para("PERSONA") and len(fuentes_para("PERSONA")) == 11
+    nueva = interpretar(REPORTES["report_cc_con_hallazgo"])
+    assert "cidob" not in {f.codigo for f in nueva.resultado.fuentes}
+    assert "cidob" not in nueva.respuesta_filtrada["fuentes"]
+    anterior = interpretar(REPORTES["report_cc_con_hallazgo"], fuentes=fuentes_para("PERSONA") + ("cidob",))
+    assert fuente(anterior.resultado, "cidob").estado == "CON_REGISTRO"
+    assert "cidob" in anterior.respuesta_filtrada["fuentes"]
 
 
 # ── Interpretación de los reportes grabados ──────────────────────────────────
@@ -75,13 +87,14 @@ def test_cc_con_hallazgos_da_registros_por_fuente_en_un_solo_lugar():
     assert resultado.estado_ejecucion == "COMPLETADA" and resultado.conclusion_busqueda == "CON_CANDIDATOS"
     con_registro = {f.codigo for f in resultado.fuentes if f.estado == "CON_REGISTRO"}
     # Todas las coincidencias quedan en su fuente: también ONU, INTERPOL, Contraloría (true) y Policía (texto).
-    assert con_registro == {"ofac", "ofac_nombre", "lista_onu", "interpol", "europol", "peps", "peps_denom", "cidob",
+    assert con_registro == {"ofac", "ofac_nombre", "lista_onu", "interpol", "europol", "peps", "peps_denom",
                             "peps_funcion_publica", "procuraduria", "contraloria", "policia"}
     assert fuente(resultado, "lista_onu").registros[0].sin_detalle
     assert {r.campo for r in fuente(resultado, "contraloria").registros} == {"contraloria", "contraloria2"}
     assert "asuntos pendientes" in fuente(resultado, "policia").registros[0].detalle["texto"]
     pep = fuente(resultado, "peps").registros[0]
-    assert pep.categoria == "listas_restrictivas" and pep.identificador_origen
+    assert pep.identificador_origen
+    assert (pep.lista, pep.categoria) == ("Office of Foreign Assets Control OFAC", "Listas restrictivas")
     assert resultado.titular_nombre == "MIGUEL FERNANDO PEREZ GOMEZ"
 
 
@@ -112,8 +125,8 @@ def test_sin_campos_heredados_de_la_busqueda_por_archivos():
 
 
 def test_cc_sin_hallazgos_y_nit_concluyen_sin_candidatos():
-    # La cédula suma PEP por función pública (12 fuentes); el NIT no la incluye (6).
-    for nombre, tipo, valor, cantidad in (("report_cc_sin_hallazgo", "CC", "112", 12), ("report_nit", "NIT", "900000152", 6)):
+    # La cédula suma PEP por función pública (11 fuentes); el NIT no la incluye (6).
+    for nombre, tipo, valor, cantidad in (("report_cc_sin_hallazgo", "CC", "112", 11), ("report_nit", "NIT", "900000152", 6)):
         resultado = interpretar(REPORTES[nombre], tipo, valor).resultado
         assert resultado.estado_ejecucion == "COMPLETADA" and resultado.conclusion_busqueda == "SIN_CANDIDATOS"
         assert len(resultado.fuentes) == cantidad
@@ -162,6 +175,24 @@ def test_hallazgos_informados_usan_el_codigo_y_el_catalogo_oficial():
     assert fuente(resultado, "policia").hallazgos[0].codigo == "policia_novedad_administrativa"
     assert not fuente(resultado, "ofac").hallazgos  # ofac_nombre_info no es de OFAC por documento
     assert "sisben" not in json.dumps(resultado.model_dump(mode="json"))
+
+
+def test_lista_y_categoria_de_pep_son_las_que_envia_tusdatos():
+    """Antes se deducía un código buscando palabras: FBI (Noticias criminales, INTERNACIONAL) salía
+    como «PEP internacional» y los PEP de Colombia quedaban sin categoría."""
+    reporte = copy.deepcopy(REPORTES["report_cc_con_hallazgo"])
+    base = reporte["peps"][0]
+    reporte["peps"] = [
+        {**base, "NOMBRE_LISTA": "FBI Most Wanted", "CATEGORIA": "Noticias criminales", "ORIGEN_LISTA": "INTERNACIONAL"},
+        {**base, "NOMBRE_LISTA": "UK sanctions list", "CATEGORIA": "Listas restrictivas"},
+        {**base, "NOMBRE_LISTA": "PEPS Colombia", "CATEGORIA": "PEPS", "ORIGEN_LISTA": "NACIONAL"},
+        {**base, "NOMBRE_LISTA": "", "CATEGORIA": None},
+    ]
+    registros = fuente(interpretar(reporte).resultado, "peps").registros
+    assert [(r.lista, r.categoria) for r in registros] == [
+        ("FBI Most Wanted", "Noticias criminales"), ("UK sanctions list", "Listas restrictivas"),
+        ("PEPS Colombia", "PEPS"), (None, None)]
+    assert all(r.lista is None and r.categoria is None for r in fuente(interpretar(reporte).resultado, "ofac").registros)
 
 
 def test_version_y_resumen_de_pep_se_conservan_si_vienen():
@@ -278,7 +309,7 @@ def test_fuente_ausente_pero_con_error_cuenta_como_no_consultada():
 
 def test_codigos_de_las_fuentes_coinciden_con_el_catalogo_de_errores():
     """Catálogo /api/catalogo-errores-fuentes del sandbox (13-11-2026), filtrado a las fuentes aprobadas."""
-    catalogo = {"cidob", "contraloria", "contraloria_db", "europol", "interpol", "lista_onu", "onu", "ofac",
+    catalogo = {"contraloria", "contraloria_db", "europol", "interpol", "lista_onu", "onu", "ofac",
                 "ofac_database_id", "ofac_database_nombre", "ofac_nombre", "ofac_offline", "peps", "peps_denom",
                 "peps_funcion_publica", "policia", "procuraduria", "procuraduria_db"}
     from infrastructure.listas.tusdatos.adaptador import FUENTES

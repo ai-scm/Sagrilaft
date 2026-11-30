@@ -22,7 +22,8 @@ const ESTADOS_FUENTE = {
 const FAMILIAS = { ofac: 'ofac', ofac_nombre: 'ofac', peps: 'peps', peps_denom: 'peps' };
 const NOMBRES_FAMILIA = { ofac: 'OFAC (Lista Clinton)', peps: 'Listas y PEP' };
 const VARIANTE = { ofac: 'Por documento', ofac_nombre: 'Por nombre', peps: 'Por documento', peps_denom: 'Por nombre' };
-const CATEGORIAS = {
+// Solo para consultas anteriores, que guardaban un código propio en vez de la categoría de Tusdatos.
+const CATEGORIAS_ANTERIORES = {
   listas_restrictivas: 'Lista restrictiva', listas_vinculantes: 'Lista vinculante', peps_internacionales: 'PEP internacional',
 };
 const AVISOS_DESTACADOS = new Set(['DOCUMENTO_NO_VALIDADO']);
@@ -81,7 +82,9 @@ function Detalle({ datos, nivel = 0 }) {
 const Registro = memo(function Registro({ registro }) {
   return <section className="tusdatos-registro" aria-label={`Registro ${registro.titulo}`}>
     <h6>{registro.titulo}</h6>
-    {registro.categoria && <p className="tusdatos-etiqueta">{CATEGORIAS[registro.categoria] ?? etiquetaCampo(registro.categoria)}</p>}
+    {(registro.lista || registro.categoria) && <p className="tusdatos-etiqueta">
+      {[registro.lista, CATEGORIAS_ANTERIORES[registro.categoria] ?? registro.categoria].filter(Boolean).join(' · ')}
+    </p>}
     {registro.sin_detalle
       ? <p>La fuente informa que hay un registro, pero Tusdatos no entrega el detalle. Revise la captura de la fuente o el PDF del proveedor.</p>
       : <Detalle datos={registro.detalle} />}
