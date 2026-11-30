@@ -119,6 +119,17 @@ Casos especiales:
   documento (por ejemplo, un NIT fuera del registro mercantil), la consulta se cierra con
   ese mensaje para que se revise el número antes de repetirla.
 
+- **El documento del registro no es el consultado:** en «Listas y PEP», cada registro trae el
+  documento de la persona en la lista (campo `ID`). Si no coincide con el consultado (lo normal en
+  una búsqueda por nombre con homónimos), el portal lo marca en rojo, «El documento no coincide»,
+  para que el revisor confirme si es la misma persona. En NIT se acepta el dígito de verificación.
+- **Contraloría:** Tusdatos envía dos campos. `contraloria` solo dice si hay registro y
+  `contraloria2` trae el detalle de los procesos de responsabilidad fiscal (modelo «Contraloria» de
+  su documentación). Si llega el detalle, se muestra ese; si los dos solo marcan «hay registro»,
+  cuenta como un registro, no como dos.
+- **Nombre de la empresa:** en el reporte de NIT, Tusdatos envía el nombre como `razon_social` (no
+  `nombre`). Se muestra en «Nombre según Tusdatos».
+
 ## Sin verificación previa del documento
 
 Hasta el 2026-11-25, antes de consultar un NIT o una cédula de extranjería se llamaba a

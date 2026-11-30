@@ -271,6 +271,25 @@ def _registros_de_campo(consulta_id, campo: str, valor, fuente: FuenteSagrilaft,
     return registros
 
 
+def _sin_marcas_redundantes(registros: list[RegistroTusdatos]) -> list[RegistroTusdatos]:
+    """Una marca «hay registro, sin detalle» solo dice que existe un registro.
+
+    Si otro campo de la misma fuente ya trae el registro con detalle, la marca sobra; si varios campos
+    solo marcan (Contraloría envía `contraloria` y `contraloria2`), basta una. Así un único hallazgo
+    no se cuenta dos veces."""
+    con_detalle = [r for r in registros if not r.sin_detalle]
+    return con_detalle or registros[:1]
+
+
+def _titular(reporte: dict) -> str | None:
+    """Nombre del consultado: `nombre` en personas; en el reporte de empresas Tusdatos lo envía como `razon_social`."""
+    for clave in ("nombre", "razon_social"):
+        valor = reporte.get(clave)
+        if isinstance(valor, str) and valor.strip():
+            return valor
+    return None
+
+
 def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: SolicitudTusdatos, criterio: Criterio,
                         errores_estado=(), fecha_inicio: datetime, fecha_fin: datetime,
                         fuentes: tuple[str, ...] | None = None, validado: bool | None = None,
@@ -283,7 +302,7 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
     `recuperacion`: texto que explica que es la recarga automática de una consulta anterior.
     `reporte_id` y `huella_respuesta`: id del reporte en Tusdatos y SHA-256 del JSON completo recibido."""
     errores = set(errores_estado) | {e for e in (reporte.get("errores") or []) if isinstance(e, str)}
-    titular = reporte.get("nombre") if isinstance(reporte.get("nombre"), str) and reporte["nombre"].strip() else None
+    titular = _titular(reporte)
     codigos = tuple(fuentes or fuentes_para(solicitud.sujeto))
     if any(codigo not in FUENTES_POR_CODIGO for codigo in codigos):
         raise ValueError("Fuente fijada desconocida por este adaptador")
@@ -311,7 +330,8 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
                 motivo="La fuente no vino en el reporte" + ("" if fuente.ausencia_bloquea
                        else "; Tusdatos solo la incluye cuando hay registro")))
             continue
-        registros = [r for campo, valor in valores for r in _registros_de_campo(consulta_id, campo, valor, fuente, titular)]
+        registros = _sin_marcas_redundantes(
+            [r for campo, valor in valores for r in _registros_de_campo(consulta_id, campo, valor, fuente, titular)])
         resultado_fuentes.append(FuenteTusdatos(**base, estado="CON_REGISTRO" if registros else "SIN_REGISTRO",
                                                 registros=tuple(registros)))
     avisos = []
@@ -355,7 +375,7 @@ def filtrar_reporte(reporte: dict, fuentes: tuple[str, ...] | None = None) -> di
             hallazgos[nivel] = [h for h in lista if isinstance(h, dict)
                                 and (h.get("codigo") in campos | CODIGOS_HALLAZGO_PEP or h.get("fuente") in campos)]
     return {"id": reporte.get("id"), "typedoc": reporte.get("typedoc"), "fecha": reporte.get("fecha"),
-            "nombre": reporte.get("nombre"), "nivel": reporte.get("hallazgos"),
+            "nombre": _titular(reporte), "nivel": reporte.get("hallazgos"),
             "dest": reporte.get("dest") if isinstance(reporte.get("dest"), str) else None,  # ruta de las capturas
             "errores": sorted(e for e in (reporte.get("errores") or []) if e in errores),
             "fuentes": {campo: reporte[campo] for campo in sorted(campos) if campo in reporte},

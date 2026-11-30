@@ -90,7 +90,9 @@ def test_cc_con_hallazgos_da_registros_por_fuente_en_un_solo_lugar():
     assert con_registro == {"ofac", "ofac_nombre", "lista_onu", "interpol", "europol", "peps", "peps_denom",
                             "peps_funcion_publica", "procuraduria", "contraloria", "policia"}
     assert fuente(resultado, "lista_onu").registros[0].sin_detalle
-    assert {r.campo for r in fuente(resultado, "contraloria").registros} == {"contraloria", "contraloria2"}
+    # `contraloria` y `contraloria2` en true son el mismo hallazgo sin detalle: un solo registro.
+    contraloria = fuente(resultado, "contraloria").registros
+    assert len(contraloria) == 1 and contraloria[0].sin_detalle
     assert "asuntos pendientes" in fuente(resultado, "policia").registros[0].detalle["texto"]
     pep = fuente(resultado, "peps").registros[0]
     assert pep.identificador_origen
@@ -122,6 +124,38 @@ def test_sin_campos_heredados_de_la_busqueda_por_archivos():
                      "motivos", "valor_consultado", "Nombre resuelto por el proveedor", "hallazgos_no_estructurados",
                      "criterios_no_aplicados", "cobertura"):
         assert f'"{heredado}"' not in texto and heredado not in texto
+
+
+PROCESO_CONTRALORIA = {"nombre": "MIGUEL FERNANDO PEREZ GOMEZ", "identificacion": "111", "entidad_afectada": "MUNICIPIO DE PRUEBA",
+                       "cuantia": "1000000", "fallo": "Fallo con responsabilidad fiscal", "fecha_fallo": "2020-01-01"}
+
+
+@pytest.mark.parametrize("contraloria,contraloria2,esperado", [
+    (True, True, ["sin_detalle"]),                          # dos marcas = un hallazgo
+    (True, False, ["sin_detalle"]),
+    (False, True, ["sin_detalle"]),
+    (True, [PROCESO_CONTRALORIA], ["contraloria2"]),        # el detalle reemplaza a la marca
+    (True, [PROCESO_CONTRALORIA, {**PROCESO_CONTRALORIA, "cuantia": "5"}], ["contraloria2", "contraloria2"]),
+    (False, False, []),
+])
+def test_contraloria_no_cuenta_dos_veces_el_mismo_hallazgo(contraloria, contraloria2, esperado):
+    """Modelo «Contraloria» de Tusdatos: `contraloria` indica si hay registro; `contraloria2` trae el
+    detalle de los procesos de responsabilidad fiscal (o un booleano)."""
+    reporte = {**copy.deepcopy(REPORTES["report_cc_sin_hallazgo"]), "contraloria": contraloria, "contraloria2": contraloria2}
+    registros = fuente(interpretar(reporte, valor="112").resultado, "contraloria").registros
+    assert ["sin_detalle" if r.sin_detalle else r.campo for r in registros] == esperado
+    if "contraloria2" in esperado:
+        assert registros[0].titulo == "MIGUEL FERNANDO PEREZ GOMEZ" and registros[0].detalle["entidad_afectada"]
+
+
+def test_nombre_de_la_empresa_sale_de_la_razon_social():
+    """El reporte de NIT no trae `nombre`: Tusdatos lo envía como `razon_social`."""
+    reporte = REPORTES["report_nit"]
+    assert "nombre" not in reporte
+    interpretacion = interpretar(reporte, "NIT", "900000152")
+    assert interpretacion.resultado.titular_nombre == "EMPRESA DE PRUEBAS S A S"
+    assert interpretacion.respuesta_filtrada["nombre"] == "EMPRESA DE PRUEBAS S A S"
+    assert interpretar(REPORTES["report_cc_con_hallazgo"]).resultado.titular_nombre == "MIGUEL FERNANDO PEREZ GOMEZ"
 
 
 def test_cc_sin_hallazgos_y_nit_concluyen_sin_candidatos():
