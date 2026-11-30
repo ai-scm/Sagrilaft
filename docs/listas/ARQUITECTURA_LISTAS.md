@@ -655,11 +655,13 @@ libera la consulta entre pasadas (`posponer`):
   - Lo que gasta crédito no se repite solo: ni las consultas que no alcanzaron a lanzarse ni
     las indeterminadas.
 - **Fuentes** (`infrastructure/listas/tusdatos/adaptador.py`): ofac, ofac_nombre,
-  lista_onu, interpol, europol, peps, peps_denom, peps_funcion_publica, cidob,
-  procuraduria, contraloria (+contraloria2) y policia. Persona: las 12; empresa (NIT):
-  ofac, lista_onu, peps, peps_denom, procuraduria y contraloria. `peps_internacionales`,
-  `listas_restrictivas` y `listas_vinculantes` son categorías de los registros PEP
-  (`categoria_sagrilaft`). Las fuentes se fijan en el manifiesto al admitir: una consulta
+  lista_onu, interpol, europol, peps, peps_denom, peps_funcion_publica,
+  procuraduria, contraloria (+contraloria2) y policia. Persona: las 11; empresa (NIT):
+  ofac, lista_onu, peps, peps_denom, procuraduria y contraloria. Las listas restrictivas,
+  vinculantes y PEP internacionales van dentro de los registros PEP: cada uno guarda
+  `lista` y `categoria` con el `NOMBRE_LISTA` y la `CATEGORIA` originales de Tusdatos.
+  `cidob` está en `FUENTES_RETIRADAS`: no entra en consultas nuevas, pero se interpreta
+  en las que ya la tienen en el manifiesto. Las fuentes se fijan en el manifiesto al admitir: una consulta
   vieja conserva su lista aunque luego se agreguen fuentes.
 - **Cómo se decide el estado de cada fuente:** con registro → candidato; `true` sin
   detalle → hallazgo para revisar; vacío o `false` → consultada sin registro; código en
