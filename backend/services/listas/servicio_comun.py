@@ -36,7 +36,7 @@ def _ambiente_proveedor(consulta) -> str | None:
     """Ambiente de Tusdatos de una consulta externa, tal como quedó al admitirla; None en las demás."""
     if consulta.implementacion != "externo":
         return None
-    from services.listas.modalidad_externa import ambiente_de
+    from services.listas.admision_externa import ambiente_de
     ambiente = ambiente_de(consulta.manifiesto)
     return ambiente if ambiente in {"sandbox", "produccion", "pruebas"} else None
 

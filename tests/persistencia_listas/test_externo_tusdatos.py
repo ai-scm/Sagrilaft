@@ -242,10 +242,10 @@ def test_cada_registro_de_tusdatos_se_revisa_por_separado(externo):
 
 def test_consulta_pendiente_del_adaptador_anterior_se_cierra_sin_lanzar(externo, monkeypatch):
     from infrastructure.listas.tusdatos import adaptador
-    from services.listas import modalidad_externa
+    from services.listas import admision_externa
     with monkeypatch.context() as cambio:  # admitida antes del cambio de contrato (la base no deja alterarla después)
         cambio.setattr(adaptador, "ADAPTADOR_VERSION", "tusdatos-v1")
-        cambio.setattr(modalidad_externa, "VERSION_CONTRATO_TUSDATOS", "2.0")
+        cambio.setattr(admision_externa, "VERSION_CONTRATO_TUSDATOS", "2.0")
         consulta_id = crear(externo, valor="112").json()["consulta_id"]
     procesar(externo)
     assert lanzamientos(externo) == []
@@ -382,9 +382,9 @@ def test_consulta_fallida_o_fuera_de_ventana_no_se_reutiliza(externo, monkeypatc
     titular = crear(externo, valor="128").json()["consulta_id"]
     procesar(externo)
     assert crear(externo, valor="128").json()["consulta_id"] != titular
-    from services.listas import modalidad_externa
+    from services.listas import admision_externa
     primera = crear(externo).json()["consulta_id"]
-    monkeypatch.setattr(modalidad_externa, "VENTANA_REUTILIZACION", timedelta(0))
+    monkeypatch.setattr(admision_externa, "VENTANA_REUTILIZACION", timedelta(0))
     assert crear(externo).json()["consulta_id"] != primera
 
 
@@ -573,9 +573,9 @@ def test_empresa_no_se_bloquea_por_fuentes_solo_de_personas(produccion):
 def test_creditos_se_publican_y_avisan_cuando_quedan_pocos(produccion, caplog, monkeypatch, restantes, aviso):
     # El fileConfig de Alembic (migración de la sesión de pruebas) desactiva los loggers ya creados.
     import logging
-    monkeypatch.setattr(logging.getLogger("services.listas.modalidad_externa"), "disabled", False)
+    monkeypatch.setattr(logging.getLogger("services.listas.salud_proveedor_externo"), "disabled", False)
     produccion.simulador.extras[("GET", "/api/plans")] = httpx.Response(200, json={"amount": restantes, "purchase_amount": 1000})
-    with caplog.at_level("WARNING", logger="services.listas.modalidad_externa"):
+    with caplog.at_level("WARNING", logger="services.listas.salud_proveedor_externo"):
         crear(produccion)
         procesar(produccion)
     assert any(m[2] == {"TusdatosCreditosRestantes": restantes} for m in produccion.metricas)
@@ -642,8 +642,8 @@ def test_en_el_sandbox_la_recarga_no_espera(externo):
 
 def test_avisa_una_vez_las_fuentes_que_tusdatos_no_informa(produccion, caplog, monkeypatch):
     import logging
-    monkeypatch.setattr(logging.getLogger("services.listas.modalidad_externa"), "disabled", False)
-    with caplog.at_level("WARNING", logger="services.listas.modalidad_externa"):
+    monkeypatch.setattr(logging.getLogger("services.listas.salud_proveedor_externo"), "disabled", False)
+    with caplog.at_level("WARNING", logger="services.listas.salud_proveedor_externo"):
         crear(produccion)
         crear(produccion, valor="111")
         procesar(produccion)
