@@ -17,7 +17,7 @@ Son una misma cadena. `deploy_release.py` importa `run_ecs_migration.py` directa
 ## Staging con el sandbox de Tusdatos (desde 2026-11-25)
 
 Los comandos `synth:staging`, `diff:staging`, `deploy:staging:bootstrap` y
-`deploy:staging` pasan `-c proveedorListasCautela=externo -c tusdatosUrl=http://docs.tusdatos.co`:
+`deploy:staging` pasan `-c proveedorListasCautela=externo -c tusdatosUrl=https://docs.tusdatos.co` (HTTPS desde el 2026-11-30; antes `http://`):
 el adaptador real de Tusdatos contra su sandbox público, con respuestas estáticas y sin
 créditos. Frente a `dummy`, la plantilla solo cambia dos parámetros:
 `/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA` (`dummy` → `sagrilaft`) y
@@ -26,7 +26,7 @@ Antes de desplegarlo, el secreto `sagrilaft/staging/tusdatos_credentials` debe t
 usuario y la clave de pruebas que publica Tusdatos: con `externo` y el secreto vacío, el
 backend no arranca. Como cambia SSM, se aplica aparte de una release `compatible`; los planes
 de release posteriores deben llevar `"proveedorListasCautela": "externo"` y
-`"tusdatosUrl": "http://docs.tusdatos.co"` en `context`.
+`"tusdatosUrl": "https://docs.tusdatos.co"` en `context`.
 
 La sección siguiente es el antecedente: cómo se activó `dummy` el 2026-11-17.
 

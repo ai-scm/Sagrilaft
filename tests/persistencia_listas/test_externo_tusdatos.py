@@ -242,10 +242,10 @@ def test_cada_registro_de_tusdatos_se_revisa_por_separado(externo):
 
 def test_consulta_pendiente_del_adaptador_anterior_se_cierra_sin_lanzar(externo, monkeypatch):
     from infrastructure.listas.tusdatos import adaptador
-    from services.listas import modalidad_externa
+    from services.listas import admision_externa
     with monkeypatch.context() as cambio:  # admitida antes del cambio de contrato (la base no deja alterarla después)
         cambio.setattr(adaptador, "ADAPTADOR_VERSION", "tusdatos-v1")
-        cambio.setattr(modalidad_externa, "VERSION_CONTRATO_TUSDATOS", "2.0")
+        cambio.setattr(admision_externa, "VERSION_CONTRATO_TUSDATOS", "2.0")
         consulta_id = crear(externo, valor="112").json()["consulta_id"]
     procesar(externo)
     assert lanzamientos(externo) == []
@@ -382,9 +382,9 @@ def test_consulta_fallida_o_fuera_de_ventana_no_se_reutiliza(externo, monkeypatc
     titular = crear(externo, valor="128").json()["consulta_id"]
     procesar(externo)
     assert crear(externo, valor="128").json()["consulta_id"] != titular
-    from services.listas import modalidad_externa
+    from services.listas import admision_externa
     primera = crear(externo).json()["consulta_id"]
-    monkeypatch.setattr(modalidad_externa, "VENTANA_REUTILIZACION", timedelta(0))
+    monkeypatch.setattr(admision_externa, "VENTANA_REUTILIZACION", timedelta(0))
     assert crear(externo).json()["consulta_id"] != primera
 
 
@@ -534,14 +534,13 @@ def produccion(externo, monkeypatch):
     return externo
 
 
-def test_fuente_obligatoria_caida_no_gasta_credito(produccion):
+def test_fuente_obligatoria_caida_no_impide_consultar(produccion):
+    # 2026-11-30: Tusdatos recarga después las fuentes indisponibles; bloquear la consulta no ayuda al usuario.
     produccion.simulador.extras[("GET", "/api/v1/sources/status")] = estado_fuentes(procuraduria="under_maintenance", rut="source_down")
     consulta_id = crear(produccion).json()["consulta_id"]
     procesar(produccion)
-    consulta = detalle(produccion, consulta_id)
-    assert consulta["estado_ejecucion"] == "FALLIDA" and consulta["error"]["codigo"] == "FUENTES_CAIDAS_PROVEEDOR"
-    assert "Procuraduría General de la Nación" in consulta["error"]["mensaje"] and "RUT" not in consulta["error"]["mensaje"]
-    assert lanzamientos(produccion) == [] and "FUENTES_CAIDAS_PROVEEDOR" in eventos(produccion, consulta_id)
+    assert detalle(produccion, consulta_id)["estado_ejecucion"] == "COMPLETADA" and len(lanzamientos(produccion)) == 1
+    assert "FUENTES_CAIDAS_AL_LANZAR" in eventos(produccion, consulta_id)  # constancia de que ya se sabía
 
 
 def test_forzar_consulta_aunque_haya_fuentes_caidas(produccion):
@@ -574,9 +573,9 @@ def test_empresa_no_se_bloquea_por_fuentes_solo_de_personas(produccion):
 def test_creditos_se_publican_y_avisan_cuando_quedan_pocos(produccion, caplog, monkeypatch, restantes, aviso):
     # El fileConfig de Alembic (migración de la sesión de pruebas) desactiva los loggers ya creados.
     import logging
-    monkeypatch.setattr(logging.getLogger("services.listas.modalidad_externa"), "disabled", False)
+    monkeypatch.setattr(logging.getLogger("services.listas.salud_proveedor_externo"), "disabled", False)
     produccion.simulador.extras[("GET", "/api/plans")] = httpx.Response(200, json={"amount": restantes, "purchase_amount": 1000})
-    with caplog.at_level("WARNING", logger="services.listas.modalidad_externa"):
+    with caplog.at_level("WARNING", logger="services.listas.salud_proveedor_externo"):
         crear(produccion)
         procesar(produccion)
     assert any(m[2] == {"TusdatosCreditosRestantes": restantes} for m in produccion.metricas)
@@ -597,16 +596,27 @@ def preparar_consulta_con_errores(e, *estados):
     e.simulador.extras[("GET", "/api/v1/sources/status")] = list(estados)
 
 
-def test_recarga_espera_a_que_vuelva_la_fuente_caida(produccion):
-    operativa = estado_fuentes(procuraduria="operational", policia="operational")
+def test_con_la_fuente_caida_no_se_espera_y_queda_pendiente_de_recarga(produccion):
     caida = estado_fuentes(procuraduria="under_maintenance", policia="operational")
-    preparar_consulta_con_errores(produccion, operativa, caida, caida, operativa)
+    preparar_consulta_con_errores(produccion, caida)
+    inicio = produccion.reloj[0]
+    consulta_id = crear(produccion, valor="113").json()["consulta_id"]
+    procesar(produccion)
+    consulta = detalle(produccion, consulta_id)
+    assert len(lanzamientos(produccion)) == 1 and recargas_pedidas(produccion) == []
+    assert {"FUENTES_CAIDAS_AL_LANZAR", "RECARGA_OMITIDA_FUENTES_CAIDAS"} <= set(eventos(produccion, consulta_id))
+    assert produccion.reloj[0] - inicio < timedelta(minutes=3)  # no se queda esperando dentro del plazo
+    aviso = next(a for a in consulta["avisos"] if a["codigo"] == "FUENTES_PENDIENTES_RECARGA")
+    assert "7 días" in aviso["descripcion"]
+
+
+def test_con_la_fuente_operativa_se_recarga_de_inmediato(produccion):
+    operativa = estado_fuentes(procuraduria="operational", policia="operational")
+    preparar_consulta_con_errores(produccion, operativa)
     consulta_id = crear(produccion, valor="113").json()["consulta_id"]
     procesar(produccion)
     assert detalle(produccion, consulta_id)["estado_ejecucion"] == "COMPLETADA"
     assert len(recargas_pedidas(produccion)) == 1 and len(lanzamientos(produccion)) == 1
-    consultas_estado = [p for p in produccion.simulador.peticiones if p.url.path == "/api/v1/sources/status"]
-    assert len(consultas_estado) == 4  # antes de lanzar, dos veces caída, y la recarga solo al volver
     assert "RECARGA_FUENTES_EXTERNAS" in eventos(produccion, consulta_id)
 
 
@@ -632,8 +642,8 @@ def test_en_el_sandbox_la_recarga_no_espera(externo):
 
 def test_avisa_una_vez_las_fuentes_que_tusdatos_no_informa(produccion, caplog, monkeypatch):
     import logging
-    monkeypatch.setattr(logging.getLogger("services.listas.modalidad_externa"), "disabled", False)
-    with caplog.at_level("WARNING", logger="services.listas.modalidad_externa"):
+    monkeypatch.setattr(logging.getLogger("services.listas.salud_proveedor_externo"), "disabled", False)
+    with caplog.at_level("WARNING", logger="services.listas.salud_proveedor_externo"):
         crear(produccion)
         crear(produccion, valor="111")
         procesar(produccion)
@@ -821,66 +831,117 @@ def cerrar_con_fuentes_fallidas(e, *recargas):
     return consulta_id
 
 
-def test_fuentes_fallidas_se_recargan_solas_despues_del_cierre_sin_gastar_credito(externo):
-    original = cerrar_con_fuentes_fallidas(externo, httpx.Response(200, json={"jobid": JOB_CON_HALLAZGO}))
-    revisar(externo, 5)
-    assert recargas_de(externo, original) == []  # la primera recarga espera 10 minutos
-    revisar(externo, 6)
-    [recarga] = recargas_de(externo, original)
+def reporte_grabado(e, reporte_id):
+    return httpx.Response(200, json=e.simulador.lecturas[f"/api/report_json/{reporte_id}"]["json"])
+
+
+def lecturas_de_reporte(e, reporte_id):
+    return len([p for p in e.simulador.peticiones if p.url.path == f"/api/report_json/{reporte_id}"])
+
+
+def test_fuentes_que_tusdatos_completa_en_su_reporte_se_actualizan_sin_gastar_credito(externo):
+    original = cerrar_con_fuentes_fallidas(externo)
+    # Tusdatos recarga por su cuenta las fuentes pendientes y completa el MISMO reporte.
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CON_ERROR}")] = reporte_grabado(externo, REPORTE_CC)
+    revisar(externo, 30)
+    assert recargas_de(externo, original) == []  # el primer turno es a la hora
+    revisar(externo, 31)
+    [actualizacion] = recargas_de(externo, original)
     procesar(externo)
-    consulta = detalle(externo, recarga)
-    assert consulta["estado_ejecucion"] == "COMPLETADA" and consulta["contexto"]["sujeto_rol"] == "CONTRAPARTE"
-    aviso = next(a for a in consulta["avisos"] if a["codigo"] == "RECUPERACION_AUTOMATICA")
-    assert original in aviso["descripcion"] and "intento 1 de 3" in aviso["descripcion"]
-    assert len(lanzamientos(externo)) == 1 and len(recargas_pedidas(externo)) == 2
-    assert "RECUPERACION_PROGRAMADA" in eventos(externo, original)
-    # La original no cambia y las dos quedan en el historial del expediente.
+    consulta = detalle(externo, actualizacion)
+    assert consulta["estado_ejecucion"] == "COMPLETADA" and consulta["conclusion_busqueda"] == "CON_CANDIDATOS"
+    avisos = {a["codigo"]: a["descripcion"] for a in consulta["avisos"]}
+    assert avisos["RECUPERACION_AUTOMATICA"].startswith(f"Actualización de la consulta {original}")
+    assert "requiere revisión" in avisos["HALLAZGO_NUEVO_POR_RECARGA"]
+    assert "REPORTE_RELEIDO_PROVEEDOR" in eventos(externo, actualizacion)
+    # Sin crédito ni recarga manual: solo el lanzamiento original y su recarga inmediata.
+    assert len(lanzamientos(externo)) == 1 and len(recargas_pedidas(externo)) == 1
+    # La original no cambia; el historial enlaza las dos y marca el hallazgo nuevo.
     assert detalle(externo, original)["estado_ejecucion"] == "FALLIDA"
     historial = externo.cliente.get(f"/api/expedientes/{externo.expediente}/consultas-listas").json()["consultas"]
-    assert {c["consulta_id"]: c.get("recupera") for c in historial} == {original: None, recarga: original}
-    revisar(externo, 120)
-    assert recargas_de(externo, recarga) == []  # completa: no hay nada más que recargar
+    filas = {c["consulta_id"]: c for c in historial}
+    assert filas[actualizacion]["recupera"] == original and filas[original]["recupera"] is None
+    assert filas[actualizacion]["actualizacion"] == "relectura" and filas[actualizacion]["hallazgo_nuevo"] is True
+    assert filas[original]["hallazgo_nuevo"] is False
+    leidas = lecturas_de_reporte(externo, REPORTE_CON_ERROR)
+    revisar(externo, 3 * 24 * 60)
+    assert recargas_de(externo, actualizacion) == []  # completa: no hay nada más que seguir
+    assert lecturas_de_reporte(externo, REPORTE_CON_ERROR) == leidas
 
 
-def test_la_recarga_automatica_se_detiene_a_las_tres(externo):
+def test_sin_novedades_se_pide_la_recarga_manual_como_maximo_tres_veces(externo):
     original = cerrar_con_fuentes_fallidas(externo)  # Tusdatos sigue respondiendo con error
     cadena = [original]
     for _ in range(4):
-        revisar(externo, 5 * 60)
+        revisar(externo, 24 * 60)
         cadena += recargas_de(externo, cadena[-1])
         procesar(externo)
     assert len(cadena) == 4 and len(recargas_pedidas(externo)) == 4 and len(lanzamientos(externo)) == 1
-    assert "intento 3 de 3" in next(a["descripcion"] for a in detalle(externo, cadena[-1])["avisos"]
-                                     if a["codigo"] == "RECUPERACION_AUTOMATICA")
+    assert "recarga 3 de 3" in next(a["descripcion"] for a in detalle(externo, cadena[-1])["avisos"]
+                                    if a["codigo"] == "RECUPERACION_AUTOMATICA")
+    # Después de la tercera se sigue leyendo el reporte (gratis), pero ya no se recarga.
+    leidas = lecturas_de_reporte(externo, REPORTE_CON_ERROR)
+    revisar(externo, 24 * 60)
+    assert lecturas_de_reporte(externo, REPORTE_CON_ERROR) == leidas + 1 and recargas_de(externo, cadena[-1]) == []
 
 
-def test_no_recarga_si_el_usuario_ya_volvio_a_consultar(externo):
+def test_el_seguimiento_termina_a_los_dias_configurados(produccion):
+    original = cerrar_con_fuentes_fallidas(produccion)
+    # Fuentes caídas todo el tiempo: no se recarga, solo se lee el reporte.
+    produccion.simulador.extras[("GET", "/api/v1/sources/status")] = estado_fuentes(
+        procuraduria="source_down", policia="source_down", ofac="source_down")
+    for _ in range(4 * 7 + 1):  # 7 días y 6 horas, de 6 en 6 horas
+        revisar(produccion, 6 * 60)
+    leidas = lecturas_de_reporte(produccion, REPORTE_CON_ERROR)
+    assert leidas >= 1 + 6  # la lectura del cierre y una por turno
+    for _ in range(12):
+        revisar(produccion, 6 * 60)
+    assert lecturas_de_reporte(produccion, REPORTE_CON_ERROR) == leidas
+    assert recargas_de(produccion, original) == [] and len(recargas_pedidas(produccion)) == 1
+    assert eventos(produccion, original).count("SEGUIMIENTO_FUENTES_REVISADO") == leidas - 1
+
+
+def test_no_se_sigue_si_el_usuario_ya_volvio_a_consultar(externo):
     original = cerrar_con_fuentes_fallidas(externo)
     externo.simulador.extras[("POST", "/api/launch")] = httpx.Response(200, json={"jobid": JOB_CON_HALLAZGO, "validado": True})
     crear(externo, valor="113", forzar=True)
     procesar(externo)
-    revisar(externo, 11)
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CON_ERROR}")] = reporte_grabado(externo, REPORTE_CC)
+    revisar(externo, 61)
     assert recargas_de(externo, original) == []
 
 
 def test_si_tusdatos_no_admite_la_recarga_se_deja_de_insistir(externo):
     original = cerrar_con_fuentes_fallidas(externo, httpx.Response(400, json={"Error": "Message"}))
-    revisar(externo, 11)
+    revisar(externo, 61)
     [recarga] = recargas_de(externo, original)
     procesar(externo)
     assert detalle(externo, recarga)["error"]["codigo"] == "RECARGA_NO_ADMITIDA_PROVEEDOR"
-    revisar(externo, 120)
+    revisar(externo, 24 * 60)
     assert recargas_de(externo, recarga) == [] and len(recargas_pedidas(externo)) == 2
 
 
-def test_con_la_fuente_aun_caida_la_recarga_espera(produccion):
+def test_con_la_fuente_aun_caida_no_se_recarga_hasta_que_vuelva(produccion):
     original = cerrar_con_fuentes_fallidas(produccion, httpx.Response(200, json={"jobid": JOB_CON_HALLAZGO}))
     produccion.simulador.extras[("GET", "/api/v1/sources/status")] = [
         estado_fuentes(procuraduria="source_down"), estado_fuentes(procuraduria="operational")]
-    revisar(produccion, 11)
+    revisar(produccion, 61)
     assert recargas_de(produccion, original) == []
-    revisar(produccion, 1)
+    revisar(produccion, 5 * 60)
     assert len(recargas_de(produccion, original)) == 1
+
+
+def test_recarga_admitida_antes_del_cambio_se_sigue_contando(externo):
+    """Las recargas de la versión anterior no llevan `modo`: cada `intento` era una recarga."""
+    original = cerrar_con_fuentes_fallidas(externo)
+    anterior = {**manifiesto(externo, original), "forzar": False,
+                "recupera": {"consulta_id": original, "reporte_id": REPORTE_CON_ERROR, "intento": 3}}
+    recarga = str(externo.trabajador.repositorio.admitir_recuperacion(UUID(original), anterior, version_resultado="tusdatos-1"))
+    procesar(externo)
+    assert detalle(externo, recarga)["estado_ejecucion"] == "FALLIDA" and len(recargas_pedidas(externo)) == 2
+    revisar(externo, 24 * 60)
+    assert recargas_de(externo, recarga) == []  # ya llevaba tres recargas
+    assert len(recargas_pedidas(externo)) == 2
 
 
 def test_recuperacion_apagada_no_hace_nada(externo, monkeypatch):
@@ -889,7 +950,7 @@ def test_recuperacion_apagada_no_hace_nada(externo, monkeypatch):
     monkeypatch.setitem(modalidades.MODALIDADES, "externo", ModalidadExterna(fabrica_cliente=lambda _e: ClienteTusdatos(
         apagada, transporte=externo.simulador.transporte, dormir=lambda _s: None, metricas=lambda *_: None)))
     antes = len(externo.simulador.peticiones)
-    revisar(externo, 11)
+    revisar(externo, 61)
     assert recargas_de(externo, original) == [] and len(externo.simulador.peticiones) == antes
 
 
@@ -1066,3 +1127,132 @@ def test_la_constancia_del_servicio_real_no_lleva_el_aviso_de_prueba(produccion)
     procesar(produccion)
     texto = texto_constancia(produccion, consulta_id)
     assert "CONSULTA DE PRUEBA" not in texto and "Ambiente de Tusdatos Servicio real" in texto
+
+
+# ── Validación de la recuperación: sin duplicados, sin crédito y con el historial intacto ──
+
+def consultas_en_base(e):
+    with e.sesiones() as sesion:
+        return sesion.scalar(select(func.count()).select_from(ConsultaLista))
+
+
+def peticiones_que_cobran(e):
+    """Lo único que gasta crédito en Tusdatos es lanzar una consulta."""
+    return [p for p in e.simulador.peticiones if p.url.path.rstrip("/") == "/api/launch"]
+
+
+def cerrar_parcial_con_registros(e):
+    """CC 111 con Procuraduría pendiente: el resto de fuentes ya trae registros revisables."""
+    completo = e.simulador.lecturas[f"/api/report_json/{REPORTE_CC}"]["json"]
+    parcial = {**json.loads(json.dumps(completo)), "errores": ["procuraduria"]}
+    e.simulador.extras[("GET", f"/api/report_json/{REPORTE_CC}")] = httpx.Response(200, json=parcial)
+    consulta_id = crear(e, valor="111").json()["consulta_id"]
+    procesar(e)
+    assert detalle(e, consulta_id)["estado_ejecucion"] == "PARCIAL"
+    return consulta_id, completo
+
+
+def test_validacion_dos_trabajadores_a_la_vez_admiten_una_sola_actualizacion(externo):
+    import threading
+    original = cerrar_con_fuentes_fallidas(externo)
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CON_ERROR}")] = reporte_grabado(externo, REPORTE_CC)
+    externo.reloj[0] += timedelta(minutes=61)
+    trabajadores = [externo.trabajador] + [TrabajadorListas(externo.sesiones, externo.trabajador.politica, externo.custodia,
+                                                            reloj=lambda: externo.reloj[0]) for _ in range(3)]
+    barrera = threading.Barrier(len(trabajadores))
+
+    def revisar_a_la_vez(t):
+        barrera.wait()
+        t.revisar_pendientes()
+    hilos = [threading.Thread(target=revisar_a_la_vez, args=(t,)) for t in trabajadores]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    for t in trabajadores:  # y otra vuelta de cada uno con el mismo reloj
+        t.revisar_pendientes()
+    assert len(recargas_de(externo, original)) == 1 and consultas_en_base(externo) == 2
+    assert eventos(externo, original).count("SEGUIMIENTO_FUENTES_REVISADO") == 1
+
+
+def test_validacion_turnos_sin_novedades_no_crean_consultas(produccion):
+    original = cerrar_con_fuentes_fallidas(produccion)
+    produccion.simulador.extras[("GET", "/api/v1/sources/status")] = estado_fuentes(
+        procuraduria="source_down", policia="source_down", ofac="source_down")
+    antes = consultas_en_base(produccion)
+    for _ in range(8 * 24):  # 8 días, revisando cada hora
+        revisar(produccion, 60)
+    assert consultas_en_base(produccion) == antes and recargas_de(produccion, original) == []
+
+
+def test_validacion_todo_el_ciclo_gasta_un_solo_credito(externo):
+    original, completo = cerrar_parcial_con_registros(externo)
+    # Quien consulta de nuevo mientras está pendiente recibe la misma consulta, sin lanzar.
+    assert crear(externo, valor="111").json() == {**crear(externo, valor="111").json(), "consulta_id": original}
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CC}")] = httpx.Response(200, json=completo)
+    revisar(externo, 61)
+    [actualizacion] = recargas_de(externo, original)
+    # Mientras la actualización está en curso o ya cerró, también se entrega esa, sin lanzar.
+    assert crear(externo, valor="111").json()["consulta_id"] == actualizacion
+    procesar(externo)
+    assert crear(externo, valor="111").json()["consulta_id"] == actualizacion
+    for _ in range(8):
+        revisar(externo, 24 * 60)
+        procesar(externo)
+    assert len(peticiones_que_cobran(externo)) == 1
+
+
+def test_validacion_la_consulta_fallida_en_seguimiento_se_reutiliza_sin_cobrar(externo):
+    # Todas las fuentes pendientes: Tusdatos las recargará; otra consulta del usuario gastaría otro crédito.
+    original = cerrar_con_fuentes_fallidas(externo)
+    respuesta = crear(externo, valor="113").json()
+    assert respuesta["consulta_id"] == original and respuesta["reutilizada"] is True
+    assert len(peticiones_que_cobran(externo)) == 1
+
+
+def test_validacion_el_historial_de_la_consulta_original_no_cambia(externo):
+    original, completo = cerrar_parcial_con_registros(externo)
+    registro = next(r for f in detalle(externo, original)["fuentes"] for r in f["registros"])
+    revision = externo.cliente.post(f"/api/consultas-listas/{original}/revisiones", json={
+        "resultado": "DESCARTADA", "justificacion": "Homónimo", "coincidencia_id": registro["id"]},
+        headers={"Authorization": f"Bearer {externo.token('listas_revisor')}"})
+    assert revision.status_code == 201, revision.text
+    antes = externo.cliente.get(f"/api/consultas-listas/{original}").json()
+    constancia = next(e for e in antes["consulta"]["evidencias"] if e["tipo"] == "INFORME_INTERNO")
+    pdf_antes = externo.cliente.get(f"/api/consultas-listas/{original}/evidencias/{constancia['id']}").content
+    eventos_antes = eventos(externo, original)
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CC}")] = httpx.Response(200, json=completo)
+    revisar(externo, 61)
+    [actualizacion] = recargas_de(externo, original)
+    procesar(externo)
+    despues = externo.cliente.get(f"/api/consultas-listas/{original}").json()
+    assert despues["consulta"] == antes["consulta"] and despues["revisiones"] == antes["revisiones"]
+    assert externo.cliente.get(f"/api/consultas-listas/{original}/evidencias/{constancia['id']}").content == pdf_antes
+    nueva = externo.cliente.get(f"/api/consultas-listas/{actualizacion}").json()
+    assert nueva["revisiones"] == []  # lo nuevo se revisa en la actualización
+    assert "HALLAZGO_NUEVO_POR_RECARGA" in {a["codigo"] for a in nueva["consulta"]["avisos"]}
+    historial = externo.cliente.get(f"/api/expedientes/{externo.expediente}/consultas-listas").json()["consultas"]
+    assert [(c["consulta_id"], c["recupera"]) for c in historial] == [(actualizacion, original), (original, None)]
+    # Los eventos son solo de inserción: lo anterior queda igual y solo se suma la constancia del
+    # enlace y de cada turno (EVIDENCIA_LEIDA es la segunda descarga de la constancia, hecha por la prueba).
+    eventos_despues = eventos(externo, original)
+    assert eventos_despues[:len(eventos_antes)] == eventos_antes
+    assert set(eventos_despues[len(eventos_antes):]) <= {
+        "SEGUIMIENTO_FUENTES_REVISADO", "RECUPERACION_PROGRAMADA", "EVIDENCIA_PROVEEDOR_REINTENTADA", "EVIDENCIA_LEIDA"}
+
+
+def test_validacion_si_la_recarga_manual_falla_se_sigue_leyendo_el_reporte(externo):
+    # /api/retry rechazado (el sandbox responde 404) no debe impedir ver lo que Tusdatos completa después solo.
+    original = cerrar_con_fuentes_fallidas(externo, httpx.Response(404, json={"detail": "Not Found"}))
+    revisar(externo, 61)
+    [recarga] = recargas_de(externo, original)
+    procesar(externo)
+    assert detalle(externo, recarga)["error"]["codigo"] == "RECARGA_NO_ADMITIDA_PROVEEDOR"
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CON_ERROR}")] = reporte_grabado(externo, REPORTE_CC)
+    for _ in range(3):
+        revisar(externo, 24 * 60)
+        procesar(externo)
+    todas = recargas_de(externo, original) + [c for r in recargas_de(externo, original) for c in recargas_de(externo, r)]
+    completadas = [c for c in todas if detalle(externo, c)["estado_ejecucion"] == "COMPLETADA"]
+    assert len(completadas) == 1 and len(peticiones_que_cobran(externo)) == 1
+    assert len(recargas_pedidas(externo)) == 2  # la inmediata y la rechazada: no se insiste

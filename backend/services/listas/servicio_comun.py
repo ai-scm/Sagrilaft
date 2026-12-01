@@ -36,9 +36,17 @@ def _ambiente_proveedor(consulta) -> str | None:
     """Ambiente de Tusdatos de una consulta externa, tal como quedó al admitirla; None en las demás."""
     if consulta.implementacion != "externo":
         return None
-    from services.listas.modalidad_externa import ambiente_de
+    from services.listas.admision_externa import ambiente_de
     ambiente = ambiente_de(consulta.manifiesto)
     return ambiente if ambiente in {"sandbox", "produccion", "pruebas"} else None
+
+
+def _modo_actualizacion(consulta) -> str | None:
+    """Cómo completa una consulta externa a la anterior: «relectura» o «recarga» (las previas al 2026-11-30, recarga)."""
+    if consulta.implementacion != "externo" or not consulta.consulta_previa_id:
+        return None
+    recupera = (consulta.manifiesto or {}).get("recupera") or {}
+    return "relectura" if recupera.get("modo") == "relectura" else "recarga"
 
 
 def _documento_consultado(criterio: dict | None) -> str | None:
@@ -168,6 +176,11 @@ class ServicioComunListas:
                     "sujeto_rol": c.sujeto_rol, "creado_en": c.creado_en.isoformat(),
                     # Recarga automática: la consulta anterior que completa.
                     "recupera": str(c.consulta_previa_id) if c.consulta_previa_id else None,
+                    # «relectura»: Tusdatos completó fuentes pendientes en su reporte; «recarga»: se le pidió /api/retry.
+                    "actualizacion": _modo_actualizacion(c),
+                    # Una fuente que estaba pendiente llegó con registros: hay que revisarla aunque la anterior ya se revisó.
+                    "hallazgo_nuevo": any(a.get("codigo") == "HALLAZGO_NUEVO_POR_RECARGA"
+                                          for a in (c.resultado or {}).get("avisos") or () if isinstance(a, dict)),
                     "documento": _documento_consultado(c.criterio_original),
                     "ambiente_proveedor": _ambiente_proveedor(c)} for c in filas[:limite]],
                 "siguiente": str(filas[limite-1].id) if len(filas) > limite else None,

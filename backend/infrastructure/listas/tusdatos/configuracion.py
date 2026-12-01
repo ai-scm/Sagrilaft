@@ -30,6 +30,9 @@ class ConfiguracionTusdatos:
     # Recuperar gratis, después del cierre, lo que quedó incompleto: recargar las fuentes que
     # fallaron (/api/retry) y volver a pedir el PDF y las capturas que no llegaron.
     recuperar: bool = True
+    # Días durante los que se vuelve a leer el reporte de una consulta con fuentes pendientes: con el
+    # plan Cumplimiento 360, Tusdatos las recarga sola «a lo largo de los días» y completa el mismo reporte.
+    dias_seguimiento: int = 7
 
     def __post_init__(self):
         partes = urlsplit(self.url_base)
@@ -41,6 +44,8 @@ class ConfiguracionTusdatos:
             raise ListasNoDisponibles("Configure LISTAS_TUSDATOS_TOKEN o usuario y clave, no ambos")
         if not self.token and not (self.usuario and self.clave):
             raise ListasNoDisponibles("Faltan usuario o clave de Tusdatos")
+        if not 1 <= self.dias_seguimiento <= 30:
+            raise ListasNoDisponibles("LISTAS_TUSDATOS_DIAS_SEGUIMIENTO debe estar entre 1 y 30")
         if self.alerta_creditos < 0:
             raise ListasNoDisponibles("LISTAS_TUSDATOS_ALERTA_CREDITOS no puede ser negativo")
         for nombre in ("tiempo_conexion", "tiempo_lectura", "tiempo_pdf"):
@@ -78,6 +83,7 @@ class ConfiguracionTusdatos:
             tiempo_pdf=segundos("LISTAS_TUSDATOS_TIEMPO_PDF", 60.0),
             alerta_creditos=int(segundos("LISTAS_TUSDATOS_ALERTA_CREDITOS", 100)),
             capturas=_activo("LISTAS_TUSDATOS_CAPTURAS"),
-            recuperar=_activo("LISTAS_TUSDATOS_RECUPERAR"))
+            recuperar=_activo("LISTAS_TUSDATOS_RECUPERAR"),
+            dias_seguimiento=int(segundos("LISTAS_TUSDATOS_DIAS_SEGUIMIENTO", 7)))
         configuracion.validar_entorno(entorno)
         return configuracion

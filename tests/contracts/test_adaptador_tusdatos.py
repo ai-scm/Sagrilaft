@@ -8,7 +8,7 @@ import pytest
 
 from domain.listas.contratos import Criterio
 from infrastructure.listas.tusdatos.adaptador import (
-    CAMPOS_APROBADOS, fuentes_para, interpretar_reporte, resultado_sin_reporte, traducir_criterio,
+    CAMPOS_APROBADOS, fuentes_con_error, fuentes_para, interpretar_reporte, resultado_sin_reporte, traducir_criterio,
 )
 from soporte_tusdatos import SimuladorTusdatos
 
@@ -90,7 +90,9 @@ def test_cc_con_hallazgos_da_registros_por_fuente_en_un_solo_lugar():
     assert con_registro == {"ofac", "ofac_nombre", "lista_onu", "interpol", "europol", "peps", "peps_denom",
                             "peps_funcion_publica", "procuraduria", "contraloria", "policia"}
     assert fuente(resultado, "lista_onu").registros[0].sin_detalle
-    assert {r.campo for r in fuente(resultado, "contraloria").registros} == {"contraloria", "contraloria2"}
+    # `contraloria` y `contraloria2` en true son el mismo hallazgo sin detalle: un solo registro.
+    contraloria = fuente(resultado, "contraloria").registros
+    assert len(contraloria) == 1 and contraloria[0].sin_detalle
     assert "asuntos pendientes" in fuente(resultado, "policia").registros[0].detalle["texto"]
     pep = fuente(resultado, "peps").registros[0]
     assert pep.identificador_origen
@@ -124,6 +126,38 @@ def test_sin_campos_heredados_de_la_busqueda_por_archivos():
         assert f'"{heredado}"' not in texto and heredado not in texto
 
 
+PROCESO_CONTRALORIA = {"nombre": "MIGUEL FERNANDO PEREZ GOMEZ", "identificacion": "111", "entidad_afectada": "MUNICIPIO DE PRUEBA",
+                       "cuantia": "1000000", "fallo": "Fallo con responsabilidad fiscal", "fecha_fallo": "2020-01-01"}
+
+
+@pytest.mark.parametrize("contraloria,contraloria2,esperado", [
+    (True, True, ["sin_detalle"]),                          # dos marcas = un hallazgo
+    (True, False, ["sin_detalle"]),
+    (False, True, ["sin_detalle"]),
+    (True, [PROCESO_CONTRALORIA], ["contraloria2"]),        # el detalle reemplaza a la marca
+    (True, [PROCESO_CONTRALORIA, {**PROCESO_CONTRALORIA, "cuantia": "5"}], ["contraloria2", "contraloria2"]),
+    (False, False, []),
+])
+def test_contraloria_no_cuenta_dos_veces_el_mismo_hallazgo(contraloria, contraloria2, esperado):
+    """Modelo «Contraloria» de Tusdatos: `contraloria` indica si hay registro; `contraloria2` trae el
+    detalle de los procesos de responsabilidad fiscal (o un booleano)."""
+    reporte = {**copy.deepcopy(REPORTES["report_cc_sin_hallazgo"]), "contraloria": contraloria, "contraloria2": contraloria2}
+    registros = fuente(interpretar(reporte, valor="112").resultado, "contraloria").registros
+    assert ["sin_detalle" if r.sin_detalle else r.campo for r in registros] == esperado
+    if "contraloria2" in esperado:
+        assert registros[0].titulo == "MIGUEL FERNANDO PEREZ GOMEZ" and registros[0].detalle["entidad_afectada"]
+
+
+def test_nombre_de_la_empresa_sale_de_la_razon_social():
+    """El reporte de NIT no trae `nombre`: Tusdatos lo envía como `razon_social`."""
+    reporte = REPORTES["report_nit"]
+    assert "nombre" not in reporte
+    interpretacion = interpretar(reporte, "NIT", "900000152")
+    assert interpretacion.resultado.titular_nombre == "EMPRESA DE PRUEBAS S A S"
+    assert interpretacion.respuesta_filtrada["nombre"] == "EMPRESA DE PRUEBAS S A S"
+    assert interpretar(REPORTES["report_cc_con_hallazgo"]).resultado.titular_nombre == "MIGUEL FERNANDO PEREZ GOMEZ"
+
+
 def test_cc_sin_hallazgos_y_nit_concluyen_sin_candidatos():
     # La cédula suma PEP por función pública (11 fuentes); el NIT no la incluye (6).
     for nombre, tipo, valor, cantidad in (("report_cc_sin_hallazgo", "CC", "112", 11), ("report_nit", "NIT", "900000152", 6)):
@@ -147,6 +181,42 @@ def test_una_fuente_fallida_o_ausente_deja_resultado_parcial_sin_avisos_repetido
     assert fuente(resultado, "ofac").estado == "NO_CONSULTADA" and fuente(resultado, "europol").estado == "NO_INCLUIDA"
     assert resultado.estado_ejecucion == "PARCIAL" and resultado.conclusion_busqueda == "NO_CONCLUYENTE"
     assert resultado.avisos == ()  # el estado de cada fuente no se repite como aviso
+
+
+# ── Fuentes pendientes y recarga de Tusdatos ─────────────────────────────────
+
+def test_fuentes_con_error_dice_cuales_siguen_pendientes_en_el_reporte():
+    personas = fuentes_para("PERSONA")
+    assert fuentes_con_error(REPORTES["report_cc_con_error"], personas) == frozenset(personas)
+    assert fuentes_con_error(REPORTES["report_cc_sin_hallazgo"], personas) == frozenset()
+    reporte = copy.deepcopy(REPORTES["report_cc_sin_hallazgo"])
+    reporte["errores"], reporte["interpol"] = ["onu"], "Error"   # código corto de ONU y campo en error
+    assert fuentes_con_error(reporte, personas) == {"lista_onu", "interpol"}
+    assert fuentes_con_error(reporte, ("ofac",), errores_estado=("ofac_offline",)) == {"ofac"}
+
+
+def test_fuentes_pendientes_se_anuncian_con_los_dias_de_seguimiento():
+    reporte = copy.deepcopy(REPORTES["report_cc_sin_hallazgo"])
+    reporte["errores"] = ["procuraduria"]
+    resultado = interpretar(reporte, "CC", "112", dias_seguimiento=7).resultado
+    assert resultado.estado_ejecucion == "PARCIAL"
+    [aviso] = resultado.avisos
+    assert aviso.codigo == "FUENTES_PENDIENTES_RECARGA" and "7 días" in aviso.descripcion
+    assert "Procuraduría" in aviso.descripcion and "sin costo" in aviso.descripcion
+    # Sin seguimiento (recuperación apagada) no se promete nada.
+    assert interpretar(reporte, "CC", "112").resultado.avisos == ()
+    # Completa: no hay nada pendiente que anunciar.
+    assert interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", dias_seguimiento=7).resultado.avisos == ()
+
+
+def test_registro_en_una_fuente_que_estaba_pendiente_es_hallazgo_nuevo():
+    resultado = interpretar(REPORTES["report_cc_con_hallazgo"], fuentes_recuperadas=frozenset({"procuraduria", "ofac"})).resultado
+    [aviso] = [a for a in resultado.avisos if a.codigo == "HALLAZGO_NUEVO_POR_RECARGA"]
+    assert "requiere revisión" in aviso.descripcion
+    assert fuente(resultado, "procuraduria").nombre in aviso.descripcion
+    # Si lo recuperado llega sin registros, no hay hallazgo nuevo.
+    sin = interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", fuentes_recuperadas=frozenset({"procuraduria"})).resultado
+    assert not [a for a in sin.avisos if a.codigo == "HALLAZGO_NUEVO_POR_RECARGA"]
 
 
 def test_texto_de_policia_sin_antecedentes_no_es_hallazgo():

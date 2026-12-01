@@ -47,7 +47,10 @@ son los de prueba que publica Tusdatos; el sandbox no tiene datos de nadie real.
 
 Estos 12 escenarios también corren con respuestas grabadas (`test_externo_tusdatos.py`), junto
 con los de fallas que el sandbox no produce a pedido: sin red, caída del trabajador al lanzar,
-plazo de 15 minutos, fuentes caídas, créditos y recarga automática.
+plazo de 15 minutos, fuentes caídas (que ya no impiden consultar), créditos, recarga inmediata
+y seguimiento de fuentes pendientes después del cierre: actualización cuando Tusdatos completa su
+reporte (con el aviso de hallazgo nuevo), recarga manual como máximo tres veces y fin del
+seguimiento a los 7 días.
 
 ### Separación entre sandbox y servicio real
 
@@ -149,3 +152,6 @@ consulta gasta un crédito.
   `TusdatosCreditosRestantes`.
 - La regla de PEP por función pública y el aviso de documento no validado con datos reales.
 - Si la consulta acepta usuario y clave (Basic Auth) o exige API Token.
+- La recarga automática de fuentes indisponibles (Cumplimiento 360) en consultas por API: que una
+  fuente pendiente se complete días después en el mismo reporte y aparezca la actualización
+  «actualizada por Tusdatos». El sandbox tiene un reporte fijo y no la muestra.

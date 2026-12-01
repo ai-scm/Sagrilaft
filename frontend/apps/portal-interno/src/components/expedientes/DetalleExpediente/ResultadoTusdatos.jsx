@@ -26,7 +26,11 @@ const VARIANTE = { ofac: 'Por documento', ofac_nombre: 'Por nombre', peps: 'Por 
 const CATEGORIAS_ANTERIORES = {
   listas_restrictivas: 'Lista restrictiva', listas_vinculantes: 'Lista vinculante', peps_internacionales: 'PEP internacional',
 };
-const AVISOS_DESTACADOS = new Set(['DOCUMENTO_NO_VALIDADO']);
+// Avisos que exigen atención del revisor: se muestran como alerta, con su título.
+const AVISOS_DESTACADOS = {
+  DOCUMENTO_NO_VALIDADO: 'Documento no validado',
+  HALLAZGO_NUEVO_POR_RECARGA: 'Hallazgo nuevo por recarga de Tusdatos',
+};
 
 // Nombres legibles de campos documentados por Tusdatos («Listas y PEPS»); el resto se muestra limpio.
 const CAMPOS = {
@@ -79,9 +83,28 @@ function Detalle({ datos, nivel = 0 }) {
   return <Valor valor={datos} />;
 }
 
-const Registro = memo(function Registro({ registro }) {
+const normalizarDocumento = valor => String(valor ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/^0+/, '');
+
+// Documento del registro (campo ID de «Listas y PEP») si no es el consultado. Una búsqueda por nombre
+// puede traer a otra persona con el mismo nombre: el revisor debe verlo sin tener que compararlo a mano.
+// En NIT se admite el dígito de verificación al final.
+function documentoDistinto(registro, consultado) {
+  const propio = registro.detalle?.ID;
+  if (!consultado || propio === undefined || propio === null || !String(propio).trim()) return null;
+  const a = normalizarDocumento(propio), b = normalizarDocumento(consultado.valor);
+  if (!a || !b || a === b) return null;
+  if (consultado.tipo === 'NIT' && a.length === b.length + 1 && a.startsWith(b)) return null;
+  return String(propio).trim();
+}
+
+const Registro = memo(function Registro({ registro, consultado }) {
+  const distinto = documentoDistinto(registro, consultado);
   return <section className="tusdatos-registro" aria-label={`Registro ${registro.titulo}`}>
     <h6>{registro.titulo}</h6>
+    {distinto && <p role="alert" className="listas-error">
+      <strong>El documento no coincide:</strong> este registro es del documento {distinto} y el consultado es
+      {' '}{consultado.tipo} {consultado.valor}. Confirme que se trata de la misma persona antes de darlo por coincidencia.
+    </p>}
     {(registro.lista || registro.categoria) && <p className="tusdatos-etiqueta">
       {[registro.lista, CATEGORIAS_ANTERIORES[registro.categoria] ?? registro.categoria].filter(Boolean).join(' · ')}
     </p>}
@@ -98,7 +121,7 @@ function Captura({ evidencia, descargar, puedeVer }) {
     onClick={() => descargar(evidencia.id, evidencia.tipo, evidencia.fuente_codigo)}>Ver captura de la fuente</button>;
 }
 
-const Fuente = memo(function Fuente({ fuente, conVariante, captura, descargar, puedeVerEvidencias }) {
+const Fuente = memo(function Fuente({ fuente, conVariante, captura, descargar, puedeVerEvidencias, consultado }) {
   const [abierta, setAbierta] = useState(fuente.estado === 'CON_REGISTRO');
   return <details className="tusdatos-fuente" data-estado={fuente.estado} open={abierta} onToggle={e => setAbierta(e.target.open)}>
     <summary>
@@ -121,7 +144,7 @@ const Fuente = memo(function Fuente({ fuente, conVariante, captura, descargar, p
       {!fuente.estructura_documentada && !!fuente.registros.length && <p className="listas-nota">
         Tusdatos no publica el modelo de esta fuente: el detalle se muestra tal como llega.
       </p>}
-      {fuente.registros.map(r => <Registro key={r.id} registro={r} />)}
+      {fuente.registros.map(r => <Registro key={r.id} registro={r} consultado={consultado} />)}
       <Captura evidencia={captura} descargar={descargar} puedeVer={puedeVerEvidencias} />
     </div>}
   </details>;
@@ -145,6 +168,7 @@ function documentoConsultado(criterio) {
 
 function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }) {
   const grupos = useMemo(() => agrupar(consulta.fuentes), [consulta.fuentes]);
+  const consultado = consulta.criterio?.identificadores?.[0];
   const capturas = useMemo(() => new Map(consulta.evidencias.filter(e => e.tipo === 'CAPTURA_PROVEEDOR')
     .map(e => [e.fuente_codigo, e])), [consulta.evidencias]);
   const conRegistro = consulta.fuentes.filter(f => f.estado === 'CON_REGISTRO').length;
@@ -178,8 +202,8 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
       <p role="alert" className="listas-error">{consulta.error.mensaje}</p>
       <p className="listas-nota">Código técnico: {consulta.error.codigo}</p>
     </>}
-    {consulta.avisos.map((a, i) => AVISOS_DESTACADOS.has(a.codigo)
-      ? <p key={`${a.codigo}-${i}`} role="alert" className="listas-error"><strong>Documento no validado:</strong> {a.descripcion}</p>
+    {consulta.avisos.map((a, i) => AVISOS_DESTACADOS[a.codigo]
+      ? <p key={`${a.codigo}-${i}`} role="alert" className="listas-error"><strong>{AVISOS_DESTACADOS[a.codigo]}:</strong> {a.descripcion}</p>
       : <p key={`${a.codigo}-${i}`} className="listas-nota">{a.descripcion}</p>)}
     {!!grupos.length && <>
       <h5>Fuentes consultadas</h5>
@@ -187,10 +211,10 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
         ? <section key={g.familia} className="tusdatos-familia" aria-label={g.nombre}>
             <h6>{g.nombre}</h6>
             {g.fuentes.map(f => <Fuente key={f.id} fuente={f} conVariante captura={capturas.get(f.codigo)}
-              descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} />)}
+              descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} consultado={consultado} />)}
           </section>
         : <Fuente key={g.fuentes[0].id} fuente={g.fuentes[0]} captura={capturas.get(g.fuentes[0].codigo)}
-            descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} />)}
+            descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} consultado={consultado} />)}
     </>}
     <h5>Reporte oficial de Tusdatos</h5>
     {pdfOficial

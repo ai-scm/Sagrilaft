@@ -385,6 +385,17 @@ def test_alerta_de_creditos_configurable(monkeypatch):
         ConfiguracionTusdatos(url_base="https://dash-board.tusdatos.co", token="x", alerta_creditos=-1)
 
 
+
+def test_dias_de_seguimiento_de_fuentes_pendientes_configurables(monkeypatch):
+    monkeypatch.setenv("LISTAS_TUSDATOS_URL", "https://dash-board.tusdatos.co")
+    monkeypatch.setenv("LISTAS_TUSDATOS_TOKEN", "api_td_x")
+    assert ConfiguracionTusdatos.desde_entorno("staging").dias_seguimiento == 7
+    monkeypatch.setenv("LISTAS_TUSDATOS_DIAS_SEGUIMIENTO", "3")
+    assert ConfiguracionTusdatos.desde_entorno("staging").dias_seguimiento == 3
+    for dias in (0, 31):
+        with pytest.raises(ListasNoDisponibles):
+            ConfiguracionTusdatos(url_base="https://dash-board.tusdatos.co", token="x", dias_seguimiento=dias)
+
 # ── Historial de consultas (/api/v1/checks) ─────────────────────────────────
 
 def historial(*filas, estado=200):

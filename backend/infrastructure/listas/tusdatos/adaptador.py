@@ -271,19 +271,59 @@ def _registros_de_campo(consulta_id, campo: str, valor, fuente: FuenteSagrilaft,
     return registros
 
 
+def _sin_marcas_redundantes(registros: list[RegistroTusdatos]) -> list[RegistroTusdatos]:
+    """Una marca «hay registro, sin detalle» solo dice que existe un registro.
+
+    Si otro campo de la misma fuente ya trae el registro con detalle, la marca sobra; si varios campos
+    solo marcan (Contraloría envía `contraloria` y `contraloria2`), basta una. Así un único hallazgo
+    no se cuenta dos veces."""
+    con_detalle = [r for r in registros if not r.sin_detalle]
+    return con_detalle or registros[:1]
+
+
+def _titular(reporte: dict) -> str | None:
+    """Nombre del consultado: `nombre` en personas; en el reporte de empresas Tusdatos lo envía como `razon_social`."""
+    for clave in ("nombre", "razon_social"):
+        valor = reporte.get(clave)
+        if isinstance(valor, str) and valor.strip():
+            return valor
+    return None
+
+
+def _errores(reporte: dict, errores_estado=()) -> set[str]:
+    """Códigos de fuente con error: los de `/api/results` y los del propio reporte (Tusdatos usa ambos)."""
+    return set(errores_estado) | {e for e in (reporte.get("errores") or []) if isinstance(e, str)}
+
+
+def _con_error(fuente: FuenteSagrilaft, errores: set[str], valores) -> bool:
+    return bool(errores & set(fuente.errores)) or any(isinstance(v, str) and v.strip().casefold() == "error" for _, v in valores)
+
+
+def fuentes_con_error(reporte: dict, codigos, errores_estado=()) -> frozenset[str]:
+    """De esas fuentes, las que el reporte todavía informa con error (pendientes de recarga)."""
+    errores = _errores(reporte, errores_estado)
+    return frozenset(c for c in codigos if c in FUENTES_POR_CODIGO and _con_error(
+        FUENTES_POR_CODIGO[c], errores, [(campo, reporte[campo]) for campo in FUENTES_POR_CODIGO[c].campos if campo in reporte]))
+
+
 def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: SolicitudTusdatos, criterio: Criterio,
                         errores_estado=(), fecha_inicio: datetime, fecha_fin: datetime,
                         fuentes: tuple[str, ...] | None = None, validado: bool | None = None,
                         fuentes_caidas: frozenset[str] = frozenset(),
                         recuperacion: str | None = None, reporte_id: str | None = None,
-                        huella_respuesta: str | None = None) -> Interpretacion:
+                        huella_respuesta: str | None = None, dias_seguimiento: int | None = None,
+                        fuentes_recuperadas: frozenset[str] = frozenset()) -> Interpretacion:
     """`fuentes`: las fijadas al admitir (manifiesto); por defecto, las aprobadas para el sujeto.
     `validado`: lo que Tusdatos informa al terminar (False = no pudo validar el documento).
     `fuentes_caidas`: códigos que Tusdatos reportaba caídos o en mantenimiento al cerrar.
     `recuperacion`: texto que explica que es la recarga automática de una consulta anterior.
-    `reporte_id` y `huella_respuesta`: id del reporte en Tusdatos y SHA-256 del JSON completo recibido."""
-    errores = set(errores_estado) | {e for e in (reporte.get("errores") or []) if isinstance(e, str)}
-    titular = reporte.get("nombre") if isinstance(reporte.get("nombre"), str) and reporte["nombre"].strip() else None
+    `reporte_id` y `huella_respuesta`: id del reporte en Tusdatos y SHA-256 del JSON completo recibido.
+    `dias_seguimiento`: si hay fuentes pendientes, días durante los que el sistema volverá a leer el
+    reporte (None: no se hará seguimiento y no se anuncia).
+    `fuentes_recuperadas`: en una recarga, las fuentes que estaban pendientes en la consulta anterior;
+    si alguna trae registros ahora, es un hallazgo nuevo que exige revisión."""
+    errores = _errores(reporte, errores_estado)
+    titular = _titular(reporte)
     codigos = tuple(fuentes or fuentes_para(solicitud.sujeto))
     if any(codigo not in FUENTES_POR_CODIGO for codigo in codigos):
         raise ValueError("Fuente fijada desconocida por este adaptador")
@@ -301,7 +341,7 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
         if codigo in {"peps", "peps_denom"}:
             base.update(version_base=_texto(version_peps, 64) if version_peps and version_peps.strip() else None,
                         resumen=consolidado if codigo == "peps" else ())
-        if errores & set(fuente.errores) or any(isinstance(v, str) and v.strip().casefold() == "error" for _, v in valores):
+        if _con_error(fuente, errores, valores):
             motivo = ("Tusdatos informa la fuente caída o en mantenimiento; no se pudo consultar" if codigo in fuentes_caidas
                       else "Tusdatos informó error al consultar la fuente")
             resultado_fuentes.append(FuenteTusdatos(**base, estado="NO_CONSULTADA", motivo=motivo))
@@ -311,7 +351,8 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
                 motivo="La fuente no vino en el reporte" + ("" if fuente.ausencia_bloquea
                        else "; Tusdatos solo la incluye cuando hay registro")))
             continue
-        registros = [r for campo, valor in valores for r in _registros_de_campo(consulta_id, campo, valor, fuente, titular)]
+        registros = _sin_marcas_redundantes(
+            [r for campo, valor in valores for r in _registros_de_campo(consulta_id, campo, valor, fuente, titular)])
         resultado_fuentes.append(FuenteTusdatos(**base, estado="CON_REGISTRO" if registros else "SIN_REGISTRO",
                                                 registros=tuple(registros)))
     avisos = []
@@ -321,6 +362,18 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
             "pueden no corresponder al titular: confirme el número y el tipo antes de dar por buena la ausencia de registros")))
     if recuperacion:
         avisos.append(AvisoTusdatos(codigo="RECUPERACION_AUTOMATICA", descripcion=_texto(recuperacion, 2000)))
+    nuevas = [f.nombre for f in resultado_fuentes if f.codigo in fuentes_recuperadas and f.registros]
+    if nuevas:
+        avisos.append(AvisoTusdatos(codigo="HALLAZGO_NUEVO_POR_RECARGA", descripcion=_texto(
+            "Fuentes que estaban pendientes llegaron ahora con registros: " + ", ".join(nuevas)
+            + ". Es información nueva respecto de la consulta anterior y requiere revisión, aunque esa consulta ya se haya revisado", 2000)))
+    pendientes = [f.nombre for f in resultado_fuentes if f.estado == "NO_CONSULTADA"]
+    if pendientes and dias_seguimiento:
+        avisos.append(AvisoTusdatos(codigo="FUENTES_PENDIENTES_RECARGA", descripcion=_texto(
+            "Fuentes pendientes porque Tusdatos no pudo consultarlas: " + ", ".join(pendientes)
+            + ". Con el plan Cumplimiento 360, Tusdatos las recarga sola y sin costo a lo largo de los días siguientes. "
+            f"El sistema revisará el reporte durante {dias_seguimiento} días y, si se completan, creará una "
+            "actualización enlazada a esta consulta", 2000)))
     requeridas = [f for f in resultado_fuentes if f.requerida]
     con_registro = any(f.registros for f in resultado_fuentes)
     if all(f.estado in {"CON_REGISTRO", "SIN_REGISTRO"} for f in requeridas):
@@ -355,7 +408,7 @@ def filtrar_reporte(reporte: dict, fuentes: tuple[str, ...] | None = None) -> di
             hallazgos[nivel] = [h for h in lista if isinstance(h, dict)
                                 and (h.get("codigo") in campos | CODIGOS_HALLAZGO_PEP or h.get("fuente") in campos)]
     return {"id": reporte.get("id"), "typedoc": reporte.get("typedoc"), "fecha": reporte.get("fecha"),
-            "nombre": reporte.get("nombre"), "nivel": reporte.get("hallazgos"),
+            "nombre": _titular(reporte), "nivel": reporte.get("hallazgos"),
             "dest": reporte.get("dest") if isinstance(reporte.get("dest"), str) else None,  # ruta de las capturas
             "errores": sorted(e for e in (reporte.get("errores") or []) if e in errores),
             "fuentes": {campo: reporte[campo] for campo in sorted(campos) if campo in reporte},
