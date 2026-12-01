@@ -70,6 +70,10 @@ FUENTES = (
     FuenteSagrilaft("europol", "EUROPOL", ("europol",), ("europol",), frozenset({PERSONA}), captura="europol", documentada=False),
     FuenteSagrilaft("peps", "Listas y PEP, por documento", ("peps",), ("peps",)),
     FuenteSagrilaft("peps_denom", "Listas y PEP, por nombre", ("peps_denom",), ("peps_denom",), AMBOS, True),
+    # CIDOB (líderes políticos del mundo) se retiró el 2026-11-30 y volvió el 2026-12-01: Tusdatos confirmó
+    # que las listas en línea y las precargadas se complementan, y las «PEPS internacionales» de
+    # Listas y PEP no cubren, por ejemplo, Estados Unidos ni Reino Unido.
+    FuenteSagrilaft("cidob", "CIDOB, PEP a nivel mundial", ("cidob",), ("cidob",), frozenset({PERSONA}), True, captura="cidob"),
     # PEP por cargo en la función pública colombiana. En el sandbox solo aparece cuando hay
     # registro, así que su ausencia no impide concluir (por confirmar con datos reales).
     FuenteSagrilaft("peps_funcion_publica", "Listas y PEP, función pública (Colombia)", ("peps_funcion_publica",),
@@ -80,13 +84,7 @@ FUENTES = (
                     ("contraloria", "contraloria_db")),
     FuenteSagrilaft("policia", "Policía Nacional", ("policia",), ("policia",), frozenset({PERSONA}), captura="policia"),
 )
-# Fuentes que ya no se consultan. Siguen aquí solo para interpretar las consultas admitidas
-# antes del retiro (su manifiesto las nombra); no entran en consultas nuevas ni en lo que se guarda.
-# CIDOB (líderes políticos del mundo) se retiró: la cubren las «PEPS internacionales» de Listas y PEP.
-FUENTES_RETIRADAS = (
-    FuenteSagrilaft("cidob", "CIDOB, PEP a nivel mundial", ("cidob",), ("cidob",), frozenset({PERSONA}), True, captura="cidob"),
-)
-FUENTES_POR_CODIGO = {f.codigo: f for f in FUENTES + FUENTES_RETIRADAS}
+FUENTES_POR_CODIGO = {f.codigo: f for f in FUENTES}
 CATEGORIAS_PEP = (("restrictiv", "listas_restrictivas"), ("vinculant", "listas_vinculantes"), ("internacional", "peps_internacionales"))
 CAMPOS_APROBADOS = frozenset(c for f in FUENTES for c in f.campos)
 # Códigos de hallazgo con que Tusdatos marca los registros de Listas y PEP según su categoría.
@@ -311,15 +309,15 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
                         fuentes: tuple[str, ...] | None = None, validado: bool | None = None,
                         fuentes_caidas: frozenset[str] = frozenset(),
                         recuperacion: str | None = None, reporte_id: str | None = None,
-                        huella_respuesta: str | None = None, dias_seguimiento: int | None = None,
+                        huella_respuesta: str | None = None, seguimiento: str | None = None,
                         fuentes_recuperadas: frozenset[str] = frozenset()) -> Interpretacion:
     """`fuentes`: las fijadas al admitir (manifiesto); por defecto, las aprobadas para el sujeto.
     `validado`: lo que Tusdatos informa al terminar (False = no pudo validar el documento).
     `fuentes_caidas`: códigos que Tusdatos reportaba caídos o en mantenimiento al cerrar.
     `recuperacion`: texto que explica que es la recarga automática de una consulta anterior.
     `reporte_id` y `huella_respuesta`: id del reporte en Tusdatos y SHA-256 del JSON completo recibido.
-    `dias_seguimiento`: si hay fuentes pendientes, días durante los que el sistema volverá a leer el
-    reporte (None: no se hará seguimiento y no se anuncia).
+    `seguimiento`: si hay fuentes pendientes, qué hará el sistema con ellas (lo redacta quien fija las
+    reglas del seguimiento); None si no habrá seguimiento, y entonces no se anuncia nada.
     `fuentes_recuperadas`: en una recarga, las fuentes que estaban pendientes en la consulta anterior;
     si alguna trae registros ahora, es un hallazgo nuevo que exige revisión."""
     errores = _errores(reporte, errores_estado)
@@ -368,12 +366,9 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
             "Fuentes que estaban pendientes llegaron ahora con registros: " + ", ".join(nuevas)
             + ". Es información nueva respecto de la consulta anterior y requiere revisión, aunque esa consulta ya se haya revisado", 2000)))
     pendientes = [f.nombre for f in resultado_fuentes if f.estado == "NO_CONSULTADA"]
-    if pendientes and dias_seguimiento:
+    if pendientes and seguimiento:
         avisos.append(AvisoTusdatos(codigo="FUENTES_PENDIENTES_RECARGA", descripcion=_texto(
-            "Fuentes pendientes porque Tusdatos no pudo consultarlas: " + ", ".join(pendientes)
-            + ". Con el plan Cumplimiento 360, Tusdatos las recarga sola y sin costo a lo largo de los días siguientes. "
-            f"El sistema revisará el reporte durante {dias_seguimiento} días y, si se completan, creará una "
-            "actualización enlazada a esta consulta", 2000)))
+            "Fuentes pendientes porque Tusdatos no pudo consultarlas: " + ", ".join(pendientes) + ". " + seguimiento, 2000)))
     requeridas = [f for f in resultado_fuentes if f.requerida]
     con_registro = any(f.registros for f in resultado_fuentes)
     if all(f.estado in {"CON_REGISTRO", "SIN_REGISTRO"} for f in requeridas):

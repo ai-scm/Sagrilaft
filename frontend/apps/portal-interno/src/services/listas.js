@@ -10,6 +10,10 @@ export const listas = {
   grupo: (id, clave) => requestJson(`/expedientes/${id}/consultas-listas/grupos`, {
     method: 'POST', headers: { 'Idempotency-Key': clave },
   }),
+  // Recarga gratuita de las fuentes pendientes de una consulta de Tusdatos; no es una consulta nueva.
+  reintentarFuentes: (id, clave) => requestJson(`/consultas-listas/${id}/reintento-fuentes`, {
+    method: 'POST', headers: { 'Idempotency-Key': clave },
+  }),
   revisar: (id, datos) => requestJson(`/consultas-listas/${id}/revisiones`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
   }),

@@ -305,7 +305,8 @@ def test_roles_del_portal_dan_listas_de_expediente_pero_no_administracion():
     for rol in ("acceso_clientes", "acceso_proveedores"):
         a = ActorListas.desde_identidad_validada("issuer", "sub", (rol,))
         assert a.permisos == frozenset({"listas.consultar", "listas.ver_evidencias", "listas.revisar",
-                                        "listas.ver_pdf_proveedor", "listas.forzar_actualizacion"})
+                                        "listas.ver_pdf_proveedor", "listas.forzar_actualizacion",
+                                        "listas.reintentar_fuentes"})
         assert not {"listas.importar", "listas.activar_version", "listas.consultar_independiente"} & a.permisos
     assert ActorListas.desde_identidad_validada("issuer", "sub", ("administrador",)).permisos == frozenset()
     cargador = ActorListas.desde_identidad_validada("issuer", "sub", ("listas_cargador",))

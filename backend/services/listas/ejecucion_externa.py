@@ -1,15 +1,16 @@
 """Ejecución por etapas de una consulta externa (Tusdatos), una etapa por pasada del trabajador.
 
     POR_LANZAR ──(turno de 5 s)──► LANZANDO ──► ESPERANDO ──► DESCARGANDO_PDF ──► TERMINADA
-                                     │             │ (sondeo; una recarga gratuita inmediata
-                                     │             │  si fallaron fuentes requeridas que siguen
-                                     │             │  operativas; si están caídas, no se espera)
+                                     │             (sondeo; las fuentes que fallen quedan
+                                     │              pendientes: no se recargan aquí)
                                      └─ si el trabajador cae aquí, la consulta queda
                                         INDETERMINADA y nunca se relanza sola.
 
 - LANZANDO se confirma en la base ANTES de llamar a `launch`, el único paso que gasta crédito.
 - Una consulta que completa otra (`manifiesto.recupera`, ver `recuperacion_externa`) no lanza:
   relee el reporte (`RELECTURA`) o pide `/api/retry` (`RECARGA`), los dos gratis.
+- Las fuentes que Tusdatos no pudo consultar no se recargan durante la consulta: Tusdatos las
+  recarga sola los primeros días y después las pide el seguimiento (`recuperacion_externa`).
 - Si Tusdatos responde sin jobid (CC en su caché de 6 h), el reporte se busca en el
   historial de la cuenta (`/api/v1/checks`) y se sigue desde ahí sin gastar crédito.
 - La última etapa (PDF, capturas y cierre) está en `evidencia_externa`.
@@ -23,7 +24,7 @@ from services.listas.admision_externa import ambiente_de
 from services.listas.evidencia_externa import (
     ESPERA_RED, cerrar, cerrar_con_resultado, cerrar_por_cambio_de_ambiente, terminar_con_fallo,
 )
-from services.listas.recuperacion_externa import RELECTURA, aviso_recuperacion
+from services.listas.recuperacion_externa import RELECTURA, aviso_recuperacion, explicar_seguimiento
 from services.listas.salud_proveedor_externo import VIGENCIA_SALUD_RECARGA
 
 PLAZO = timedelta(minutes=15)
@@ -136,7 +137,8 @@ def _lanzar(modalidad, trabajador, concesion, consulta, solicitud):
 
 
 def _recargar_previa(modalidad, trabajador, concesion, consulta, solicitud):
-    """Primera etapa de una recarga automática: `/api/retry` sobre el reporte anterior, sin crédito."""
+    """Primera etapa de una recarga (del seguimiento o pedida en el portal): `/api/retry` sobre el
+    reporte anterior, sin crédito."""
     from infrastructure.listas.tusdatos.errores import ErrorTusdatos, ProveedorNoDisponible
     repositorio = trabajador.repositorio
     reporte_id = consulta.manifiesto["recupera"]["reporte_id"]
@@ -166,14 +168,12 @@ def _releer_reporte(modalidad, trabajador, concesion, consulta, criterio, solici
         return repositorio.posponer(concesion, ESPERA_RED)  # Leer es gratis: repetirlo no cuesta.
     except (ErrorTusdatos, ValueError):
         return terminar_con_fallo(repositorio, concesion, "REPORTE_NO_RELEIDO_PROVEEDOR")
-    # recargas=1: no se pide /api/retry dentro de esta pasada; lo pendiente lo sigue el seguimiento.
-    repositorio.guardar_progreso(concesion, recargas=1, reporte_id=reporte_id, evento="REPORTE_RELEIDO_PROVEEDOR")
+    repositorio.guardar_progreso(concesion, reporte_id=reporte_id, evento="REPORTE_RELEIDO_PROVEEDOR")
     errores = tuple(e for e in (documento.datos.get("errores") or []) if isinstance(e, str))
     validado = recupera.get("validado")
     estado = EstadoTrabajo(finalizado=True, reporte_id=reporte_id, errores=errores,
                            validado=validado if isinstance(validado, bool) else None)
-    return _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, solicitud,
-                                repositorio.progreso_externo(consulta.id), estado, reporte=documento)
+    return _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, solicitud, estado, reporte=documento)
 
 
 # ── CC en caché de Tusdatos: recuperación por el historial ──────────────
@@ -208,7 +208,7 @@ def _desde_cache(modalidad, trabajador, concesion, consulta, solicitud):
     estado = EstadoTrabajo(finalizado=True, reporte_id=reporte_id, errores=errores)
     # Aún en LANZANDO: no se puede posponer (se tomaría como lanzamiento interrumpido).
     return _procesar_finalizado(modalidad, trabajador, concesion, consulta, Criterio.model_validate(consulta.criterio),
-                                solicitud, repositorio.progreso_externo(consulta.id), estado, reporte=documento)
+                                solicitud, estado, reporte=documento)
 
 
 def _reporte_en_historial(cliente, solicitud, ahora) -> str | None:
@@ -243,16 +243,15 @@ def _esperar(modalidad, trabajador, concesion, consulta, criterio, solicitud, pr
         return terminar_con_fallo(repositorio, concesion, error.codigo, indeterminada=True)
     if not estado.finalizado:
         return repositorio.posponer(concesion, ESPERA_SONDEO)
-    return _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, solicitud, progreso, estado)
+    return _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, solicitud, estado)
 
 
-def _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, solicitud, progreso, estado,
-                         reporte=None):
-    """Recarga si hace falta, interpreta el reporte y pasa a descargar el PDF.
+def _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, solicitud, estado, reporte=None):
+    """Interpreta el reporte y pasa a descargar el PDF.
 
-    Una sola recarga inmediata (gratis) si fallaron fuentes que Tusdatos da por operativas: suele
-    ser una falla pasajera. Si están caídas no se espera dentro del plazo: la consulta cierra con
-    esas fuentes pendientes y el seguimiento posterior las recupera."""
+    Las fuentes que fallaron no se recargan aquí: la consulta cierra con ellas pendientes y el
+    seguimiento posterior las recupera (primero Tusdatos, sola; después, el sistema). Solo se
+    pregunta si estaban caídas, para explicar el motivo al revisor."""
     from infrastructure.listas.tusdatos.adaptador import FUENTES_POR_CODIGO, interpretar_reporte
     from infrastructure.listas.tusdatos.errores import ErrorTusdatos, ProveedorNoDisponible, SolicitudRechazada
     repositorio = trabajador.repositorio
@@ -261,21 +260,6 @@ def _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, s
     fuentes = tuple(consulta.manifiesto.get("fuentes") or ())
     fallidas = [f for f in fuentes if f in FUENTES_POR_CODIGO and set(FUENTES_POR_CODIGO[f].errores) & set(estado.errores)]
     caidas = modalidad.salud.codigos_caidos(entorno, fallidas, VIGENCIA_SALUD_RECARGA) if fallidas else set()
-    if fallidas and progreso.recargas == 0:
-        if caidas:
-            # Tusdatos: recargar con la fuente caída no sirve. Se cierra con ella pendiente.
-            repositorio.guardar_progreso(concesion, recargas=1, evento="RECARGA_OMITIDA_FUENTES_CAIDAS")
-        else:
-            # Recarga gratuita de las fuentes con error, una sola vez.
-            try:
-                nuevo = cliente.reintentar_fuentes(estado.reporte_id, solicitud.tipo_documento)
-            except ErrorTusdatos:
-                nuevo = None
-            if nuevo:
-                repositorio.guardar_progreso(concesion, etapa="ESPERANDO", jobid=nuevo, recargas=1,
-                                             reporte_id=estado.reporte_id, evento="RECARGA_FUENTES_EXTERNAS")
-                return repositorio.posponer(concesion, ESPERA_TRAS_LANZAR)
-            repositorio.guardar_progreso(concesion, recargas=1)
     if reporte is None:
         try:
             reporte = cliente.reporte(estado.reporte_id)
@@ -290,8 +274,7 @@ def _procesar_finalizado(modalidad, trabajador, concesion, consulta, criterio, s
         fuentes=fuentes or None, errores_estado=estado.errores, fecha_inicio=consulta.admitida_en,
         fecha_fin=repositorio.reloj(), validado=estado.validado, fuentes_caidas=frozenset(caidas),
         recuperacion=aviso_recuperacion(consulta), reporte_id=estado.reporte_id, huella_respuesta=reporte.sha256,
-        dias_seguimiento=getattr(cliente.configuracion, "dias_seguimiento", None)
-        if getattr(cliente.configuracion, "recuperar", False) else None,
+        seguimiento=explicar_seguimiento(cliente.configuracion),
         fuentes_recuperadas=frozenset((consulta.manifiesto.get("recupera") or {}).get("pendientes") or ()))
     # Solo el subconjunto aprobado y la huella de la respuesta completa llegan a PostgreSQL.
     repositorio.guardar_progreso(concesion, etapa="DESCARGANDO_PDF", reporte_id=estado.reporte_id,

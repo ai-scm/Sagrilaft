@@ -48,6 +48,8 @@ def disponibilidad(servicio: ServicioComunListas = Depends(servicio_listas)):
             "implementacion": servicio.politica.config.implementacion,
             "version_contrato": modalidad.version_contrato if modalidad else None,
             "forzar": bool(modalidad and modalidad.admite_forzar) and "listas.forzar_actualizacion" in permisos,
+            "reintentar_fuentes": bool(modalidad and modalidad.admite_reintento_fuentes)
+                                  and "listas.reintentar_fuentes" in permisos,
             "ver_pdf_proveedor": "listas.ver_pdf_proveedor" in permisos,
             # Tusdatos contra su ambiente de pruebas: el portal avisa que los resultados son de ejemplo.
             "sandbox": bool(modalidad and getattr(modalidad, "es_sandbox", None) and modalidad.es_sandbox(servicio.entorno))}
@@ -88,6 +90,14 @@ def evidencia(consulta_id: UUID, evidencia_id: UUID, servicio: ServicioComunList
     contenido, nombre, tipo_mime = servicio.evidencia(consulta_id, evidencia_id)
     return Response(contenido, media_type=tipo_mime, headers={"Content-Disposition": f'attachment; filename="{nombre}"',
                                                                     "Cache-Control": "private, no-store"})
+
+
+@enrutador.post("/consultas-listas/{consulta_id}/reintento-fuentes", status_code=202, response_model=AdmisionLista)
+def reintentar_fuentes(consulta_id: UUID, clave: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
+                       servicio: ServicioComunListas = Depends(servicio_listas)):
+    """Recarga gratuita (`/api/retry` de Tusdatos) de las fuentes pendientes; no lanza una consulta nueva."""
+    admision = servicio.reintentar_fuentes(consulta_id, clave)
+    return {"consulta_id": admision.consulta_id, "ubicacion": f"/api/consultas-listas/{admision.consulta_id}"}
 
 
 @enrutador.post("/consultas-listas/{consulta_id}/revisiones", status_code=201, response_model=RevisionRegistrada)

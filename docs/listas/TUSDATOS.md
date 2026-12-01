@@ -47,6 +47,7 @@ Solo las aprobadas para SAGRILAFT. El resto de lo que trae el reporte de Tusdato
 | EUROPOL | ✓ | |
 | Listas y PEP, por documento | ✓ | ✓ |
 | Listas y PEP, por nombre | ✓ | ✓ |
+| CIDOB, PEP a nivel mundial | ✓ | |
 | Listas y PEP, función pública (Colombia) | ✓ | |
 | Procuraduría General de la Nación | ✓ | ✓ |
 | Contraloría General de la República | ✓ | ✓ |
@@ -60,11 +61,18 @@ registro el nombre de la lista y la categoría tal como los envía Tusdatos
 anteriores a este cambio guardaban un código propio (`listas_restrictivas`, …) y se
 siguen mostrando con esa etiqueta.
 
-**CIDOB se retiró (2026-11-30).** CIDOB informa líderes políticos de todo el mundo. Esa
-función la cubre la categoría «PEPS internacionales de más de 30 países» de Listas y PEP,
-con una salvedad: Tusdatos no publica qué países son, así que un PEP de un país fuera de
-ese grupo podría no aparecer. Las consultas admitidas antes del retiro conservan CIDOB en
-su manifiesto y se siguen interpretando con ella.
+**CIDOB volvió (2026-12-01).** CIDOB informa líderes políticos de todo el mundo. Se había
+retirado el 2026-11-30 pensando que la cubrían las «PEPS internacionales» de Listas y PEP, pero:
+
+- Tusdatos confirmó que las listas en línea (OFAC, ONU, INTERPOL, EUROPOL, CIDOB…) y las
+  precargadas (Listas y PEP) **se complementan**: unas buscan por nombre y otras por documento,
+  y juntas dan más cobertura. Hay que dejar las dos.
+- El reporte real visto en la plataforma web lista los países de esas PEPS internacionales
+  (32) y **no incluye Estados Unidos ni Reino Unido**.
+
+Las consultas admitidas mientras estuvo retirada (30-nov y 1-dic) no la tienen en su manifiesto
+y se siguen mostrando sin ella. Una misma persona puede aparecer en una lista en línea y en Listas
+y PEP: son dos registros y se revisan por separado.
 
 ## Cómo leer el resultado
 
@@ -225,50 +233,70 @@ espera 5 segundos, como pide Tusdatos.
 
 ## Lo que quedó incompleto se recupera solo
 
-Lo que dice Tusdatos, en su artículo de ayuda
-[«Recarga de fuentes indisponibles»](https://tusdatos-ayuda.freshdesk.com/support/solutions/articles/151000031728-recarga-de-fuentes-indisponibles):
+Lo que dice Tusdatos (artículo de ayuda
+[«Recarga de fuentes indisponibles»](https://tusdatos-ayuda.freshdesk.com/support/solutions/articles/151000031728-recarga-de-fuentes-indisponibles)
+y respuesta en reunión del 2026-12-01, aún sin confirmación escrita):
 
-- Con los planes Blindado o **Cumplimiento 360**, si una fuente no se completa en el primer
-  intento, «nuestro sistema intentará automáticamente varias veces a lo largo de los días»
-  y la información pendiente «se completará automáticamente en tu reporte».
-- En cualquier plan existe la recarga manual («Recargar reporte»; en la API, `/api/retry`).
+- Con los planes Blindado o **Cumplimiento 360**, si una fuente no responde, Tusdatos la recarga
+  sola durante **3 días**, sin costo, y completa **el mismo reporte**. El PDF también se
+  actualiza: no se crea otro.
+- Pasados esos 3 días, las recargas las tiene que pedir el cliente («Recargar reporte»; en la
+  API, `/api/retry`). Tampoco cobran.
 - La recarga **no toma otra consulta** y **solo valida las fuentes pendientes**: las que ya
   respondieron se quedan con la misma información.
 
-Lo que hace el sistema:
+Lo que hace el sistema (desde el 2026-12-01): aprovechar primero las recargas de Tusdatos y
+guardar las propias para después.
 
-1. **Durante la consulta** (plazo de 15 minutos): si fallan fuentes que Tusdatos da por
-   operativas, pide una recarga inmediata (`/api/retry`, gratis). Si las da por caídas, no
-   espera: cierra con esas fuentes pendientes y el aviso «Fuentes pendientes…».
-2. **Después del cierre**, durante `LISTAS_TUSDATOS_DIAS_SEGUIMIENTO` días (7 por defecto,
-   de 1 a 30) contados desde el cierre de la consulta original: a la hora, a las 6 horas, a
-   las 24 horas y luego una vez al día, vuelve a leer el reporte de Tusdatos
-   (`report_json`, gratis).
+1. **Durante la consulta** (plazo de 15 minutos) no se recarga nada. Si una fuente falla, la
+   consulta cierra con ella pendiente y con el aviso «Fuentes pendientes…», que explica lo que
+   sigue. Si Tusdatos la daba por caída, el motivo de la fuente lo dice.
+2. **Después del cierre**, durante `LISTAS_TUSDATOS_DIAS_SEGUIMIENTO` días (7 por defecto, de
+   1 a 30) contados desde el cierre de la consulta original, el sistema vuelve a leer el reporte
+   (`report_json`, gratis) a la hora, a las 6 horas, a las 24 horas y luego una vez al día. La
+   ventana tiene una hora de margen, para que la lectura del último día sí se haga.
    - Si alguna fuente pendiente ya llegó, crea una **actualización**: una consulta nueva
-     enlazada a la anterior, marcada «actualizada por Tusdatos» en el historial, con el
-     reporte completado, el PDF y las capturas. No vuelve a consultar ni gasta crédito.
-   - Si no llegó nada y las fuentes pendientes están operativas, pide la recarga manual
-     (`/api/retry`), como máximo tres veces por consulta original (marcada «recarga
-     automática»). Si siguen caídas, espera al próximo turno.
+     enlazada a la anterior, marcada «actualizada por Tusdatos» en el historial, con el reporte
+     completado, el PDF y las capturas. No vuelve a consultar ni gasta crédito.
+   - Si no llegó nada: durante los primeros `LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR` días (3)
+     **solo lee**, porque Tusdatos está recargando. Después pide él la recarga (`/api/retry`)
+     los **días 3, 5 y 6**, si las fuentes no están caídas (si lo están, lo intenta en la
+     siguiente lectura). Cada recarga queda en el historial como «recarga automática».
    - Si una fuente que estaba pendiente llega **con registros**, la actualización trae el
      aviso destacado «Hallazgo nuevo por recarga de Tusdatos» y el historial la marca
      **«HALLAZGO NUEVO: requiere revisión»**. Hay que revisarla aunque la consulta anterior
      ya se haya revisado. Por ahora el aviso solo está en el portal, no se envía correo.
-3. **PDF y capturas que no llegaron** antes del cierre: se vuelven a pedir a los 10
+3. **«Reintentar fuentes pendientes»** (portal, desde el primer día). Quien tiene acceso al
+   expediente puede pedir la recarga cuando quiera, sin esperar. No es una consulta nueva ni
+   gasta crédito (eso es «Forzar actualización»). El portal explica hasta cuándo recarga
+   Tusdatos sola y cuántas recargas quedan. La recarga queda a nombre de quien la pidió y el
+   historial la marca «reintento pedido en el portal». No se puede pedir si la consulta se hizo
+   en otro ambiente de Tusdatos, si hay otra consulta de ese documento en curso o más reciente
+   (se pide desde esa), o si ya se usaron las 3 recargas.
+4. **Máximo 3 recargas por reporte de Tusdatos**, sumando las automáticas y las del portal. Si
+   alguien pidió dos desde el portal el primer día, el seguimiento solo pide la tercera (el día
+   6). Las recargas que Tusdatos rechazó también cuentan: cada una fue un intento.
+5. **PDF y capturas que no llegaron** antes del cierre: se vuelven a pedir a los 10
    minutos, a la hora y a las 4 horas, y se suman como evidencia a la misma consulta. Las
    capturas solo se vuelven a pedir si no se alcanzaron a pedir; si Tusdatos dijo que no
    había, no se insiste.
 
-La consulta anterior nunca cambia: lo que el revisor ya vio queda igual. El seguimiento lo
-continúa siempre la consulta más nueva de ese documento en el expediente; si alguien volvió
-a consultarlo, se deja de seguir. Si Tusdatos rechaza una recarga, se deja de pedirla, pero
-se sigue leyendo el reporte: una recuperación que falla no corta el seguimiento. Lo
-que gasta crédito (una consulta que no alcanzó a enviarse, o que quedó indeterminada) no se
-repite solo: lo decide una persona. Para apagar todo esto, `LISTAS_TUSDATOS_RECUPERAR=false`.
+La consulta anterior nunca cambia: lo que el revisor ya vio queda igual (también su PDF; el
+actualizado queda en la actualización). El seguimiento lo continúa siempre la consulta más nueva
+de ese documento en el expediente; si alguien volvió a consultarlo, se deja de seguir. Si Tusdatos
+rechaza una recarga, el seguimiento deja de pedirlas (desde el portal se puede intentar otra,
+dentro del máximo), pero sigue leyendo el reporte: una recuperación que falla no corta el
+seguimiento. Lo que gasta crédito (una consulta que no alcanzó a enviarse, o que quedó
+indeterminada) no se repite solo: lo decide una persona. Para apagar el seguimiento y la
+evidencia tardía, `LISTAS_TUSDATOS_RECUPERAR=false` (el botón del portal sigue disponible).
 
-**Por confirmar con Tusdatos** (el artículo no lo dice): si la recarga automática también
-aplica a las consultas lanzadas por API, cuántos días dura exactamente y si el PDF oficial
-se regenera con lo completado. En el sandbox no se puede ver: su reporte es fijo.
+Si Tusdatos confirma que su recarga automática **no** aplica a las consultas hechas por API,
+basta con `LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR=0`: el sistema pide sus recargas desde el
+primer día (días 0, 3 y 6), sin cambiar código.
+
+**Por confirmar con Tusdatos, por escrito:** que los 3 días aplican a consultas por API, en
+cuánto tiempo se regenera el PDF después de completar una fuente, y si `/api/retry` tiene algún
+límite. En el sandbox no se puede ver: su reporte es fijo y `/api/retry` responde 404.
 
 ## Qué sabemos y de dónde sale
 
@@ -352,13 +380,13 @@ Mientras no estén por escrito, se tratan como probables, no como seguras.
 - Si `/api/retry` tiene un límite de veces por reporte, un tiempo mínimo entre uno y otro
   o deja de servir pasado un tiempo. La documentación no pone ninguno, pero tampoco dice
   que no existan, y documenta un 400 sin explicar cuándo sale. Por eso el sistema se pone
-  su propio límite (tres recargas por consulta original) y deja de insistir si Tusdatos responde
-  con error.
+  su propio límite (tres recargas por reporte, sumando las del portal) y el seguimiento deja de
+  insistir si Tusdatos responde con error.
 - ~~Cómo funcionan los «auto reintentos» del plan~~. Resuelto con el artículo de ayuda
   «Recarga de fuentes indisponibles» (ver
   [«Lo que quedó incompleto se recupera solo»](#lo-que-quedó-incompleto-se-recupera-solo)):
-  los hace Tusdatos durante días y completa el mismo reporte. Falta confirmar si aplican a
-  consultas por API y cuántos días duran. El webhook `individualRetry` solo avisa cuando la
+  los hace Tusdatos y completa el mismo reporte. En la reunión del 2026-12-01 dijeron que duran
+  3 días y que el PDF se actualiza; falta confirmarlo por escrito y que aplica a consultas por API. El webhook `individualRetry` solo avisa cuando la
   recarga trae hallazgos nuevos, no cuando completa sin ellos: por eso el sistema relee el
   reporte en vez de esperar ese aviso.
 - El «lanzamiento de fuente puntual» que nombra la nota de `sources/status`. No hay
@@ -397,7 +425,7 @@ scripts pasan al sandbox o si producción vuelve a `deshabilitado`.
 Cada consulta guarda en su manifiesto, al admitirla y sin poder cambiarlo después, el ambiente
 de Tusdatos al que se envió: `sandbox`, `produccion` (servicio real) o `pruebas` (pruebas
 automáticas). Todas las consultas externas lo tienen desde el 2026-11-12. Con ese dato
-(rama `feature/tusdatos-separar-sandbox`, **sin desplegar**):
+(en staging desde el 2026-11-30; **producción aún no lo tiene**):
 
 - **Reutilización de 6 horas:** solo dentro del mismo ambiente. Una consulta del sandbox nunca se
   entrega como respuesta del servicio real, ni al revés. Lo mismo en las consultas de grupo.
@@ -416,9 +444,9 @@ automáticas). Todas las consultas externas lo tienen desde el 2026-11-12. Con e
   prueba aunque el sistema esté en sandbox.
 - **Constancia:** `constancia-tusdatos-v3` incluye el ambiente y el mismo aviso.
 
-Las consultas que se hagan con la versión desplegada hoy también quedan marcadas en la base,
-pero esa versión no muestra la marca ni la usa al reutilizar. Por eso, antes de pasar al
-servicio real, hay que desplegar esta separación.
+Las consultas que se hagan con la versión de producción (`ea5c1dc`) también quedan marcadas en
+la base, pero esa versión no muestra la marca ni la usa al reutilizar. Por eso, antes de pasar
+producción al servicio real, hay que desplegar allí esta separación.
 
 ## Activar en producción
 
@@ -458,13 +486,15 @@ Pasos el día de la compra, sin desarrollo:
 - Falta la alarma de CloudWatch sobre la métrica de créditos, para que el aviso le llegue
   a alguien y no se quede solo en los registros.
 - La recarga gratuita (`/api/retry`) responde 404 en el sandbox (visto en staging): sin
-  probar con el servicio real.
-- La recarga automática de Tusdatos (Cumplimiento 360) y la actualización que crea el
-  sistema al releer el reporte: probadas solo con respuestas grabadas. Confirmar con
-  Tusdatos que aplica a consultas por API y cuántos días dura; con el servicio real, ver
-  una consulta con una fuente pendiente que se complete días después.
+  probar con el servicio real. En staging, «Reintentar fuentes pendientes» siempre termina en
+  «Tusdatos no admitió la recarga».
+- La recarga automática de Tusdatos (3 días, Cumplimiento 360), la actualización que crea el
+  sistema al releer el reporte y las recargas de los días 3, 5 y 6: probadas solo con respuestas
+  grabadas. Confirmar por escrito que los 3 días aplican a consultas por API; con el servicio real,
+  ver una consulta con una fuente pendiente que se complete días después.
 - El aviso «HALLAZGO NUEVO: requiere revisión» solo se ve en el portal. Si hace falta
   avisar por correo al equipo, es un cambio aparte.
-- Desplegar la [separación entre sandbox y servicio real](#sandbox-y-servicio-real) y el mensaje
-  de reporte no entregado (`fix/tusdatos-mensaje-sin-reporte`).
+- Desplegar en producción la [separación entre sandbox y servicio real](#sandbox-y-servicio-real)
+  y el mensaje de reporte no entregado: están en staging desde el 2026-11-30; producción sigue en
+  `ea5c1dc`, sin ellos.
 - Para activarlo en staging, ver [operación, «En AWS»](OPERACION_PRUEBAS_Y_PENDIENTES.md#en-aws).

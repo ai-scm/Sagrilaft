@@ -8,12 +8,14 @@ from infrastructure.config.configuracion import SagrilaftListasConfig
 
 
 # Listas sobre expedientes: consultar, ver resultados y evidencias (también el PDF y las capturas
-# del proveedor), registrar revisiones y forzar una consulta nueva. Desde el 2026-11-27 los dan los
+# del proveedor), registrar revisiones, forzar una consulta nueva y pedir la recarga gratuita de las
+# fuentes pendientes. Desde el 2026-11-27 los dan los
 # mismos roles del portal interno (`acceso_clientes`, `acceso_proveedores`): no hacen falta roles
 # aparte. Qué expedientes alcanza cada persona lo sigue decidiendo su tipo de acceso
 # (`api.rbac.contrapartes_permitidas`), así que nadie consulta expedientes del otro tipo.
 PERMISOS_LISTAS_EXPEDIENTE = frozenset({"listas.consultar", "listas.ver_evidencias", "listas.revisar",
-                                        "listas.ver_pdf_proveedor", "listas.forzar_actualizacion"})
+                                        "listas.ver_pdf_proveedor", "listas.forzar_actualizacion",
+                                        "listas.reintentar_fuentes"})
 
 # Solo se interpretan tras validar la identidad.
 PERMISOS_POR_ROL = {
