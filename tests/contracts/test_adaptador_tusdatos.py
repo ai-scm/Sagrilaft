@@ -63,16 +63,19 @@ def test_empresa_no_incluye_fuentes_solo_de_personas():
     assert {"interpol", "europol", "policia", "ofac_nombre", "peps_funcion_publica"} <= set(fuentes_para("PERSONA"))
 
 
-def test_cidob_retirada_no_entra_en_consultas_nuevas_pero_las_anteriores_se_interpretan():
-    """CIDOB la cubren las «PEPS internacionales» de Listas y PEP. Una consulta admitida antes del
-    retiro la tiene en su manifiesto y debe poder cerrarse (o recuperarse) igual."""
-    assert "cidob" not in fuentes_para("PERSONA") and len(fuentes_para("PERSONA")) == 11
+def test_cidob_se_consulta_para_personas_y_las_consultas_sin_ella_se_siguen_interpretando():
+    """CIDOB volvió el 2026-12-01: las listas en línea y las precargadas se complementan. Solo aplica a
+    personas. Las consultas admitidas mientras estuvo retirada no la tienen en su manifiesto y se
+    cierran (o recuperan) igual, sin ella."""
+    assert "cidob" in fuentes_para("PERSONA") and len(fuentes_para("PERSONA")) == 12
+    assert "cidob" not in fuentes_para("EMPRESA")
     nueva = interpretar(REPORTES["report_cc_con_hallazgo"])
-    assert "cidob" not in {f.codigo for f in nueva.resultado.fuentes}
-    assert "cidob" not in nueva.respuesta_filtrada["fuentes"]
-    anterior = interpretar(REPORTES["report_cc_con_hallazgo"], fuentes=fuentes_para("PERSONA") + ("cidob",))
-    assert fuente(anterior.resultado, "cidob").estado == "CON_REGISTRO"
-    assert "cidob" in anterior.respuesta_filtrada["fuentes"]
+    assert fuente(nueva.resultado, "cidob").estado == "CON_REGISTRO"
+    assert "cidob" in nueva.respuesta_filtrada["fuentes"]
+    sin_cidob = tuple(c for c in fuentes_para("PERSONA") if c != "cidob")
+    anterior = interpretar(REPORTES["report_cc_con_hallazgo"], fuentes=sin_cidob)
+    assert "cidob" not in {f.codigo for f in anterior.resultado.fuentes}
+    assert "cidob" not in anterior.respuesta_filtrada["fuentes"]
 
 
 # ── Interpretación de los reportes grabados ──────────────────────────────────
@@ -87,7 +90,7 @@ def test_cc_con_hallazgos_da_registros_por_fuente_en_un_solo_lugar():
     assert resultado.estado_ejecucion == "COMPLETADA" and resultado.conclusion_busqueda == "CON_CANDIDATOS"
     con_registro = {f.codigo for f in resultado.fuentes if f.estado == "CON_REGISTRO"}
     # Todas las coincidencias quedan en su fuente: también ONU, INTERPOL, Contraloría (true) y Policía (texto).
-    assert con_registro == {"ofac", "ofac_nombre", "lista_onu", "interpol", "europol", "peps", "peps_denom",
+    assert con_registro == {"ofac", "ofac_nombre", "lista_onu", "interpol", "europol", "peps", "peps_denom", "cidob",
                             "peps_funcion_publica", "procuraduria", "contraloria", "policia"}
     assert fuente(resultado, "lista_onu").registros[0].sin_detalle
     # `contraloria` y `contraloria2` en true son el mismo hallazgo sin detalle: un solo registro.
@@ -159,8 +162,8 @@ def test_nombre_de_la_empresa_sale_de_la_razon_social():
 
 
 def test_cc_sin_hallazgos_y_nit_concluyen_sin_candidatos():
-    # La cédula suma PEP por función pública (11 fuentes); el NIT no la incluye (6).
-    for nombre, tipo, valor, cantidad in (("report_cc_sin_hallazgo", "CC", "112", 11), ("report_nit", "NIT", "900000152", 6)):
+    # La cédula suma las fuentes solo de personas, como CIDOB y PEP por función pública (12); el NIT no (6).
+    for nombre, tipo, valor, cantidad in (("report_cc_sin_hallazgo", "CC", "112", 12), ("report_nit", "NIT", "900000152", 6)):
         resultado = interpretar(REPORTES[nombre], tipo, valor).resultado
         assert resultado.estado_ejecucion == "COMPLETADA" and resultado.conclusion_busqueda == "SIN_CANDIDATOS"
         assert len(resultado.fuentes) == cantidad

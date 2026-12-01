@@ -70,6 +70,10 @@ FUENTES = (
     FuenteSagrilaft("europol", "EUROPOL", ("europol",), ("europol",), frozenset({PERSONA}), captura="europol", documentada=False),
     FuenteSagrilaft("peps", "Listas y PEP, por documento", ("peps",), ("peps",)),
     FuenteSagrilaft("peps_denom", "Listas y PEP, por nombre", ("peps_denom",), ("peps_denom",), AMBOS, True),
+    # CIDOB (líderes políticos del mundo) se retiró el 2026-11-30 y volvió el 2026-12-01: Tusdatos confirmó
+    # que las listas en línea y las precargadas se complementan, y las «PEPS internacionales» de
+    # Listas y PEP no cubren, por ejemplo, Estados Unidos ni Reino Unido.
+    FuenteSagrilaft("cidob", "CIDOB, PEP a nivel mundial", ("cidob",), ("cidob",), frozenset({PERSONA}), True, captura="cidob"),
     # PEP por cargo en la función pública colombiana. En el sandbox solo aparece cuando hay
     # registro, así que su ausencia no impide concluir (por confirmar con datos reales).
     FuenteSagrilaft("peps_funcion_publica", "Listas y PEP, función pública (Colombia)", ("peps_funcion_publica",),
@@ -80,13 +84,7 @@ FUENTES = (
                     ("contraloria", "contraloria_db")),
     FuenteSagrilaft("policia", "Policía Nacional", ("policia",), ("policia",), frozenset({PERSONA}), captura="policia"),
 )
-# Fuentes que ya no se consultan. Siguen aquí solo para interpretar las consultas admitidas
-# antes del retiro (su manifiesto las nombra); no entran en consultas nuevas ni en lo que se guarda.
-# CIDOB (líderes políticos del mundo) se retiró: la cubren las «PEPS internacionales» de Listas y PEP.
-FUENTES_RETIRADAS = (
-    FuenteSagrilaft("cidob", "CIDOB, PEP a nivel mundial", ("cidob",), ("cidob",), frozenset({PERSONA}), True, captura="cidob"),
-)
-FUENTES_POR_CODIGO = {f.codigo: f for f in FUENTES + FUENTES_RETIRADAS}
+FUENTES_POR_CODIGO = {f.codigo: f for f in FUENTES}
 CATEGORIAS_PEP = (("restrictiv", "listas_restrictivas"), ("vinculant", "listas_vinculantes"), ("internacional", "peps_internacionales"))
 CAMPOS_APROBADOS = frozenset(c for f in FUENTES for c in f.campos)
 # Códigos de hallazgo con que Tusdatos marca los registros de Listas y PEP según su categoría.
