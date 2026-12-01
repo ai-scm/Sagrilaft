@@ -203,6 +203,13 @@ consulta…». No hay resultados por fuente ni PDF oficial. El sandbox lo hace s
 cédula de extranjería y pasaporte, porque solo tiene reportes de ejemplo para las cédulas
 111 a 113 y el NIT 900000152.
 
+Una consulta indeterminada no tiene resultado ni constancia técnica. Para que se pueda auditar,
+su detalle muestra el **«Historial de eventos»** (desde el 2026-12-01): lo que el sistema registró
+mientras la procesaba, en orden y sin posibilidad de cambios. Por ejemplo: «Consulta registrada»,
+«Enviada al proveedor (con el servicio real de Tusdatos, aquí se consume el crédito)» y «Terminó sin
+resultado (Código: REPORTE_NO_ENTREGADO)». Así se sabe si alcanzó a enviarse y pudo gastar un
+crédito antes de decidir si se fuerza otra. Las demás consultas no cambian.
+
 ## Evidencias
 
 - **PDF oficial de Tusdatos:** es el reporte oficial del proveedor y la descarga principal

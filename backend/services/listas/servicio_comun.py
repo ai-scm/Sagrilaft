@@ -13,6 +13,7 @@ from services.listas.informes import calcular_huella
 from services.listas.modalidad_base import Admision
 from services.listas.modalidades import modalidad_disponible, modalidad_vigente, reintento_admitido
 from services.listas.politica_v2 import PoliticaListasV2
+from services.listas.presentacion_eventos import historial_eventos
 
 # Mensaje para la persona que revisa cuando una consulta termina sin resultado. El código técnico
 # se sigue mostrando aparte; los que no están aquí usan el mensaje genérico.
@@ -181,7 +182,10 @@ class ServicioComunListas:
             revisiones = list(sesion.scalars(select(RevisionCumplimiento).where(RevisionCumplimiento.consulta_id == consulta_id)
                                             .order_by(RevisionCumplimiento.creado_en, RevisionCumplimiento.id)))
             reintento = self._estado_reintento_fuentes(consulta) if tusdatos else None
-            return {"consulta": datos.model_dump(mode="json"), "reintento_fuentes": reintento,
+            # Una consulta indeterminada no tiene resultado ni constancia: su historial de eventos es lo que
+            # cuenta qué pasó (por ejemplo, si alcanzó a enviarse al proveedor y gastó un crédito).
+            eventos = historial_eventos(sesion, consulta_id) if consulta.estado == "INDETERMINADA" else None
+            return {"consulta": datos.model_dump(mode="json"), "reintento_fuentes": reintento, "eventos": eventos,
                     "revisiones": [{"id": str(r.id), "resultado": r.resultado,
                 "justificacion": r.justificacion, "coincidencia_id": str(r.coincidencia_id) if r.coincidencia_id else None,
                 "revision_previa_id": str(r.revision_previa_id) if r.revision_previa_id else None,
