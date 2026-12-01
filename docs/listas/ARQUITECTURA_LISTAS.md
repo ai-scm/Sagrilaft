@@ -688,6 +688,13 @@ de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`,
     de la consulta devuelve `reintento_fuentes` (`disponible`, `motivo`, `fuentes_pendientes`,
     `recargas_usadas`, `recargas_maximas`, `recarga_proveedor_hasta`) y la disponibilidad,
     `reintentar_fuentes`. Las demás modalidades declaran `admite_reintento_fuentes = False`.
+- **Historial de eventos de las consultas indeterminadas** (2026-12-01): el detalle
+  (`GET /api/consultas-listas/{id}`) devuelve `eventos` solo si la consulta es `INDETERMINADA`
+  (en las demás, `null`): no tiene resultado ni constancia, y los eventos de `evento_consulta` cuentan
+  qué pasó. `services/listas/presentacion_eventos.py` los traduce a frases (`DESCRIPCIONES`; un tipo
+  sin frase se muestra con su nombre) y solo deja los datos útiles del detalle (`DATOS_VISIBLES`:
+  código, estado, evidencia, intento, fuente, consulta), nunca el número de control ni ids internos.
+  Vale para cualquier modalidad; el portal lo muestra con `HistorialEventos.jsx`, debajo del resultado.
   - La consulta nueva tiene `consulta_previa_id` apuntando a la cerrada; copia el
     expediente, el rol, el criterio, el actor original (o quien la pidió en el portal) y el
     manifiesto (con `recupera: {consulta_id, reporte_id, intento, modo, origen, recargas, desde,
