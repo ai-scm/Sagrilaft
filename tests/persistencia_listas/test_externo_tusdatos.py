@@ -1127,3 +1127,132 @@ def test_la_constancia_del_servicio_real_no_lleva_el_aviso_de_prueba(produccion)
     procesar(produccion)
     texto = texto_constancia(produccion, consulta_id)
     assert "CONSULTA DE PRUEBA" not in texto and "Ambiente de Tusdatos Servicio real" in texto
+
+
+# ── Validación de la recuperación: sin duplicados, sin crédito y con el historial intacto ──
+
+def consultas_en_base(e):
+    with e.sesiones() as sesion:
+        return sesion.scalar(select(func.count()).select_from(ConsultaLista))
+
+
+def peticiones_que_cobran(e):
+    """Lo único que gasta crédito en Tusdatos es lanzar una consulta."""
+    return [p for p in e.simulador.peticiones if p.url.path.rstrip("/") == "/api/launch"]
+
+
+def cerrar_parcial_con_registros(e):
+    """CC 111 con Procuraduría pendiente: el resto de fuentes ya trae registros revisables."""
+    completo = e.simulador.lecturas[f"/api/report_json/{REPORTE_CC}"]["json"]
+    parcial = {**json.loads(json.dumps(completo)), "errores": ["procuraduria"]}
+    e.simulador.extras[("GET", f"/api/report_json/{REPORTE_CC}")] = httpx.Response(200, json=parcial)
+    consulta_id = crear(e, valor="111").json()["consulta_id"]
+    procesar(e)
+    assert detalle(e, consulta_id)["estado_ejecucion"] == "PARCIAL"
+    return consulta_id, completo
+
+
+def test_validacion_dos_trabajadores_a_la_vez_admiten_una_sola_actualizacion(externo):
+    import threading
+    original = cerrar_con_fuentes_fallidas(externo)
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CON_ERROR}")] = reporte_grabado(externo, REPORTE_CC)
+    externo.reloj[0] += timedelta(minutes=61)
+    trabajadores = [externo.trabajador] + [TrabajadorListas(externo.sesiones, externo.trabajador.politica, externo.custodia,
+                                                            reloj=lambda: externo.reloj[0]) for _ in range(3)]
+    barrera = threading.Barrier(len(trabajadores))
+
+    def revisar_a_la_vez(t):
+        barrera.wait()
+        t.revisar_pendientes()
+    hilos = [threading.Thread(target=revisar_a_la_vez, args=(t,)) for t in trabajadores]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    for t in trabajadores:  # y otra vuelta de cada uno con el mismo reloj
+        t.revisar_pendientes()
+    assert len(recargas_de(externo, original)) == 1 and consultas_en_base(externo) == 2
+    assert eventos(externo, original).count("SEGUIMIENTO_FUENTES_REVISADO") == 1
+
+
+def test_validacion_turnos_sin_novedades_no_crean_consultas(produccion):
+    original = cerrar_con_fuentes_fallidas(produccion)
+    produccion.simulador.extras[("GET", "/api/v1/sources/status")] = estado_fuentes(
+        procuraduria="source_down", policia="source_down", ofac="source_down")
+    antes = consultas_en_base(produccion)
+    for _ in range(8 * 24):  # 8 días, revisando cada hora
+        revisar(produccion, 60)
+    assert consultas_en_base(produccion) == antes and recargas_de(produccion, original) == []
+
+
+def test_validacion_todo_el_ciclo_gasta_un_solo_credito(externo):
+    original, completo = cerrar_parcial_con_registros(externo)
+    # Quien consulta de nuevo mientras está pendiente recibe la misma consulta, sin lanzar.
+    assert crear(externo, valor="111").json() == {**crear(externo, valor="111").json(), "consulta_id": original}
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CC}")] = httpx.Response(200, json=completo)
+    revisar(externo, 61)
+    [actualizacion] = recargas_de(externo, original)
+    # Mientras la actualización está en curso o ya cerró, también se entrega esa, sin lanzar.
+    assert crear(externo, valor="111").json()["consulta_id"] == actualizacion
+    procesar(externo)
+    assert crear(externo, valor="111").json()["consulta_id"] == actualizacion
+    for _ in range(8):
+        revisar(externo, 24 * 60)
+        procesar(externo)
+    assert len(peticiones_que_cobran(externo)) == 1
+
+
+def test_validacion_la_consulta_fallida_en_seguimiento_se_reutiliza_sin_cobrar(externo):
+    # Todas las fuentes pendientes: Tusdatos las recargará; otra consulta del usuario gastaría otro crédito.
+    original = cerrar_con_fuentes_fallidas(externo)
+    respuesta = crear(externo, valor="113").json()
+    assert respuesta["consulta_id"] == original and respuesta["reutilizada"] is True
+    assert len(peticiones_que_cobran(externo)) == 1
+
+
+def test_validacion_el_historial_de_la_consulta_original_no_cambia(externo):
+    original, completo = cerrar_parcial_con_registros(externo)
+    registro = next(r for f in detalle(externo, original)["fuentes"] for r in f["registros"])
+    revision = externo.cliente.post(f"/api/consultas-listas/{original}/revisiones", json={
+        "resultado": "DESCARTADA", "justificacion": "Homónimo", "coincidencia_id": registro["id"]},
+        headers={"Authorization": f"Bearer {externo.token('listas_revisor')}"})
+    assert revision.status_code == 201, revision.text
+    antes = externo.cliente.get(f"/api/consultas-listas/{original}").json()
+    constancia = next(e for e in antes["consulta"]["evidencias"] if e["tipo"] == "INFORME_INTERNO")
+    pdf_antes = externo.cliente.get(f"/api/consultas-listas/{original}/evidencias/{constancia['id']}").content
+    eventos_antes = eventos(externo, original)
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CC}")] = httpx.Response(200, json=completo)
+    revisar(externo, 61)
+    [actualizacion] = recargas_de(externo, original)
+    procesar(externo)
+    despues = externo.cliente.get(f"/api/consultas-listas/{original}").json()
+    assert despues["consulta"] == antes["consulta"] and despues["revisiones"] == antes["revisiones"]
+    assert externo.cliente.get(f"/api/consultas-listas/{original}/evidencias/{constancia['id']}").content == pdf_antes
+    nueva = externo.cliente.get(f"/api/consultas-listas/{actualizacion}").json()
+    assert nueva["revisiones"] == []  # lo nuevo se revisa en la actualización
+    assert "HALLAZGO_NUEVO_POR_RECARGA" in {a["codigo"] for a in nueva["consulta"]["avisos"]}
+    historial = externo.cliente.get(f"/api/expedientes/{externo.expediente}/consultas-listas").json()["consultas"]
+    assert [(c["consulta_id"], c["recupera"]) for c in historial] == [(actualizacion, original), (original, None)]
+    # Los eventos son solo de inserción: lo anterior queda igual y solo se suma la constancia del
+    # enlace y de cada turno (EVIDENCIA_LEIDA es la segunda descarga de la constancia, hecha por la prueba).
+    eventos_despues = eventos(externo, original)
+    assert eventos_despues[:len(eventos_antes)] == eventos_antes
+    assert set(eventos_despues[len(eventos_antes):]) <= {
+        "SEGUIMIENTO_FUENTES_REVISADO", "RECUPERACION_PROGRAMADA", "EVIDENCIA_PROVEEDOR_REINTENTADA", "EVIDENCIA_LEIDA"}
+
+
+def test_validacion_si_la_recarga_manual_falla_se_sigue_leyendo_el_reporte(externo):
+    # /api/retry rechazado (el sandbox responde 404) no debe impedir ver lo que Tusdatos completa después solo.
+    original = cerrar_con_fuentes_fallidas(externo, httpx.Response(404, json={"detail": "Not Found"}))
+    revisar(externo, 61)
+    [recarga] = recargas_de(externo, original)
+    procesar(externo)
+    assert detalle(externo, recarga)["error"]["codigo"] == "RECARGA_NO_ADMITIDA_PROVEEDOR"
+    externo.simulador.extras[("GET", f"/api/report_json/{REPORTE_CON_ERROR}")] = reporte_grabado(externo, REPORTE_CC)
+    for _ in range(3):
+        revisar(externo, 24 * 60)
+        procesar(externo)
+    todas = recargas_de(externo, original) + [c for r in recargas_de(externo, original) for c in recargas_de(externo, r)]
+    completadas = [c for c in todas if detalle(externo, c)["estado_ejecucion"] == "COMPLETADA"]
+    assert len(completadas) == 1 and len(peticiones_que_cobran(externo)) == 1
+    assert len(recargas_pedidas(externo)) == 2  # la inmediata y la rechazada: no se insiste

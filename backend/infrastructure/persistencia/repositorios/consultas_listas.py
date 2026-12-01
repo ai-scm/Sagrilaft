@@ -332,12 +332,14 @@ class RepositorioConsultasListas:
             return len(previos) + 1
 
     def admitir_recuperacion(self, previa_id: UUID, manifiesto: dict, sesion_actual=None,
-                             version_resultado: str | None = None) -> UUID | None:
+                             version_resultado: str | None = None, turno: int | None = None) -> UUID | None:
         """Admite la recarga automática de una consulta cerrada como consulta nueva enlazada.
 
         Conserva el expediente, el rol, el criterio y la identidad de quien pidió la original
         (es la misma consulta, completada después). La clave de idempotencia la deriva de la
         consulta previa: dos trabajadores no pueden admitir dos recargas de la misma consulta.
+        Con `turno` (el del seguimiento, único por consulta) la clave lo incluye: una previa puede
+        tener otra recuperación en un turno posterior si la anterior falló sin resultado.
         Devuelve None si ya existía.
         """
         with (nullcontext(sesion_actual) if sesion_actual is not None else self.sesiones.begin()) as sesion:
@@ -349,7 +351,8 @@ class RepositorioConsultasListas:
                 id=identificador, grupo_id=None, consulta_previa_id=previa.id, creado_en=self.reloj(),
                 actor_emisor=previa.actor_emisor, actor_sujeto=previa.actor_sujeto, expediente_id=previa.expediente_id,
                 sujeto_rol=previa.sujeto_rol, motivo=previa.motivo, ambito_idempotencia=previa.ambito_idempotencia,
-                clave_idempotencia=f"recuperacion:{previa.id}", huella_peticion=previa.huella_peticion,
+                clave_idempotencia=f"recuperacion:{previa.id}" + (f":{turno}" if turno else ""),
+                huella_peticion=previa.huella_peticion,
                 implementacion=previa.implementacion, proveedor=previa.proveedor,
                 version_contrato=version_resultado or previa.version_contrato,
                 criterio_original=previa.criterio_original, manifiesto=manifiesto, politica_id=previa.politica_id,

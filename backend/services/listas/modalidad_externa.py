@@ -120,17 +120,26 @@ def consulta_reutilizable(sesion, expediente_id, documento, ahora, ambiente):
     """Consulta externa reciente del mismo documento en el expediente, en curso o con resultado usable.
 
     Solo del mismo ambiente de Tusdatos: un resultado de ejemplo del sandbox nunca se entrega como
-    respuesta del servicio real, ni al revés. Una consulta sin ambiente no se reutiliza."""
+    respuesta del servicio real, ni al revés. Una consulta sin ambiente no se reutiliza. De las
+    fallidas, solo la que quedó con todas las fuentes pendientes (en seguimiento)."""
     from sqlalchemy import select
     from infrastructure.listas.tusdatos.adaptador import PROVEEDOR
     from infrastructure.persistencia.modelos_listas import ConsultaLista
-    filas = sesion.execute(select(ConsultaLista.id, ConsultaLista.criterio_original, ConsultaLista.manifiesto).where(
+    filas = sesion.execute(select(ConsultaLista.id, ConsultaLista.criterio_original, ConsultaLista.manifiesto,
+                                  ConsultaLista.estado, ConsultaLista.resultado).where(
         ConsultaLista.expediente_id == expediente_id, ConsultaLista.implementacion == "externo",
-        ConsultaLista.proveedor == PROVEEDOR, ConsultaLista.estado.in_(ESTADOS_REUTILIZABLES),
+        ConsultaLista.proveedor == PROVEEDOR, ConsultaLista.estado.in_((*ESTADOS_REUTILIZABLES, "FALLIDA")),
         ConsultaLista.creado_en >= ahora - VENTANA_REUTILIZACION,
     ).order_by(ConsultaLista.creado_en.desc(), ConsultaLista.id.desc()))
     return next((fila.id for fila in filas if _documento(fila.criterio_original) == documento
-                 and ambiente_de(fila.manifiesto) == ambiente), None)
+                 and ambiente_de(fila.manifiesto) == ambiente
+                 and (fila.estado != "FALLIDA" or _en_seguimiento(fila.resultado))), None)
+
+
+def _en_seguimiento(resultado) -> bool:
+    """Fallida solo porque Tusdatos no pudo consultar las fuentes: tiene reporte y lo pendiente se
+    recupera sin costo, así que repetirla gastaría otro crédito por lo mismo."""
+    return ((resultado or {}).get("error") or {}).get("codigo") == "FUENTES_NO_CONSULTADAS"
 
 PLAZO = timedelta(minutes=15)
 INTERVALO_LANZAMIENTOS = 5.0   # Tusdatos exige 5 s entre lanzamientos.
@@ -522,10 +531,11 @@ class ModalidadExterna:
             return
         documento = _documento(cerrada.criterio)
         with trabajador.sesiones() as sesion:
-            if self._hay_posterior(sesion, cerrada, documento):
+            if self._posteriores(sesion, cerrada, documento)[0]:
                 return  # La sigue la consulta más nueva de ese documento (su actualización o una del usuario).
-        if repositorio.reclamar_reintento_evidencia(cerrada.id, _esperas_seguimiento(configuracion.dias_seguimiento),
-                                                     evento=EVENTO_SEGUIMIENTO) is None:
+        turno = repositorio.reclamar_reintento_evidencia(cerrada.id, _esperas_seguimiento(configuracion.dias_seguimiento),
+                                                         evento=EVENTO_SEGUIMIENTO)
+        if turno is None:
             return
         cliente = self.cliente(entorno)
         try:
@@ -535,6 +545,9 @@ class ModalidadExterna:
         siguen = fuentes_con_error(reporte.datos, pendientes)
         # Las recargas admitidas antes de este cambio no llevan `modo`: cada una contaba como intento.
         recargas = int(recupera.get("recargas") or (recupera.get("intento") if recupera and "modo" not in recupera else 0) or 0)
+        with trabajador.sesiones() as sesion:
+            if self._posteriores(sesion, cerrada, documento)[1]:
+                recargas = MAX_RECARGAS  # Tusdatos ya rechazó una recarga de este reporte: no se insiste.
         if pendientes - siguen:
             modo = RELECTURA
         elif recargas < MAX_RECARGAS and not self._codigos_caidos(entorno, pendientes, VIGENCIA_SALUD_RECARGA):
@@ -549,21 +562,35 @@ class ModalidadExterna:
             "validado": validado if isinstance(validado, bool) else None}}
         with trabajador.sesiones.begin() as sesion:
             bloquear_documento(sesion, cerrada.expediente_id, documento)
-            if self._hay_posterior(sesion, cerrada, documento):
+            if self._posteriores(sesion, cerrada, documento)[0]:
                 return  # Ya hay una consulta más nueva de ese documento (otra actualización o una del usuario).
             nueva = repositorio.admitir_recuperacion(cerrada.id, manifiesto, sesion_actual=sesion,
-                                                     version_resultado=VERSION_CONTRATO_TUSDATOS)
+                                                     version_resultado=VERSION_CONTRATO_TUSDATOS, turno=turno)
         if nueva:
             registro.info("Tusdatos: %s %s de la consulta %s", "actualización" if modo == RELECTURA else "recarga",
                           nueva, cerrada.id)
 
-    def _hay_posterior(self, sesion, cerrada, documento) -> bool:
+    def _posteriores(self, sesion, cerrada, documento) -> tuple[bool, bool]:
+        """Consultas más nuevas del mismo documento en el expediente: (hay una vigente, hubo una recarga rechazada).
+
+        Una recuperación que terminó sin resultado (Tusdatos rechazó la recarga, o no se pudo releer
+        el reporte) no reemplaza a la consulta que intentaba completar: el seguimiento sigue con esta.
+        Si fue una recarga, no se vuelve a pedir."""
         from sqlalchemy import select
         from infrastructure.persistencia.modelos_listas import ConsultaLista
-        filas = sesion.execute(select(ConsultaLista.criterio_original).where(
+        filas = sesion.execute(select(ConsultaLista.criterio_original, ConsultaLista.consulta_previa_id, ConsultaLista.estado,
+                                      ConsultaLista.resultado, ConsultaLista.manifiesto).where(
             ConsultaLista.expediente_id == cerrada.expediente_id, ConsultaLista.implementacion == self.implementacion,
             ConsultaLista.creado_en > cerrada.creado_en, ConsultaLista.id != cerrada.id))
-        return any(_documento(fila.criterio_original) == documento for fila in filas)
+        vigente = rechazada = False
+        for fila in filas:
+            if _documento(fila.criterio_original) != documento:
+                continue
+            if fila.consulta_previa_id and fila.resultado is None and fila.estado in {"FALLIDA", "INDETERMINADA"}:
+                rechazada = rechazada or ((fila.manifiesto or {}).get("recupera") or {}).get("modo") != RELECTURA
+            else:
+                vigente = True
+        return vigente, rechazada
 
     def _recargar_previa(self, trabajador, concesion, consulta, solicitud):
         """Primera etapa de una recarga automática: `/api/retry` sobre el reporte anterior, sin crédito."""
