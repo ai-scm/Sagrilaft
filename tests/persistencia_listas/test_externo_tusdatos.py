@@ -1396,3 +1396,29 @@ def test_el_nit_con_o_sin_digito_de_verificacion_reutiliza_la_misma_consulta(ext
     # El historial muestra el número como se envió, no como se escribió.
     historial = externo.cliente.get(f"/api/expedientes/{externo.expediente}/consultas-listas").json()["consultas"]
     assert [c["documento"] for c in historial] == ["NIT 900000152"]
+
+
+# ── Historial de eventos en las consultas indeterminadas ─────────────────────
+
+def test_la_consulta_indeterminada_muestra_su_historial_de_eventos(externo):
+    """Sin resultado ni constancia, el historial es lo que cuenta qué pasó: si alcanzó a enviarse a
+    Tusdatos (y gastar un crédito) y con qué código terminó."""
+    consulta_id = crear(externo, tipo="CE", valor="960696", fecha_expedicion="2001-11-01").json()["consulta_id"]
+    procesar(externo)
+    detalle_completo = externo.cliente.get(f"/api/consultas-listas/{consulta_id}").json()
+    assert detalle_completo["consulta"]["estado_ejecucion"] == "INDETERMINADA"
+    eventos = detalle_completo["eventos"]
+    assert [e["tipo"] for e in eventos] == ["ADMITIDA", "LANZAMIENTO_EXTERNO", "FALLO_TECNICO"]
+    # El mismo código con que terminó la consulta (con estas respuestas grabadas, el trabajo vence en Tusdatos).
+    codigo = detalle_completo["consulta"]["error"]["codigo"]
+    assert codigo and eventos[-1]["datos"] == [f"Código: {codigo}"] and "consume el crédito" in eventos[1]["descripcion"]
+    assert [e["creado_en"] for e in eventos] == sorted(e["creado_en"] for e in eventos)
+
+
+def test_las_consultas_que_no_son_indeterminadas_no_cambian(externo):
+    completa = crear(externo, valor="112").json()["consulta_id"]
+    sin_autorizacion = crear(externo, valor="128").json()["consulta_id"]
+    procesar(externo)
+    for consulta_id, estado in ((completa, "COMPLETADA"), (sin_autorizacion, "FALLIDA")):
+        respuesta = externo.cliente.get(f"/api/consultas-listas/{consulta_id}").json()
+        assert respuesta["consulta"]["estado_ejecucion"] == estado and respuesta["eventos"] is None

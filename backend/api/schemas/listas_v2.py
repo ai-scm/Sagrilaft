@@ -49,10 +49,20 @@ class ReintentoFuentes(BaseModel):
     recarga_proveedor_hasta: str | None = None  # Hasta cuándo Tusdatos recarga sola, sin costo.
 
 
+class EventoConsultaVisible(BaseModel):
+    """Un evento del historial de la consulta, en palabras de quien revisa."""
+    tipo: str
+    descripcion: str
+    datos: list[str]  # p. ej. «Código: REPORTE_NO_ENTREGADO»
+    creado_en: str
+
+
 class DetalleConsultaLista(BaseModel):
     consulta: ConsultaV2 | ConsultaBusquedaF6 | ConsultaTusdatos = Field(discriminator="version_contrato")
     revisiones: list[dict]
     reintento_fuentes: ReintentoFuentes | None = None
+    # Solo en consultas indeterminadas: no tienen resultado ni constancia, y el historial cuenta qué pasó.
+    eventos: list[EventoConsultaVisible] | None = None
 
 
 class ConsultaDelGrupo(BaseModel):
