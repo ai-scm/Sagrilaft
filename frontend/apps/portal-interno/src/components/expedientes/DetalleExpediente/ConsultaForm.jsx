@@ -1,4 +1,5 @@
 import { memo, useState } from 'react';
+import { numeroParaTusdatos } from './presentacionListas';
 
 /**
  * ConsultaForm — Formulario de consulta de listas de Verificar SAGRILAFT.
@@ -36,8 +37,8 @@ function FormularioTusdatos({ disabled, onConsultar }) {
 
   const pideNombre = tipo === 'PASAPORTE';
   const pideExpedicion = tipo === 'CC' || tipo === 'CE';
-  // Lo mismo que hace el servidor: el NIT va sin dígito de verificación («900.123.456-7» → «900.123.456»).
-  const numeroEnviado = tipo === 'NIT' ? documento.trim().replace(/\s*-\s*\d$/, '') : documento.trim();
+  // Lo mismo que hace el servidor: sin puntos ni guiones y, en el NIT, sin dígito de verificación.
+  const numeroEnviado = numeroParaTusdatos(tipo, documento);
 
   const faltantes = [
     !documento.trim() && 'el número de documento',
@@ -82,7 +83,8 @@ function FormularioTusdatos({ disabled, onConsultar }) {
         <p><strong>Verifique los datos antes de consultar:</strong></p>
         <dl className="listas-datos">
           <div><dt>Tipo de documento</dt><dd>{NOMBRES_TIPO[tipo]}</dd></div>
-          <div><dt>Número que se consultará</dt><dd>{numeroEnviado}{numeroEnviado !== documento.trim() && ' (sin dígito de verificación)'}</dd></div>
+          <div><dt>Número que se consultará</dt><dd>{numeroEnviado}{numeroEnviado !== documento.trim() && (tipo === 'NIT'
+            ? ' (así lo recibe Tusdatos: sin puntos ni dígito de verificación)' : ' (así lo recibe Tusdatos: sin puntos ni espacios)')}</dd></div>
           {pideNombre && <div><dt>Nombre completo</dt><dd>{nombre.trim()}</dd></div>}
           {pideExpedicion && <div><dt>Fecha de expedición</dt><dd>{fechaExpedicion || 'No informada (opcional)'}</dd></div>}
         </dl>

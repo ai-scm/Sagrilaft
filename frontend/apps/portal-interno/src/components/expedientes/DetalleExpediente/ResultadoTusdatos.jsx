@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { AVISO_CONSULTA_SANDBOX, ambientesTusdatos, etiquetaLista } from './presentacionListas';
+import { AVISO_CONSULTA_SANDBOX, ambientesTusdatos, etiquetaLista, numeroParaTusdatos } from './presentacionListas';
 import './ResultadoConsultaListas.css';
 import './ResultadoTusdatos.css';
 
@@ -87,11 +87,12 @@ const normalizarDocumento = valor => String(valor ?? '').toUpperCase().replace(/
 
 // Documento del registro (campo ID de «Listas y PEP») si no es el consultado. Una búsqueda por nombre
 // puede traer a otra persona con el mismo nombre: el revisor debe verlo sin tener que compararlo a mano.
-// En NIT se admite el dígito de verificación al final.
+// Se compara con el número enviado a Tusdatos (sin dígito de verificación aunque se haya escrito con él);
+// en NIT se admite que el registro traiga el dígito al final.
 function documentoDistinto(registro, consultado) {
   const propio = registro.detalle?.ID;
   if (!consultado || propio === undefined || propio === null || !String(propio).trim()) return null;
-  const a = normalizarDocumento(propio), b = normalizarDocumento(consultado.valor);
+  const a = normalizarDocumento(propio), b = normalizarDocumento(numeroParaTusdatos(consultado.tipo, consultado.valor));
   if (!a || !b || a === b) return null;
   if (consultado.tipo === 'NIT' && a.length === b.length + 1 && a.startsWith(b)) return null;
   return String(propio).trim();
@@ -161,9 +162,13 @@ function agrupar(fuentes) {
   return grupos;
 }
 
+// El número como se envió a Tusdatos y, si se escribió distinto (con puntos o dígito de verificación), cómo se escribió.
 function documentoConsultado(criterio) {
   const documento = criterio?.identificadores?.[0];
-  return documento ? `${documento.tipo} ${documento.valor}` : null;
+  if (!documento) return null;
+  const enviado = numeroParaTusdatos(documento.tipo, documento.valor);
+  const escrito = String(documento.valor ?? '').trim();
+  return `${documento.tipo} ${enviado}${enviado !== escrito ? ` (escrito como ${escrito})` : ''}`;
 }
 
 function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }) {

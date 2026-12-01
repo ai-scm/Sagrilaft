@@ -747,8 +747,12 @@ de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`,
   (obligatoria) y con CC (opcional).
 - **Documento no encontrado:** un 400 de `launch` con «no encontrado» o «no se
   encuentra» (NIT fuera de RUES, CE fuera de Migración) cierra `FALLIDA` con
-  `DOCUMENTO_NO_ENCONTRADO` y un mensaje por tipo de documento. El NIT se envía sin
-  dígito de verificación (se quita un `-d` final).
+  `DOCUMENTO_NO_ENCONTRADO` y un mensaje por tipo de documento.
+- **Forma única del número:** `adaptador.numero_para_tusdatos` quita puntos, comas, guiones y
+  espacios y, en el NIT, el dígito de verificación (un `-d` final). La usan el envío
+  (`traducir_criterio`) y la comparación (`admision_externa.documento_de`, clave de la reutilización,
+  del seguimiento y del reintento), para que las dos no puedan diferir; el portal replica la misma
+  regla en `numeroParaTusdatos` para la confirmación y el detalle.
 - **Documento no validado:** si `results` trae `validado: false`, el resultado lleva la
   advertencia `DOCUMENTO_NO_VALIDADO` (el portal la resalta). No cambia la conclusión: la
   decide el revisor. Pasaporte y NIT no traen ese dato.

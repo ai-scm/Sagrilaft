@@ -19,7 +19,16 @@ Tusdatos busca por **número de documento**. Se aceptan cuatro tipos:
 | Cédula de ciudadanía (CC) | El número. La fecha de expedición es opcional: con ella Tusdatos valida que coincida y consulta fuentes adicionales |
 | Cédula de extranjería (CE) | El número y la fecha de expedición |
 | Pasaporte | El número y el nombre completo |
-| NIT | Solo el número, sin dígito de verificación (si se escribe «900.123.456-7», el sistema quita el «-7») |
+| NIT | Solo el número, sin puntos ni dígito de verificación, como lo pide Tusdatos. Si se escribe «900.123.456-7», el sistema envía «900123456» |
+
+El número se envía siempre sin puntos, comas, guiones ni espacios. En el NIT también se quita el
+dígito de verificación, siempre que vaya separado por guion: un dígito pegado («9001234567») no se
+puede distinguir y se envía tal cual. Esa misma forma del número es la que se usa para reconocer el
+mismo documento al reutilizar una consulta reciente, seguirla o reintentarla: «900000152»,
+«900000152-1», «900.000.152» y «900.000.152-1» son el mismo NIT. Antes del 2026-12-01 el NIT escrito
+con dígito y sin él se tomaba como dos documentos y la segunda consulta gastaba otro crédito. El
+historial y el detalle muestran el número como se envió y, si se escribió distinto, cómo se escribió;
+la constancia de auditoría conserva lo escrito.
 
 Si falta algo, el portal rechaza la consulta antes de enviarla y no se gasta ningún
 crédito. El nombre solo se pide y se envía con el pasaporte; en los demás casos Tusdatos
