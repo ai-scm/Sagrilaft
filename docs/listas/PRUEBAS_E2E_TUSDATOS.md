@@ -12,8 +12,9 @@ Cómo leer este documento:
 - Funcionamiento y reglas: [TUSDATOS.md](TUSDATOS.md). Comandos de todas las pruebas del módulo:
   [operación, sección 4](OPERACION_PRUEBAS_Y_PENDIENTES.md#4-cómo-se-prueba).
 
-Última ejecución: **2026-11-30**, rama `feature/tusdatos-separar-sandbox` (sin commit), sobre
-`fix/tusdatos-mensaje-sin-reporte`.
+Última ejecución: **2026-12-01**, rama `feature/tusdatos-recargas-y-cidob` (sin commit), sobre
+`dev` (`771634c`): CIDOB vuelve a las consultas, sin recarga durante la consulta, recargas los
+días 3, 5 y 6, y botón «Reintentar fuentes pendientes».
 
 ## Niveles de prueba
 
@@ -30,11 +31,11 @@ Cómo leer este documento:
 Expediente de prueba: persona jurídica, NIT 900000152, representante con CC 111. Los documentos
 son los de prueba que publica Tusdatos; el sandbox no tiene datos de nadie real.
 
-| # | Datos | Acción | Qué debe mostrar el sistema | Local, sandbox real (2026-11-30) |
+| # | Datos | Acción | Qué debe mostrar el sistema | Local, sandbox real (2026-12-01) |
 |---|---|---|---|---|
-| E1 | CC 111, expedición 2014-12-01 | «Generar reporte» | Completada, «Candidatos para revisión humana», registros en 11 fuentes, capturas, constancia, **marca «PRUEBA (sandbox)»**, sin PDF oficial (el sandbox no lo entrega) | ✅ Completada, con candidatos en 11 fuentes, 6 capturas y constancia. Ambiente `sandbox`. Sin PDF |
+| E1 | CC 111, expedición 2014-12-01 | «Generar reporte» | Completada, «Candidatos para revisión humana», registros en 12 fuentes (con CIDOB), capturas, constancia, **marca «PRUEBA (sandbox)»**, sin PDF oficial (el sandbox no lo entrega) | ✅ Completada, con candidatos en 12 fuentes y constancia. Ambiente `sandbox`. Sin PDF |
 | E2 | CC 112 | «Generar reporte» | Completada, «Sin candidatos en las fuentes consultadas», marca de prueba | ✅ Completada, sin candidatos, 6 capturas. Titular según Tusdatos: «MIGUEL FERNANDO PEREZ GOMEZ» |
-| E3 | CC 113 | «Generar reporte» | No concluyente: fuentes no consultadas; intenta una recarga gratuita | ✅ Fallida, no concluyente, código `FUENTES_NO_CONSULTADAS`, 11 fuentes no consultadas |
+| E3 | CC 113 | «Generar reporte» | No concluyente: fuentes no consultadas; **no** recarga durante la consulta; aviso que explica los 3 días de Tusdatos y las recargas de los días 3, 5 y 6; botón «Reintentar fuentes pendientes» | ✅ Fallida, no concluyente, código `FUENTES_NO_CONSULTADAS`, 12 fuentes no consultadas, sin `/api/retry` |
 | E4 | NIT 900.000.152-1 (con dígito de verificación) | «Generar reporte» | Envía el NIT sin el dígito; completada; sin PDF | ✅ Completada, sin candidatos, 3 capturas (ONU, OFAC y Procuraduría). Sin PDF |
 | E5 | CE 960696, expedición 2001-11-01 | «Generar reporte» | Indeterminada: «Tusdatos no entregó el reporte…»; sin fuentes ni PDF | ✅ Indeterminada, `REPORTE_NO_ENTREGADO`, sin fuentes |
 | E6 | Pasaporte 381310014, «JUAN PEREZ PEREZ» | «Generar reporte» | Igual que E5 | ✅ Igual que E5 |
@@ -47,10 +48,29 @@ son los de prueba que publica Tusdatos; el sandbox no tiene datos de nadie real.
 
 Estos 12 escenarios también corren con respuestas grabadas (`test_externo_tusdatos.py`), junto
 con los de fallas que el sandbox no produce a pedido: sin red, caída del trabajador al lanzar,
-plazo de 15 minutos, fuentes caídas (que ya no impiden consultar), créditos, recarga inmediata
-y seguimiento de fuentes pendientes después del cierre: actualización cuando Tusdatos completa su
-reporte (con el aviso de hallazgo nuevo), recarga manual como máximo tres veces y fin del
-seguimiento a los 7 días.
+plazo de 15 minutos, fuentes caídas (que ya no impiden consultar), créditos y seguimiento de
+fuentes pendientes después del cierre: actualización cuando Tusdatos completa su reporte (con el
+aviso de hallazgo nuevo), ninguna recarga los primeros 3 días, recargas los días 3, 5 y 6, lectura
+del día 7 y fin del seguimiento.
+
+### «Reintentar fuentes pendientes» (respuestas grabadas, 2026-12-01)
+
+El sandbox no sirve para el caso exitoso: su `/api/retry` responde siempre 404. Estas pruebas
+corren con respuestas grabadas (`test_externo_tusdatos.py`).
+
+| # | Situación | Qué debe pasar | Resultado |
+|---|---|---|---|
+| R1 | CC con todas las fuentes pendientes, primer día | El detalle ofrece el botón, dice hasta cuándo recarga Tusdatos (cierre + 3 días) y «van 0 de 3». Al pulsarlo: `/api/retry` sobre el mismo reporte, ningún `launch`, consulta enlazada a nombre de quien la pidió, aviso «Recarga pedida desde el portal…», historial «reintento pedido en el portal» | ✅ |
+| R2 | Doble clic (misma clave) y otro clic mientras la recarga está en curso | La misma recarga; el segundo clic responde 409 «en curso» | ✅ |
+| R3 | Dos reintentos desde el portal el primer día y luego el seguimiento automático | El seguimiento solo pide la tercera (día 6); después el botón queda deshabilitado: «Ya se pidieron las 3 recargas» | ✅ |
+| R4 | Consulta completa; usuario sin el permiso; acceso del otro tipo de contraparte | 409; 403; 404. Ninguna llamada a Tusdatos | ✅ |
+| R5 | Consulta del sandbox después de pasar al servicio real | No se ofrece: «otro ambiente». Ninguna llamada | ✅ |
+| R6 | Recargas de versiones anteriores (sin `modo` ni `origen`) | Cuentan dentro de las 3 | ✅ |
+
+En staging, con el sandbox, R1 se puede ver hasta el clic: la recarga termina como «Tusdatos no
+admitió la recarga» (404). Las consultas viejas de la CC 113 comparten el mismo reporte del
+sandbox (`d9530d51…`), que ya tiene recargas de días anteriores: es posible que el botón aparezca
+deshabilitado por el máximo de 3.
 
 ### Separación entre sandbox y servicio real
 
@@ -146,7 +166,8 @@ Requiere contrato y credenciales ([P15](../produccion/PENDIENTES_PRODUCCION.md#p
 consulta gasta un crédito.
 
 - Que llegue el PDF oficial (`report_pdf` / `report_nit_pdf`).
-- La recarga gratuita (`/api/retry`), que en el sandbox responde 404.
+- La recarga gratuita (`/api/retry`), que en el sandbox responde 404, y por lo tanto el caso exitoso
+  de «Reintentar fuentes pendientes».
 - El historial (`/api/v1/checks`) para la CC en caché de 6 horas.
 - Los códigos de `sources/status` de las fuentes de listas, el saldo (`/api/plans`) y la métrica
   `TusdatosCreditosRestantes`.
