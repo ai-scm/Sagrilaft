@@ -6,12 +6,14 @@ por entorno y delega cada responsabilidad en su módulo:
 
 - `admision_externa`: admitir por documento, «bloquear y reutilizar» 6 horas dentro del
   expediente y del mismo ambiente (sandbox o servicio real), sin gastar créditos de más.
-- `ejecucion_externa`: el protocolo por etapas en el trabajador (lanzar, sondear, recarga
-  inmediata, CC en caché, interpretar el reporte). Lanzar es lo único que gasta crédito.
+- `ejecucion_externa`: el protocolo por etapas en el trabajador (lanzar, sondear, CC en caché,
+  releer o recargar una consulta que completa otra, interpretar el reporte). Lanzar es lo único
+  que gasta crédito.
 - `evidencia_externa`: la última etapa (PDF oficial, capturas, constancia y cierre) y los
   cierres sin reporte o por fallo.
-- `recuperacion_externa`: después del cierre y sin crédito, la evidencia tardía y el
-  seguimiento de fuentes pendientes (Tusdatos las recarga y completa el mismo reporte).
+- `recuperacion_externa`: después del cierre y sin crédito, la evidencia tardía, el
+  seguimiento de fuentes pendientes (Tusdatos las recarga y completa el mismo reporte) y la
+  recarga que pide una persona desde el portal («Reintentar fuentes pendientes»).
 - `salud_proveedor_externo`: estado de las fuentes y créditos, con su caché. Nunca bloquea.
 
 Sandbox y servicio real no se mezclan (2026-11-30): el manifiesto fija el ambiente de Tusdatos de
@@ -30,6 +32,7 @@ class ModalidadExterna:
     implementacion = "externo"
     version_contrato = "2.0"
     admite_forzar = True
+    admite_reintento_fuentes = True
 
     def __init__(self, fabrica_cliente=None, monotonic=time.monotonic):
         # Las pruebas inyectan un cliente con transporte simulado; en ejecución se arma desde el entorno.
@@ -111,3 +114,11 @@ class ModalidadExterna:
     def revisar_pendientes(self, trabajador):
         """Recupera sin gastar créditos lo que quedó incompleto en consultas ya cerradas."""
         return recuperacion_externa.revisar_pendientes(self, trabajador)
+
+    def estado_reintento_fuentes(self, servicio, consulta_id):
+        """Si se puede pedir ahora «Reintentar fuentes pendientes» y por qué no; None sin fuentes pendientes."""
+        return recuperacion_externa.estado_reintento(self, servicio, consulta_id)
+
+    def reintentar_fuentes(self, servicio, consulta_id, clave):
+        """Recarga gratuita de las fuentes pendientes pedida desde el portal (no lanza una consulta nueva)."""
+        return recuperacion_externa.solicitar_reintento(self, servicio, consulta_id, clave)

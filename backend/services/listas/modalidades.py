@@ -20,6 +20,7 @@ class ModalidadSimulada:
     implementacion = "simulado"
     version_contrato = "2.0"
     admite_forzar = False
+    admite_reintento_fuentes = False
 
     @staticmethod
     def _capacidades(escenario: str):
@@ -102,6 +103,7 @@ class ModalidadArchivos:
     implementacion = "archivos"
     version_contrato = "2.1"
     admite_forzar = False
+    admite_reintento_fuentes = False
 
     def disponible(self, entorno):
         from infrastructure.listas.configuracion_archivos import ConfiguracionArchivosLocal

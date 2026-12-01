@@ -39,9 +39,20 @@ class AdmisionLista(BaseModel):
     reutilizada: bool = False
 
 
+class ReintentoFuentes(BaseModel):
+    """Solo Tusdatos, si la consulta tiene fuentes pendientes: si se puede pedir ahora su recarga gratuita."""
+    disponible: bool
+    motivo: str | None = None  # Por qué no, si no se puede.
+    fuentes_pendientes: list[str]
+    recargas_usadas: int
+    recargas_maximas: int  # Por reporte de Tusdatos, sumando las automáticas y las pedidas en el portal.
+    recarga_proveedor_hasta: str | None = None  # Hasta cuándo Tusdatos recarga sola, sin costo.
+
+
 class DetalleConsultaLista(BaseModel):
     consulta: ConsultaV2 | ConsultaBusquedaF6 | ConsultaTusdatos = Field(discriminator="version_contrato")
     revisiones: list[dict]
+    reintento_fuentes: ReintentoFuentes | None = None
 
 
 class ConsultaDelGrupo(BaseModel):
@@ -69,6 +80,7 @@ class DisponibilidadListas(BaseModel):
     # Contrato que el portal debe usar al crear consultas; nulo si no se puede consultar.
     version_contrato: Literal["2.0", "2.1"] | None = None
     forzar: bool = False
+    reintentar_fuentes: bool = False  # «Reintentar fuentes pendientes»: recarga gratuita, sin consulta nueva.
     ver_pdf_proveedor: bool = False
     sandbox: bool = False  # Tusdatos en su ambiente de pruebas: resultados de ejemplo, sin créditos
 
@@ -89,6 +101,8 @@ class ResumenConsultaLista(BaseModel):
     ambiente_proveedor: Literal["sandbox", "produccion", "pruebas"] | None = None
     # Solo Tusdatos, si completa a otra consulta: «relectura» (Tusdatos completó su reporte) o «recarga» (/api/retry).
     actualizacion: Literal["relectura", "recarga"] | None = None
+    # Recarga pedida por una persona con «Reintentar fuentes pendientes» (si no, la pidió el seguimiento).
+    recarga_pedida_en_portal: bool = False
     # Una fuente que estaba pendiente llegó con registros: requiere revisión aunque la anterior ya se revisó.
     hallazgo_nuevo: bool = False
 

@@ -28,6 +28,8 @@ class ModalidadListas(Protocol):
     implementacion: str
     version_contrato: str
     admite_forzar: bool  # Solo una modalidad con proveedor y caché propios puede forzar una consulta nueva.
+    # Solo una modalidad con proveedor que recargue gratis sus fuentes ofrece «Reintentar fuentes pendientes».
+    admite_reintento_fuentes: bool
 
     def disponible(self, entorno: str) -> bool: ...
     def recuperar_reintento(self, servicio, solicitud, clave: str) -> UUID | None: ...

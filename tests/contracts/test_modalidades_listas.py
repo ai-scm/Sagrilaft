@@ -106,6 +106,7 @@ class ModalidadDePrueba:
     implementacion = "externo"
     version_contrato = "2.0"
     admite_forzar = False
+    admite_reintento_fuentes = False
 
     def __init__(self):
         self.creadas = []
@@ -137,7 +138,7 @@ def test_modalidad_nueva_se_conecta_solo_registrandola(monkeypatch):
     assert comun.crear("exp-1", solicitud_20(), "clave-1").consulta_id == "id-externo" and nueva.creadas == ["clave-1"]
     assert disponibilidad(comun) == {"consultar": True, "historial": False, "revisar": False,
                                      "implementacion": "externo", "version_contrato": "2.0",
-                                     "forzar": False, "ver_pdf_proveedor": False, "sandbox": False}
+                                     "forzar": False, "reintentar_fuentes": False, "ver_pdf_proveedor": False, "sandbox": False}
     assert modalidad_de_consulta(admitida("externo")) is nueva
 
 

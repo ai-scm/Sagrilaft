@@ -11,7 +11,7 @@ from infrastructure.persistencia.modelos_grupos_listas import GrupoConsultaLista
 from infrastructure.persistencia.repositorios.consultas_listas import RepositorioConsultasListas
 from services.listas.informes import calcular_huella
 from services.listas.modalidad_base import Admision
-from services.listas.modalidades import modalidad_vigente, reintento_admitido
+from services.listas.modalidades import modalidad_disponible, modalidad_vigente, reintento_admitido
 from services.listas.politica_v2 import PoliticaListasV2
 
 # Mensaje para la persona que revisa cuando una consulta termina sin resultado. El código técnico
@@ -47,6 +47,12 @@ def _modo_actualizacion(consulta) -> str | None:
         return None
     recupera = (consulta.manifiesto or {}).get("recupera") or {}
     return "relectura" if recupera.get("modo") == "relectura" else "recarga"
+
+
+def _recarga_pedida_en_portal(consulta) -> bool:
+    """Recarga que pidió una persona con «Reintentar fuentes pendientes» (las demás, el seguimiento)."""
+    return (_modo_actualizacion(consulta) == "recarga"
+            and ((consulta.manifiesto or {}).get("recupera") or {}).get("origen") == "portal")
 
 
 def _documento_consultado(criterio: dict | None) -> str | None:
@@ -110,6 +116,21 @@ class ServicioComunListas:
         resultado = modalidad.crear(self, solicitud, clave, **({"forzar": True} if forzar else {}))
         return resultado if isinstance(resultado, Admision) else Admision(resultado)
 
+    def reintentar_fuentes(self, consulta_id, clave) -> Admision:
+        """Pide al proveedor que vuelva a consultar, sin costo, las fuentes pendientes de la consulta."""
+        self.actor.exigir("listas.reintentar_fuentes")
+        self.exigir_consulta(consulta_id)
+        modalidad = modalidad_vigente(self.politica.config)
+        if not modalidad.admite_reintento_fuentes:
+            raise ListasNoDisponibles("Reintentar fuentes pendientes solo aplica a la modalidad externa")
+        return modalidad.reintentar_fuentes(self, consulta_id, clave)
+
+    def _estado_reintento_fuentes(self, consulta) -> dict | None:
+        modalidad = modalidad_disponible(self.politica.config, self.entorno)
+        if consulta.implementacion != "externo" or not getattr(modalidad, "admite_reintento_fuentes", False):
+            return None
+        return modalidad.estado_reintento_fuentes(self, consulta.id)
+
     def crear_grupo(self, expediente_id, clave):
         self.exigir_expediente(expediente_id)
         self.actor.exigir("listas.consultar")
@@ -154,7 +175,9 @@ class ServicioComunListas:
                     "fuente_codigo": e.fuente_codigo} for e in evidencias])
             revisiones = list(sesion.scalars(select(RevisionCumplimiento).where(RevisionCumplimiento.consulta_id == consulta_id)
                                             .order_by(RevisionCumplimiento.creado_en, RevisionCumplimiento.id)))
-            return {"consulta": datos.model_dump(mode="json"), "revisiones": [{"id": str(r.id), "resultado": r.resultado,
+            reintento = self._estado_reintento_fuentes(consulta) if tusdatos else None
+            return {"consulta": datos.model_dump(mode="json"), "reintento_fuentes": reintento,
+                    "revisiones": [{"id": str(r.id), "resultado": r.resultado,
                 "justificacion": r.justificacion, "coincidencia_id": str(r.coincidencia_id) if r.coincidencia_id else None,
                 "revision_previa_id": str(r.revision_previa_id) if r.revision_previa_id else None,
                 "creado_en": r.creado_en.isoformat(), "actor_sujeto": r.actor_sujeto, "actor_emisor": r.actor_emisor} for r in revisiones]}
@@ -178,6 +201,7 @@ class ServicioComunListas:
                     "recupera": str(c.consulta_previa_id) if c.consulta_previa_id else None,
                     # «relectura»: Tusdatos completó fuentes pendientes en su reporte; «recarga»: se le pidió /api/retry.
                     "actualizacion": _modo_actualizacion(c),
+                    "recarga_pedida_en_portal": _recarga_pedida_en_portal(c),
                     # Una fuente que estaba pendiente llegó con registros: hay que revisarla aunque la anterior ya se revisó.
                     "hallazgo_nuevo": any(a.get("codigo") == "HALLAZGO_NUEVO_POR_RECARGA"
                                           for a in (c.resultado or {}).get("avisos") or () if isinstance(a, dict)),
