@@ -26,7 +26,11 @@ const VARIANTE = { ofac: 'Por documento', ofac_nombre: 'Por nombre', peps: 'Por 
 const CATEGORIAS_ANTERIORES = {
   listas_restrictivas: 'Lista restrictiva', listas_vinculantes: 'Lista vinculante', peps_internacionales: 'PEP internacional',
 };
-const AVISOS_DESTACADOS = new Set(['DOCUMENTO_NO_VALIDADO']);
+// Avisos que exigen atención del revisor: se muestran como alerta, con su título.
+const AVISOS_DESTACADOS = {
+  DOCUMENTO_NO_VALIDADO: 'Documento no validado',
+  HALLAZGO_NUEVO_POR_RECARGA: 'Hallazgo nuevo por recarga de Tusdatos',
+};
 
 // Nombres legibles de campos documentados por Tusdatos («Listas y PEPS»); el resto se muestra limpio.
 const CAMPOS = {
@@ -198,8 +202,8 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
       <p role="alert" className="listas-error">{consulta.error.mensaje}</p>
       <p className="listas-nota">Código técnico: {consulta.error.codigo}</p>
     </>}
-    {consulta.avisos.map((a, i) => AVISOS_DESTACADOS.has(a.codigo)
-      ? <p key={`${a.codigo}-${i}`} role="alert" className="listas-error"><strong>Documento no validado:</strong> {a.descripcion}</p>
+    {consulta.avisos.map((a, i) => AVISOS_DESTACADOS[a.codigo]
+      ? <p key={`${a.codigo}-${i}`} role="alert" className="listas-error"><strong>{AVISOS_DESTACADOS[a.codigo]}:</strong> {a.descripcion}</p>
       : <p key={`${a.codigo}-${i}`} className="listas-nota">{a.descripcion}</p>)}
     {!!grupos.length && <>
       <h5>Fuentes consultadas</h5>

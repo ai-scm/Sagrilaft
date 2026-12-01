@@ -200,7 +200,10 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       {!historial.length && <p className="listas-vacio">No hay consultas registradas en el módulo nuevo.</p>}
       <ul className="listas-historial">{paginacionHistorial.elementosPagina.map(c => <li key={c.consulta_id}><button type="button" className="listas-item" aria-current={consulta?.consulta_id === c.consulta_id} onClick={() => ver(c.consulta_id)}>
         {(capacidades.implementacion === 'externo' && c.documento) || c.sujeto_rol} · <span className="listas-estado" data-estado={c.estado}>{etiquetas[c.estado]}</span> · {new Date(c.creado_en).toLocaleString()}
-        {c.recupera && <> · <span title="Tusdatos volvió a consultar, sin gastar crédito, las fuentes que fallaron en la consulta anterior">recarga automática</span></>}
+        {c.recupera && (c.actualizacion === 'relectura'
+          ? <> · <span title="Tusdatos completó en su reporte, sin gastar crédito, fuentes que estaban pendientes en la consulta anterior">actualizada por Tusdatos</span></>
+          : <> · <span title="Se pidió a Tusdatos volver a consultar, sin gastar crédito, las fuentes pendientes de la consulta anterior">recarga automática</span></>)}
+        {c.hallazgo_nuevo && <> · <span className="listas-marca-hallazgo" title="Una fuente que estaba pendiente llegó con registros: revísela aunque la consulta anterior ya se haya revisado">HALLAZGO NUEVO: requiere revisión</span></>}
         {c.ambiente_proveedor === 'sandbox' && <> · <span className="listas-marca-sandbox" title="Hecha con el ambiente de pruebas de Tusdatos: resultado de ejemplo">PRUEBA (sandbox)</span></>}
       </button></li>)}</ul>
       <ControlsPaginacion
