@@ -87,6 +87,10 @@ class ResumenConsultaLista(BaseModel):
     documento: str | None = None  # tipo y número consultados (p. ej. «CC 111»), para distinguir las consultas
     # Solo Tusdatos: ambiente en que se hizo. «sandbox» = resultado de ejemplo, no corresponde a nadie real.
     ambiente_proveedor: Literal["sandbox", "produccion", "pruebas"] | None = None
+    # Solo Tusdatos, si completa a otra consulta: «relectura» (Tusdatos completó su reporte) o «recarga» (/api/retry).
+    actualizacion: Literal["relectura", "recarga"] | None = None
+    # Una fuente que estaba pendiente llegó con registros: requiere revisión aunque la anterior ya se revisó.
+    hallazgo_nuevo: bool = False
 
 
 class AntecedenteLista(BaseModel):
