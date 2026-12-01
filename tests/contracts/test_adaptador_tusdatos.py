@@ -8,7 +8,7 @@ import pytest
 
 from domain.listas.contratos import Criterio
 from infrastructure.listas.tusdatos.adaptador import (
-    CAMPOS_APROBADOS, fuentes_para, interpretar_reporte, resultado_sin_reporte, traducir_criterio,
+    CAMPOS_APROBADOS, fuentes_con_error, fuentes_para, interpretar_reporte, resultado_sin_reporte, traducir_criterio,
 )
 from soporte_tusdatos import SimuladorTusdatos
 
@@ -181,6 +181,42 @@ def test_una_fuente_fallida_o_ausente_deja_resultado_parcial_sin_avisos_repetido
     assert fuente(resultado, "ofac").estado == "NO_CONSULTADA" and fuente(resultado, "europol").estado == "NO_INCLUIDA"
     assert resultado.estado_ejecucion == "PARCIAL" and resultado.conclusion_busqueda == "NO_CONCLUYENTE"
     assert resultado.avisos == ()  # el estado de cada fuente no se repite como aviso
+
+
+# ── Fuentes pendientes y recarga de Tusdatos ─────────────────────────────────
+
+def test_fuentes_con_error_dice_cuales_siguen_pendientes_en_el_reporte():
+    personas = fuentes_para("PERSONA")
+    assert fuentes_con_error(REPORTES["report_cc_con_error"], personas) == frozenset(personas)
+    assert fuentes_con_error(REPORTES["report_cc_sin_hallazgo"], personas) == frozenset()
+    reporte = copy.deepcopy(REPORTES["report_cc_sin_hallazgo"])
+    reporte["errores"], reporte["interpol"] = ["onu"], "Error"   # código corto de ONU y campo en error
+    assert fuentes_con_error(reporte, personas) == {"lista_onu", "interpol"}
+    assert fuentes_con_error(reporte, ("ofac",), errores_estado=("ofac_offline",)) == {"ofac"}
+
+
+def test_fuentes_pendientes_se_anuncian_con_los_dias_de_seguimiento():
+    reporte = copy.deepcopy(REPORTES["report_cc_sin_hallazgo"])
+    reporte["errores"] = ["procuraduria"]
+    resultado = interpretar(reporte, "CC", "112", dias_seguimiento=7).resultado
+    assert resultado.estado_ejecucion == "PARCIAL"
+    [aviso] = resultado.avisos
+    assert aviso.codigo == "FUENTES_PENDIENTES_RECARGA" and "7 días" in aviso.descripcion
+    assert "Procuraduría" in aviso.descripcion and "sin costo" in aviso.descripcion
+    # Sin seguimiento (recuperación apagada) no se promete nada.
+    assert interpretar(reporte, "CC", "112").resultado.avisos == ()
+    # Completa: no hay nada pendiente que anunciar.
+    assert interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", dias_seguimiento=7).resultado.avisos == ()
+
+
+def test_registro_en_una_fuente_que_estaba_pendiente_es_hallazgo_nuevo():
+    resultado = interpretar(REPORTES["report_cc_con_hallazgo"], fuentes_recuperadas=frozenset({"procuraduria", "ofac"})).resultado
+    [aviso] = [a for a in resultado.avisos if a.codigo == "HALLAZGO_NUEVO_POR_RECARGA"]
+    assert "requiere revisión" in aviso.descripcion
+    assert fuente(resultado, "procuraduria").nombre in aviso.descripcion
+    # Si lo recuperado llega sin registros, no hay hallazgo nuevo.
+    sin = interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", fuentes_recuperadas=frozenset({"procuraduria"})).resultado
+    assert not [a for a in sin.avisos if a.codigo == "HALLAZGO_NUEVO_POR_RECARGA"]
 
 
 def test_texto_de_policia_sin_antecedentes_no_es_hallazgo():
