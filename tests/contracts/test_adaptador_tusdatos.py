@@ -390,14 +390,28 @@ def test_codigos_de_las_fuentes_coinciden_con_el_catalogo_de_errores():
     assert catalogo <= reconocidos
 
 
-@pytest.mark.parametrize("valor,esperado", [("900.123.456-7", "900.123.456"), ("900123456 - 7", "900123456"),
-                                            ("900123456", "900123456"), ("9001234567", "9001234567")])
-def test_nit_se_envia_sin_digito_de_verificacion(valor, esperado):
+@pytest.mark.parametrize("valor,esperado", [("900.123.456-7", "900123456"), ("900123456 - 7", "900123456"),
+                                            ("900.123.456", "900123456"), ("900123456", "900123456"),
+                                            ("9001234567", "9001234567")])
+def test_nit_se_envia_sin_puntos_ni_digito_de_verificacion(valor, esperado):
+    """Tusdatos pide el NIT sin puntos ni dígito de verificación. Un dígito pegado sin guion no se distingue."""
     assert traducir_criterio(criterio("NIT", valor)).numero == esperado
 
 
 def test_cedula_no_pierde_su_ultimo_digito():
-    assert traducir_criterio(criterio("CC", "79.123.456-7")).numero == "79.123.456-7"
+    assert traducir_criterio(criterio("CC", "79.123.456-7")).numero == "791234567"
+
+
+def test_el_mismo_nit_escrito_de_cuatro_formas_es_un_solo_documento():
+    """Enviar y comparar usan la misma forma del número: si no, «900000152-1» y «900000152» se tomaban
+    como documentos distintos y la segunda consulta no reutilizaba la primera (otro crédito)."""
+    from services.listas.admision_externa import documento_de
+    formas = ("900000152", "900000152-1", "900.000.152", "900.000.152-1")
+    claves = {documento_de({"identificadores": [{"tipo": "NIT", "valor": v}]}) for v in formas}
+    assert claves == {("NIT", "900000152")}
+    assert {traducir_criterio(criterio("NIT", v)).numero for v in formas} == {"900000152"}
+    # En una cédula el guion no es un dígito de verificación: el último número se conserva.
+    assert documento_de({"identificadores": [{"tipo": "CC", "valor": "79.123.456-7"}]}) == ("CC", "791234567")
 
 
 def test_codigos_de_estado_omiten_las_copias_en_base_de_datos():

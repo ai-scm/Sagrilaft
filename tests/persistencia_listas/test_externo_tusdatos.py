@@ -1379,3 +1379,20 @@ def test_no_se_reintenta_una_consulta_hecha_en_otro_ambiente(externo, monkeypatc
     estado = estado_reintento(externo, prueba)
     assert estado["disponible"] is False and "otro ambiente" in estado["motivo"]
     assert reintentar(externo, prueba).status_code == 409 and recargas_pedidas(externo) == []
+
+
+# ── El mismo NIT escrito de distintas formas ─────────────────────────────────
+
+def test_el_nit_con_o_sin_digito_de_verificacion_reutiliza_la_misma_consulta(externo):
+    """Caso visto en staging el 2026-12-01: «900000152-1» y luego «900000152» en el mismo expediente
+    lanzaron dos consultas (con el servicio real, dos créditos). Ahora es el mismo documento."""
+    primera = crear(externo, tipo="NIT", valor="900000152-1").json()
+    procesar(externo)
+    for forma in ("900000152", "900.000.152", "900.000.152-1"):
+        otra = crear(externo, tipo="NIT", valor=forma).json()
+        assert otra["consulta_id"] == primera["consulta_id"] and otra["reutilizada"] is True, forma
+    assert len(lanzamientos(externo)) == 1
+    assert json.loads(lanzamientos(externo)[0].content)["doc"] == "900000152"
+    # El historial muestra el número como se envió, no como se escribió.
+    historial = externo.cliente.get(f"/api/expedientes/{externo.expediente}/consultas-listas").json()["consultas"]
+    assert [c["documento"] for c in historial] == ["NIT 900000152"]

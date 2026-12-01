@@ -55,11 +55,16 @@ def _recarga_pedida_en_portal(consulta) -> bool:
             and ((consulta.manifiesto or {}).get("recupera") or {}).get("origen") == "portal")
 
 
-def _documento_consultado(criterio: dict | None) -> str | None:
-    """«TIPO número» del primer documento del criterio admitido, para el historial."""
-    for identificador in (criterio or {}).get("identificadores") or ():
+def _documento_consultado(consulta) -> str | None:
+    """«TIPO número» del primer documento del criterio admitido, para el historial. En Tusdatos, el
+    número como se le envió (sin puntos ni dígito de verificación): así se ve igual que se compara."""
+    for identificador in (consulta.criterio_original or {}).get("identificadores") or ():
         tipo, valor = identificador.get("tipo"), identificador.get("valor")
         if tipo and valor:
+            if consulta.implementacion == "externo":
+                from infrastructure.listas.tusdatos.adaptador import TIPOS_DOCUMENTO, numero_para_tusdatos
+                tipo_tusdatos = TIPOS_DOCUMENTO.get(str(tipo).upper())
+                valor = numero_para_tusdatos(tipo_tusdatos, valor) if tipo_tusdatos else valor
             return f"{tipo} {valor}"[:140]
     return None
 
@@ -205,7 +210,7 @@ class ServicioComunListas:
                     # Una fuente que estaba pendiente llegó con registros: hay que revisarla aunque la anterior ya se revisó.
                     "hallazgo_nuevo": any(a.get("codigo") == "HALLAZGO_NUEVO_POR_RECARGA"
                                           for a in (c.resultado or {}).get("avisos") or () if isinstance(a, dict)),
-                    "documento": _documento_consultado(c.criterio_original),
+                    "documento": _documento_consultado(c),
                     "ambiente_proveedor": _ambiente_proveedor(c)} for c in filas[:limite]],
                 "siguiente": str(filas[limite-1].id) if len(filas) > limite else None,
                 "legado": {"validaciones": [{"campo": r.campo, "resultado_original": r.resultado, "detalle": r.detalle}

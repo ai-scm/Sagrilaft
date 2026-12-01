@@ -15,13 +15,15 @@ ESTADOS_REUTILIZABLES = ("PENDIENTE", "EN_CURSO", "COMPLETADA", "PARCIAL")
 
 
 def documento_de(criterio) -> tuple[str, str] | None:
-    """(tipo Tusdatos, número sin separadores) del primer documento consultable del criterio."""
-    from infrastructure.listas.tusdatos.adaptador import TIPOS_DOCUMENTO
-    from infrastructure.listas.tusdatos.cliente import limpiar_documento
+    """(tipo Tusdatos, número tal como lo recibe Tusdatos) del primer documento consultable del criterio.
+
+    Es la clave con que se reconoce el mismo documento al reutilizar, seguir o reintentar: el NIT
+    escrito con o sin dígito de verificación, o con o sin puntos, es el mismo."""
+    from infrastructure.listas.tusdatos.adaptador import TIPOS_DOCUMENTO, numero_para_tusdatos
     for identificador in (criterio or {}).get("identificadores") or ():
         tipo = TIPOS_DOCUMENTO.get(str(identificador.get("tipo", "")).upper())
         if tipo:
-            return tipo, limpiar_documento(identificador.get("valor", "")).upper()
+            return tipo, numero_para_tusdatos(tipo, identificador.get("valor", "")).upper()
     return None
 
 

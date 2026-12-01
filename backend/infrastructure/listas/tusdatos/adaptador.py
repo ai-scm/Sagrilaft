@@ -24,6 +24,7 @@ from domain.listas.contratos_tusdatos import (
     AvisoTusdatos, FuenteTusdatos, HallazgoInformado, RegistroTusdatos, ResultadoTusdatos,
 )
 from infrastructure.listas.tusdatos.catalogos import descripcion_hallazgo, nombre_fuente
+from infrastructure.listas.tusdatos.cliente import limpiar_documento
 
 PROVEEDOR = "tusdatos"
 ADAPTADOR_VERSION = "tusdatos-v2"
@@ -115,6 +116,19 @@ class Interpretacion:
     respuesta_filtrada: dict = field(default_factory=dict)
 
 
+def numero_para_tusdatos(tipo: str, valor: str) -> str:
+    """El número como lo recibe Tusdatos: sin puntos, comas, guiones ni espacios y, si es NIT, sin el
+    dígito de verificación separado por guion («900.123.456-7» → «900123456»). `tipo` es el de Tusdatos.
+
+    Es la única forma del número: con ella se envía la consulta y con ella se compara al reutilizar,
+    seguir o reintentar, para que «900000152-1» y «900000152» sean el mismo documento. Un dígito
+    pegado sin guion («9001234567») no se puede distinguir y se envía tal cual."""
+    numero = str(valor).strip()
+    if tipo == "NIT":
+        numero = re.sub(r"\s*-\s*\d$", "", numero)
+    return limpiar_documento(numero)
+
+
 def traducir_criterio(criterio: Criterio) -> SolicitudTusdatos:
     """Tusdatos consulta por documento; el nombre solo se envía para pasaporte."""
     for identificador in criterio.identificadores:
@@ -125,11 +139,7 @@ def traducir_criterio(criterio: Criterio) -> SolicitudTusdatos:
             raise ValueError("Tusdatos exige el nombre completo para consultar un pasaporte")
         if tipo == "CE" and criterio.fecha_expedicion is None:
             raise ValueError("Tusdatos exige la fecha de expedición para consultar una cédula de extranjería")
-        numero = identificador.valor.strip()
-        if tipo == "NIT":
-            # Tusdatos espera el NIT sin dígito de verificación: «900.123.456-7» → «900.123.456».
-            numero = re.sub(r"\s*-\s*\d$", "", numero)
-        return SolicitudTusdatos(tipo_documento=tipo, numero=numero,
+        return SolicitudTusdatos(tipo_documento=tipo, numero=numero_para_tusdatos(tipo, identificador.valor),
             sujeto=EMPRESA if tipo == "NIT" else PERSONA, nombre=criterio.nombre if tipo == "PP" else None,
             # CE: obligatoria. CC: opcional; con ella Tusdatos valida la fecha y consulta fuentes adicionales.
             fecha_expedicion=criterio.fecha_expedicion if tipo in ("CC", "CE") else None)
