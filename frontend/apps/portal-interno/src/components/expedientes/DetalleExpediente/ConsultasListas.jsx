@@ -5,6 +5,7 @@ import ResultadoTusdatos, { opcionesRevisionTusdatos } from './ResultadoTusdatos
 import ConsultaForm from './ConsultaForm';
 import RevisionHistorial from './RevisionHistorial';
 import ReintentoFuentes from './ReintentoFuentes';
+import HistorialEventos from './HistorialEventos';
 import { etiquetasListas as etiquetas } from './presentacionListas';
 import { usePaginacion } from '../../../hooks/usePaginacion';
 import { ELEMENTOS_POR_PAGINA } from '../../../config/constantesPaginacion';
@@ -237,6 +238,7 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       {consulta.version_contrato === CONTRATO_TUSDATOS
         ? <ResultadoTusdatos consulta={consulta} descargar={descargar} puedeVerPdfProveedor={!!capacidades.ver_pdf_proveedor} />
         : <ResultadoConsultaListas consulta={consulta} descargar={descargar} puedeVerPdfProveedor={!!capacidades.ver_pdf_proveedor} />}
+      <HistorialEventos eventos={detalle.eventos} />
       {capacidades.reintentar_fuentes && !pendientes.has(consulta.estado_ejecucion) && (
         <ReintentoFuentes estado={detalle.reintento_fuentes} ocupado={ocupado} onReintentar={() => reintentarFuentes(consulta)} />
       )}
