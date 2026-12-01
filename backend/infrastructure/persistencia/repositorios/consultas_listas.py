@@ -332,26 +332,29 @@ class RepositorioConsultasListas:
             return len(previos) + 1
 
     def admitir_recuperacion(self, previa_id: UUID, manifiesto: dict, sesion_actual=None,
-                             version_resultado: str | None = None, turno: int | None = None) -> UUID | None:
-        """Admite la recarga automática de una consulta cerrada como consulta nueva enlazada.
+                             version_resultado: str | None = None, turno: int | None = None,
+                             solicitante: ActorListas | None = None, clave: str | None = None) -> UUID | None:
+        """Admite como consulta nueva enlazada la recuperación de una consulta cerrada.
 
-        Conserva el expediente, el rol, el criterio y la identidad de quien pidió la original
-        (es la misma consulta, completada después). La clave de idempotencia la deriva de la
-        consulta previa: dos trabajadores no pueden admitir dos recargas de la misma consulta.
-        Con `turno` (el del seguimiento, único por consulta) la clave lo incluye: una previa puede
-        tener otra recuperación en un turno posterior si la anterior falló sin resultado.
-        Devuelve None si ya existía.
+        Conserva el expediente, el rol y el criterio de la original (es la misma consulta, completada
+        después). Si la pide el sistema, también la identidad de quien pidió la original, y la clave de
+        idempotencia se deriva de la consulta previa: dos trabajadores no pueden admitir dos
+        recuperaciones de la misma consulta. Con `turno` (el del seguimiento, único por consulta) la
+        clave lo incluye: una previa puede tener otra recuperación en un turno posterior si la anterior
+        falló sin resultado. Si la pide una persona desde el portal, queda a nombre de `solicitante`
+        con la `clave` que trae su petición. Devuelve None si ya existía.
         """
         with (nullcontext(sesion_actual) if sesion_actual is not None else self.sesiones.begin()) as sesion:
             previa = sesion.get(ConsultaLista, previa_id)
             if previa is None or previa.estado in {"PENDIENTE", "EN_CURSO"}:
                 raise ConflictoListas("Solo se recupera una consulta cerrada")
             identificador = uuid4()
+            actor = solicitante or self._actor_de(previa)
             creado = sesion.execute(insert(ConsultaLista).values(
                 id=identificador, grupo_id=None, consulta_previa_id=previa.id, creado_en=self.reloj(),
-                actor_emisor=previa.actor_emisor, actor_sujeto=previa.actor_sujeto, expediente_id=previa.expediente_id,
+                actor_emisor=actor.issuer, actor_sujeto=actor.sub, expediente_id=previa.expediente_id,
                 sujeto_rol=previa.sujeto_rol, motivo=previa.motivo, ambito_idempotencia=previa.ambito_idempotencia,
-                clave_idempotencia=f"recuperacion:{previa.id}" + (f":{turno}" if turno else ""),
+                clave_idempotencia=clave or f"recuperacion:{previa.id}" + (f":{turno}" if turno else ""),
                 huella_peticion=previa.huella_peticion,
                 implementacion=previa.implementacion, proveedor=previa.proveedor,
                 version_contrato=version_resultado or previa.version_contrato,
@@ -361,7 +364,6 @@ class RepositorioConsultasListas:
             if creado is None:
                 return None
             sesion.add(TrabajoConsulta(consulta_id=identificador, fase="ADMISION", numero_control=0))
-            actor = self._actor_de(previa)
             self._evento(sesion, identificador, "ADMITIDA", actor, {"recupera": str(previa.id)})
             self._evento(sesion, previa.id, "RECUPERACION_PROGRAMADA", actor, {"consulta_id": str(identificador)})
             return identificador

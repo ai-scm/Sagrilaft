@@ -309,15 +309,15 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
                         fuentes: tuple[str, ...] | None = None, validado: bool | None = None,
                         fuentes_caidas: frozenset[str] = frozenset(),
                         recuperacion: str | None = None, reporte_id: str | None = None,
-                        huella_respuesta: str | None = None, dias_seguimiento: int | None = None,
+                        huella_respuesta: str | None = None, seguimiento: str | None = None,
                         fuentes_recuperadas: frozenset[str] = frozenset()) -> Interpretacion:
     """`fuentes`: las fijadas al admitir (manifiesto); por defecto, las aprobadas para el sujeto.
     `validado`: lo que Tusdatos informa al terminar (False = no pudo validar el documento).
     `fuentes_caidas`: códigos que Tusdatos reportaba caídos o en mantenimiento al cerrar.
     `recuperacion`: texto que explica que es la recarga automática de una consulta anterior.
     `reporte_id` y `huella_respuesta`: id del reporte en Tusdatos y SHA-256 del JSON completo recibido.
-    `dias_seguimiento`: si hay fuentes pendientes, días durante los que el sistema volverá a leer el
-    reporte (None: no se hará seguimiento y no se anuncia).
+    `seguimiento`: si hay fuentes pendientes, qué hará el sistema con ellas (lo redacta quien fija las
+    reglas del seguimiento); None si no habrá seguimiento, y entonces no se anuncia nada.
     `fuentes_recuperadas`: en una recarga, las fuentes que estaban pendientes en la consulta anterior;
     si alguna trae registros ahora, es un hallazgo nuevo que exige revisión."""
     errores = _errores(reporte, errores_estado)
@@ -366,12 +366,9 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
             "Fuentes que estaban pendientes llegaron ahora con registros: " + ", ".join(nuevas)
             + ". Es información nueva respecto de la consulta anterior y requiere revisión, aunque esa consulta ya se haya revisado", 2000)))
     pendientes = [f.nombre for f in resultado_fuentes if f.estado == "NO_CONSULTADA"]
-    if pendientes and dias_seguimiento:
+    if pendientes and seguimiento:
         avisos.append(AvisoTusdatos(codigo="FUENTES_PENDIENTES_RECARGA", descripcion=_texto(
-            "Fuentes pendientes porque Tusdatos no pudo consultarlas: " + ", ".join(pendientes)
-            + ". Con el plan Cumplimiento 360, Tusdatos las recarga sola y sin costo a lo largo de los días siguientes. "
-            f"El sistema revisará el reporte durante {dias_seguimiento} días y, si se completan, creará una "
-            "actualización enlazada a esta consulta", 2000)))
+            "Fuentes pendientes porque Tusdatos no pudo consultarlas: " + ", ".join(pendientes) + ". " + seguimiento, 2000)))
     requeridas = [f for f in resultado_fuentes if f.requerida]
     con_registro = any(f.registros for f in resultado_fuentes)
     if all(f.estado in {"CON_REGISTRO", "SIN_REGISTRO"} for f in requeridas):

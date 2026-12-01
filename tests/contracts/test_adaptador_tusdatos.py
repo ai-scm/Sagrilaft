@@ -198,18 +198,18 @@ def test_fuentes_con_error_dice_cuales_siguen_pendientes_en_el_reporte():
     assert fuentes_con_error(reporte, ("ofac",), errores_estado=("ofac_offline",)) == {"ofac"}
 
 
-def test_fuentes_pendientes_se_anuncian_con_los_dias_de_seguimiento():
+def test_fuentes_pendientes_se_anuncian_con_lo_que_hara_el_seguimiento():
     reporte = copy.deepcopy(REPORTES["report_cc_sin_hallazgo"])
     reporte["errores"] = ["procuraduria"]
-    resultado = interpretar(reporte, "CC", "112", dias_seguimiento=7).resultado
+    resultado = interpretar(reporte, "CC", "112", seguimiento="El sistema revisará el reporte.").resultado
     assert resultado.estado_ejecucion == "PARCIAL"
     [aviso] = resultado.avisos
-    assert aviso.codigo == "FUENTES_PENDIENTES_RECARGA" and "7 días" in aviso.descripcion
-    assert "Procuraduría" in aviso.descripcion and "sin costo" in aviso.descripcion
+    assert aviso.codigo == "FUENTES_PENDIENTES_RECARGA" and aviso.descripcion.endswith("El sistema revisará el reporte.")
+    assert "Procuraduría" in aviso.descripcion
     # Sin seguimiento (recuperación apagada) no se promete nada.
     assert interpretar(reporte, "CC", "112").resultado.avisos == ()
     # Completa: no hay nada pendiente que anunciar.
-    assert interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", dias_seguimiento=7).resultado.avisos == ()
+    assert interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", seguimiento="x").resultado.avisos == ()
 
 
 def test_registro_en_una_fuente_que_estaba_pendiente_es_hallazgo_nuevo():
