@@ -649,12 +649,15 @@ libera la consulta entre pasadas (`posponer`):
     `modo = "recarga"`, que arranca con `/api/retry` en vez de `launch`, como máximo
     `MAX_RECARGAS` (3) por consulta original (`recupera.recargas`; las admitidas antes del
     cambio, sin `modo`, cuentan `intento`). Si Tusdatos rechaza el retry, la recarga cierra
-    `FALLIDA` (`RECARGA_NO_ADMITIDA_PROVEEDOR`) y la cadena se detiene.
+    `FALLIDA` (`RECARGA_NO_ADMITIDA_PROVEEDOR`): no se piden más recargas, pero la consulta
+    anterior sigue en seguimiento por relectura (una recuperación que termina sin resultado no
+    cuenta como «consulta más nueva»; ver `_posteriores`).
   - La consulta nueva tiene `consulta_previa_id` apuntando a la cerrada; copia el
     expediente, el rol, el criterio, el actor original y el manifiesto (con `recupera:
     {consulta_id, reporte_id, intento, modo, recargas, desde, pendientes, validado}`), y su
-    clave de idempotencia es `recuperacion:<id previa>`, así que dos trabajadores no la
-    duplican. Su resultado lleva `RECUPERACION_AUTOMATICA` y, si una fuente de
+    clave de idempotencia es `recuperacion:<id previa>:<turno>`, con el turno del seguimiento
+    (único por consulta, bajo candado): dos trabajadores no la duplican, y una previa solo
+    tiene otra recuperación si la anterior terminó sin resultado. Su resultado lleva `RECUPERACION_AUTOMATICA` y, si una fuente de
     `pendientes` llega con registros, `HALLAZGO_NUEVO_POR_RECARGA`. Solo sigue la consulta
     más nueva de cada documento en el expediente: si hay otra posterior (una actualización o
     una del usuario), la anterior ni siquiera relee el reporte. Eventos:
@@ -717,7 +720,9 @@ libera la consulta entre pasadas (`posponer`):
 - **Bloquear y reutilizar (Fase 5):** si en el **mismo expediente** hay una consulta externa
   del mismo documento (tipo y número sin separadores) de las últimas 6 horas, `PENDIENTE`,
   `EN_CURSO`, `COMPLETADA` o `PARCIAL`, se devuelve esa con `reutilizada: true` y no se gasta
-  otro crédito. `FALLIDA` e `INDETERMINADA` no se reutilizan. Nunca se reutiliza entre
+  otro crédito. `INDETERMINADA` no se reutiliza; `FALLIDA` solo si su error es
+  `FUENTES_NO_CONSULTADAS` (tiene reporte y está en seguimiento: repetirla cobraría lo que
+  Tusdatos recarga gratis; desde el 2026-11-30). Nunca se reutiliza entre
   expedientes: expondría el resultado a quien no tiene acceso. Un bloqueo por expediente y
   documento evita dos lanzamientos por clics simultáneos; el grupo aplica la misma regla
   por sujeto. Un reintento con la misma `Idempotency-Key` devuelve su propia consulta.

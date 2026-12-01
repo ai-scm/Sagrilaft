@@ -147,7 +147,11 @@ una decisión de cumplimiento.
 Cada consulta nueva en Tusdatos gasta un crédito. Para no gastar de más:
 
 - Si el mismo documento ya se consultó **en el mismo expediente** en las últimas
-  6 horas, el portal muestra esa consulta en lugar de hacer otra.
+  6 horas, el portal muestra esa consulta en lugar de hacer otra (la más nueva: si ya hay una
+  actualización, esa). Incluye la consulta que quedó sin concluir porque todas sus fuentes
+  quedaron pendientes: el sistema la está siguiendo y repetirla gastaría otro crédito por lo
+  mismo. Las demás consultas fallidas (titular que no autoriza, documento no encontrado…) no
+  se reutilizan.
 - Esta regla no cruza expedientes. Con cédulas, Tusdatos tampoco cobra si se repiten
   dentro de 6 horas.
 - Para hacer una consulta nueva de todos modos existe el botón **«Forzar
@@ -257,7 +261,8 @@ Lo que hace el sistema:
 
 La consulta anterior nunca cambia: lo que el revisor ya vio queda igual. El seguimiento lo
 continúa siempre la consulta más nueva de ese documento en el expediente; si alguien volvió
-a consultarlo, se deja de seguir. Si Tusdatos rechaza una recarga, se deja de pedirla. Lo
+a consultarlo, se deja de seguir. Si Tusdatos rechaza una recarga, se deja de pedirla, pero
+se sigue leyendo el reporte: una recuperación que falla no corta el seguimiento. Lo
 que gasta crédito (una consulta que no alcanzó a enviarse, o que quedó indeterminada) no se
 repite solo: lo decide una persona. Para apagar todo esto, `LISTAS_TUSDATOS_RECUPERAR=false`.
 
