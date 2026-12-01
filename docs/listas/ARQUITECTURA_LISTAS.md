@@ -68,7 +68,7 @@ no altera el historial.
 |---|---|---|---|
 | Dummy (simulador) | `simulado` | 2.0 | **Implementado.** `infrastructure/listas/simulado.py`. Devuelve un escenario fijo para todo el entorno (`LISTAS_SIMULACION_ESCENARIO`), no depende de los datos consultados. Todo resultado lleva la advertencia `SIMULADO` |
 | Local por archivos | `archivos` | 2.1 | **Implementado, solo en `development` y `test`.** `infrastructure/listas/consultor_archivos.py` y `services/listas/motor_busqueda.py`. Busca en versiones importadas por nosotros (hoy OFAC SDN Advanced) |
-| Proveedor externo (Tusdatos) | `externo` | 2.0 | **Implementado y probado con el sandbox y respuestas grabadas; sin credenciales reales todavía.** `services/listas/modalidad_externa.py` e `infrastructure/listas/tusdatos/`. Producción sigue bloqueada por `validar_entorno` |
+| Proveedor externo (Tusdatos) | `externo` | 2.0 | **Implementado y probado con el sandbox y respuestas grabadas; sin credenciales reales todavía.** `services/listas/modalidad_externa.py` (y sus módulos `*_externa.py`) e `infrastructure/listas/tusdatos/`. Producción sigue bloqueada por `validar_entorno` |
 | Deshabilitado | `deshabilitado` | — | **Implementado.** Rechaza nuevas consultas (HTTP 409); el historial sigue accesible |
 
 ### Circuito anterior (retirado)
@@ -577,9 +577,24 @@ la importación, la administración y el motor no cambian. Los códigos propios 
 fuente se interpretan en su adaptador, nunca en el núcleo.
 
 **Proveedor externo (Tusdatos, Fase 4).** No implementa `ConsultorListasV2.consultar`:
-esa interfaz es síncrona y Tusdatos tarda en promedio un minuto. La modalidad
-(`services/listas/modalidad_externa.py`) avanza una etapa por pasada del trabajador y
-libera la consulta entre pasadas (`posponer`):
+esa interfaz es síncrona y Tusdatos tarda en promedio un minuto. La modalidad avanza una
+etapa por pasada del trabajador y libera la consulta entre pasadas (`posponer`).
+
+Está repartida por responsabilidad en `services/listas/` (2026-11-30, sin cambio de
+comportamiento). Solo la fachada es conocida por el resto del sistema; los demás módulos
+reciben la modalidad como parámetro y nunca la importan:
+
+| Módulo | Responsabilidad |
+|---|---|
+| `modalidad_externa.py` | Fachada `ModalidadExterna`: cumple `ModalidadListas`, guarda configuración y cliente por entorno, `manifiesto`, `ambiente_actual`, `es_sandbox`, y delega lo demás |
+| `admision_externa.py` | Admisión por documento, «bloquear y reutilizar» 6 h (`consulta_reutilizable`), `ambiente_de`, `documento_de`, consultas de grupo |
+| `ejecucion_externa.py` | Etapas en el trabajador: lanzar, sondear, recarga inmediata, CC en caché e historial, releer o recargar una consulta que completa otra, interpretar |
+| `evidencia_externa.py` | Última etapa (PDF oficial, capturas, constancia y cierre), cierres sin reporte, por fallo o por cambio de ambiente; `capturas_disponibles` compartido con la recuperación |
+| `recuperacion_externa.py` | Después del cierre: evidencia tardía y seguimiento de fuentes pendientes; dueño del formato de `manifiesto.recupera` |
+| `salud_proveedor_externo.py` | `SaludProveedor`: estado de fuentes y créditos con su caché; nunca bloquea |
+
+Dependencias, en un solo sentido: `ejecucion` → `evidencia`, `recuperacion` (solo el formato
+de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`, `salud`.
 
     POR_LANZAR ─(turno de 5 s)─► LANZANDO ─► ESPERANDO ─► DESCARGANDO_PDF ─► TERMINADA
 
@@ -631,7 +646,7 @@ libera la consulta entre pasadas (`posponer`):
   ya es evidencia de otra consulta (la clave de custodia es única), no se vuelve a
   registrar. El trabajador necesita salida a `static.tusdatos.co` además de
   `dash-board.tusdatos.co`.
-- **Recuperación después del cierre** (`ModalidadExterna.revisar_pendientes`, la llama
+- **Recuperación después del cierre** (`ModalidadExterna.revisar_pendientes` → `recuperacion_externa`, la llama
   `TrabajadorListas` cada 60 s). Mira las consultas externas cerradas en los últimos
   `LISTAS_TUSDATOS_DIAS_SEGUIMIENTO` días (7 por defecto) que tienen id de reporte. No gasta
   créditos. Se apaga con `LISTAS_TUSDATOS_RECUPERAR=false`. Se basa en el artículo de
@@ -651,7 +666,7 @@ libera la consulta entre pasadas (`posponer`):
     cambio, sin `modo`, cuentan `intento`). Si Tusdatos rechaza el retry, la recarga cierra
     `FALLIDA` (`RECARGA_NO_ADMITIDA_PROVEEDOR`): no se piden más recargas, pero la consulta
     anterior sigue en seguimiento por relectura (una recuperación que termina sin resultado no
-    cuenta como «consulta más nueva»; ver `_posteriores`).
+    cuenta como «consulta más nueva»; ver `recuperacion_externa._posteriores`).
   - La consulta nueva tiene `consulta_previa_id` apuntando a la cerrada; copia el
     expediente, el rol, el criterio, el actor original y el manifiesto (con `recupera:
     {consulta_id, reporte_id, intento, modo, recargas, desde, pendientes, validado}`), y su
