@@ -611,7 +611,7 @@ de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`,
 - **Plazo:** 15 minutos desde la admisión. Vencido esperando → `INDETERMINADA`
   (`TIEMPO_AGOTADO_PROVEEDOR`); vencido sin lanzar → `FALLIDA`.
 - **Fuentes con error:** desde el 2026-12-01 **no se recargan durante la consulta**: Tusdatos
-  las recarga sola los primeros 3 días. La consulta cierra con lo que haya (`PARCIAL` si falta
+  las reintenta sola cada 15 minutos durante las primeras 72 horas. La consulta cierra con lo que haya (`PARCIAL` si falta
   una fuente requerida, `FALLIDA` si faltan todas), esas fuentes quedan `NO_CONSULTADA` y el
   resultado lleva el aviso `FUENTES_PENDIENTES_RECARGA`, cuyo texto redacta
   `recuperacion_externa.explicar_seguimiento` (el adaptador solo antepone los nombres de las
@@ -653,10 +653,12 @@ de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`,
   `LISTAS_TUSDATOS_DIAS_SEGUIMIENTO` días (7 por defecto) más `MARGEN_ULTIMA_LECTURA` (1 h,
   para que la lectura del último día no quede fuera por unos minutos) que tienen id de reporte.
   No gasta créditos. Se apaga con `LISTAS_TUSDATOS_RECUPERAR=false`. Se basa en el artículo de
-  Tusdatos «Recarga de fuentes indisponibles» y en su respuesta del 2026-12-01: con Cumplimiento
-  360 Tusdatos recarga sola las fuentes pendientes durante 3 días
-  (`LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR`), completa el mismo reporte (PDF incluido) y no
-  cobra; después, las recargas las pide el cliente.
+  Tusdatos «Recarga de fuentes indisponibles» y en sus respuestas del 2026-12-01 y 2026-12-02: con
+  Cumplimiento 360 Tusdatos reintenta sola las fuentes pendientes cada 15 minutos durante 72 horas
+  (`LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR`, 3 días), también en las consultas por API, completa el
+  mismo reporte (PDF incluido) y no cobra; después, las recargas las pide el cliente. Para no
+  solaparse, en ese plazo el sistema solo relee el reporte (no pide `/api/retry` ni deja pedirlo
+  desde el portal); `MINUTOS_REINTENTO_PROVEEDOR` solo se usa en los textos al revisor.
   - *Seguimiento de fuentes pendientes:* si la consulta cerró `PARCIAL` o `FALLIDA` con
     fuentes `NO_CONSULTADA`, en turnos a 1 h, 6 h, 24 h y luego cada día desde su cierre
     (evento `SEGUIMIENTO_FUENTES_REVISADO`, contador y candado entre trabajadores, con
@@ -667,8 +669,9 @@ de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`,
     reporte (evento `REPORTE_RELEIDO_PROVEEDOR`) y sigue el flujo normal (PDF y capturas
     incluidos). Si nada cambió, solo después de los días en que recarga Tusdatos, admite una con
     `modo = "recarga"`, que arranca con `/api/retry` en vez de `launch`. `dias_de_recarga`
-    reparte `MAX_RECARGAS` (3) desde ese día hasta el penúltimo del seguimiento (3, 5 y 6 con los
-    valores por defecto) y `recargas_permitidas` dice cuántas puede haber a esa altura; si las
+    da una por día desde ese día, `MAX_RECARGAS` (3) en total y sin pasar del penúltimo día del
+    seguimiento (3, 4 y 5 días cumplidos con los valores por defecto: horas 72, 96 y 120) y
+    `recargas_permitidas` dice cuántas puede haber a esa altura; si las
     fuentes siguen caídas, se intenta en la lectura siguiente. Si Tusdatos rechaza el retry, la
     recarga cierra `FALLIDA` (`RECARGA_NO_ADMITIDA_PROVEEDOR`): el seguimiento no pide más, pero
     la consulta anterior sigue en seguimiento por relectura (una recuperación que termina sin
@@ -680,11 +683,14 @@ de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`,
     reporte, siempre en ese orden), así que entre los dos nunca pasan de 3.
   - *«Reintentar fuentes pendientes»* (`POST /api/consultas-listas/{id}/reintento-fuentes`, con
     `Idempotency-Key`, permiso `listas.reintentar_fuentes`, que dan `acceso_clientes`,
-    `acceso_proveedores` y `listas_revisor`): admite una recarga (`origen = "portal"`) desde el
-    primer día. La clave de idempotencia es `reintento-fuentes:<id previa>:<clave>` y la consulta
+    `acceso_proveedores` y `listas_revisor`): admite una recarga (`origen = "portal"`) una vez
+    terminado el plazo de Tusdatos (`recarga_proveedor_hasta`: cierre de la consulta original más
+    `LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR`, 72 horas; antes, 409 y el detalle lo da no disponible
+    con su motivo; decisión del 2026-12-02). La clave de idempotencia es `reintento-fuentes:<id previa>:<clave>` y la consulta
     queda a nombre de quien la pidió (`admitir_recuperacion(…, solicitante, clave)`). Se rechaza
     con 409 si la consulta no tiene fuentes pendientes, se hizo en otro ambiente, hay otra
-    consulta de ese documento en curso o más reciente, o ya se usaron las 3 recargas. El detalle
+    consulta de ese documento en curso o más reciente, ya se usaron las 3 recargas o Tusdatos
+    todavía está en su plazo (`_motivo_sin_reintento`, mismo orden en el detalle y en la petición). El detalle
     de la consulta devuelve `reintento_fuentes` (`disponible`, `motivo`, `fuentes_pendientes`,
     `recargas_usadas`, `recargas_maximas`, `recarga_proveedor_hasta`) y la disponibilidad,
     `reintentar_fuentes`. Las demás modalidades declaran `admite_reintento_fuentes = False`.
@@ -861,7 +867,7 @@ versionado):
 | T01 | Primer formato: OFAC Advanced XML/ZIP con XSD fijado; Enhanced no se presume compatible | 2026-11-04 | Vigente |
 | T02 | PostgreSQL como autoridad de versiones e historial; sin motor de búsqueda externo | 2026-11-04 | Vigente |
 | T03 | Lotes con checkpoint y número de control; activación idempotente; cierre recuperable | 2026-11-04 | Vigente |
-| T06 | Tusdatos: lo incompleto se recupera después del cierre solo si es gratis (`/api/retry`, PDF, capturas); cada recarga es una consulta nueva enlazada (`consulta_previa_id`). Desde el 2026-12-01: sin recarga durante la consulta, Tusdatos recarga sola 3 días, el sistema los días 3, 5 y 6, y el portal cuando alguien lo pida; máximo 3 recargas por reporte entre todos | 2026-11-13 (ajustada 2026-12-01) | Vigente |
+| T06 | Tusdatos: lo incompleto se recupera después del cierre solo si es gratis (`/api/retry`, PDF, capturas); cada recarga es una consulta nueva enlazada (`consulta_previa_id`). Desde el 2026-12-01: sin recarga durante la consulta, Tusdatos recarga sola 3 días, el sistema a las horas 72, 96 y 120, y el portal desde la hora 72 (2026-12-02); máximo 3 recargas por reporte entre todos | 2026-11-13 (ajustada 2026-12-01) | Vigente |
 | T05 | Contrato común con dobles de prueba; sin llamadas ni credenciales externas en la primera entrega | 2026-11-04 | Cumplida; el adaptador de Tusdatos se agregó después (sección 11) |
 | — | Producción permanece deshabilitada | 2026-11-04 | **Sustituida** el 2026-11-27 (producción admite Tusdatos) y el 2026-11-30 (producción usa el sandbox) |
 | T07 | Sandbox y servicio real de Tusdatos no se mezclan: la reutilización, la ejecución y la recuperación solo actúan dentro del ambiente fijado en el manifiesto; el portal y la constancia marcan las consultas de prueba | 2026-11-30 | Implementada; en staging desde el 2026-11-30, producción pendiente |

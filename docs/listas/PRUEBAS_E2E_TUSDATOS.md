@@ -14,7 +14,7 @@ Cómo leer este documento:
 
 Última ejecución: **2026-12-01**, rama `feature/tusdatos-recargas-y-cidob` (sin commit), sobre
 `dev` (`771634c`): CIDOB vuelve a las consultas, sin recarga durante la consulta, recargas los
-días 3, 5 y 6, y botón «Reintentar fuentes pendientes».
+horas 72, 96 y 120, y botón «Reintentar fuentes pendientes» (desde la hora 72, desde el 2026-12-02).
 
 ## Niveles de prueba
 
@@ -35,7 +35,7 @@ son los de prueba que publica Tusdatos; el sandbox no tiene datos de nadie real.
 |---|---|---|---|---|
 | E1 | CC 111, expedición 2014-12-01 | «Generar reporte» | Completada, «Candidatos para revisión humana», registros en 12 fuentes (con CIDOB), capturas, constancia, **marca «PRUEBA (sandbox)»**, sin PDF oficial (el sandbox no lo entrega) | ✅ Completada, con candidatos en 12 fuentes y constancia. Ambiente `sandbox`. Sin PDF |
 | E2 | CC 112 | «Generar reporte» | Completada, «Sin candidatos en las fuentes consultadas», marca de prueba | ✅ Completada, sin candidatos, 6 capturas. Titular según Tusdatos: «MIGUEL FERNANDO PEREZ GOMEZ» |
-| E3 | CC 113 | «Generar reporte» | No concluyente: fuentes no consultadas; **no** recarga durante la consulta; aviso que explica los 3 días de Tusdatos y las recargas de los días 3, 5 y 6; botón «Reintentar fuentes pendientes» | ✅ Fallida, no concluyente, código `FUENTES_NO_CONSULTADAS`, 12 fuentes no consultadas, sin `/api/retry` |
+| E3 | CC 113 | «Generar reporte» | No concluyente: fuentes no consultadas; **no** recarga durante la consulta; aviso que explica las 72 horas de Tusdatos y las recargas de los días 4, 5 y 6; botón «Reintentar fuentes pendientes» | ✅ Fallida, no concluyente, código `FUENTES_NO_CONSULTADAS`, 12 fuentes no consultadas, sin `/api/retry` |
 | E4 | NIT 900.000.152-1 (con dígito de verificación) | «Generar reporte» | Envía «900000152» (sin puntos ni dígito); completada; sin PDF. Consultar después «900000152» en el mismo expediente reutiliza esta consulta | ✅ Completada, sin candidatos, 3 capturas (ONU, OFAC y Procuraduría). Sin PDF |
 | E5 | CE 960696, expedición 2001-11-01 | «Generar reporte» | Indeterminada: «Tusdatos no entregó el reporte…»; sin fuentes ni PDF; «Historial de eventos»: registrada, enviada al proveedor, terminó sin resultado (`REPORTE_NO_ENTREGADO`) | ✅ Indeterminada, `REPORTE_NO_ENTREGADO`, sin fuentes |
 | E6 | Pasaporte 381310014, «JUAN PEREZ PEREZ» | «Generar reporte» | Igual que E5 | ✅ Igual que E5 |
@@ -50,7 +50,7 @@ Estos 12 escenarios también corren con respuestas grabadas (`test_externo_tusda
 con los de fallas que el sandbox no produce a pedido: sin red, caída del trabajador al lanzar,
 plazo de 15 minutos, fuentes caídas (que ya no impiden consultar), créditos y seguimiento de
 fuentes pendientes después del cierre: actualización cuando Tusdatos completa su reporte (con el
-aviso de hallazgo nuevo), ninguna recarga los primeros 3 días, recargas los días 3, 5 y 6, lectura
+aviso de hallazgo nuevo), ninguna recarga las primeras 72 horas, recargas a las 72, 96 y 120 horas, lectura
 del día 7 y fin del seguimiento.
 
 ### «Reintentar fuentes pendientes» (respuestas grabadas, 2026-12-01)
@@ -60,9 +60,10 @@ corren con respuestas grabadas (`test_externo_tusdatos.py`).
 
 | # | Situación | Qué debe pasar | Resultado |
 |---|---|---|---|
-| R1 | CC con todas las fuentes pendientes, primer día | El detalle ofrece el botón, dice hasta cuándo recarga Tusdatos (cierre + 3 días) y «van 0 de 3». Al pulsarlo: `/api/retry` sobre el mismo reporte, ningún `launch`, consulta enlazada a nombre de quien la pidió, aviso «Recarga pedida desde el portal…», historial «reintento pedido en el portal» | ✅ |
+| R0 | CC con todas las fuentes pendientes, antes de la hora 72 | El botón aparece deshabilitado con «Tusdatos está reintentando estas fuentes por su cuenta cada 15 minutos…» y la fecha (cierre + 72 h); la petición responde 409; ninguna llamada a Tusdatos | ✅ (2026-12-02) |
+| R1 | CC con todas las fuentes pendientes, desde la hora 72 | El detalle ofrece el botón y «van 0 de 3». Al pulsarlo: `/api/retry` sobre el mismo reporte, ningún `launch`, consulta enlazada a nombre de quien la pidió, aviso «Recarga pedida desde el portal…», historial «reintento pedido en el portal» | ✅ |
 | R2 | Doble clic (misma clave) y otro clic mientras la recarga está en curso | La misma recarga; el segundo clic responde 409 «en curso» | ✅ |
-| R3 | Dos reintentos desde el portal el primer día y luego el seguimiento automático | El seguimiento solo pide la tercera (día 6); después el botón queda deshabilitado: «Ya se pidieron las 3 recargas» | ✅ |
+| R3 | Recarga automática a la hora 72, un reintento desde el portal a la ~74 y luego el seguimiento | El seguimiento ya no pide la de la hora 96 (van 2) y solo pide la tercera, a la 120; después el botón queda deshabilitado: «Ya se pidieron las 3 recargas» | ✅ |
 | R4 | Consulta completa; usuario sin el permiso; acceso del otro tipo de contraparte | 409; 403; 404. Ninguna llamada a Tusdatos | ✅ |
 | R5 | Consulta del sandbox después de pasar al servicio real | No se ofrece: «otro ambiente». Ninguna llamada | ✅ |
 | R6 | Recargas de versiones anteriores (sin `modo` ni `origen`) | Cuentan dentro de las 3 | ✅ |
