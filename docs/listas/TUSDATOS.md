@@ -275,28 +275,36 @@ guardar las propias para después.
    - Si alguna fuente pendiente ya llegó, crea una **actualización**: una consulta nueva
      enlazada a la anterior, marcada «actualizada por Tusdatos» en el historial, con el reporte
      completado, el PDF y las capturas. No vuelve a consultar ni gasta crédito.
-   - Si no llegó nada: durante las primeras **72 horas** (`LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR`,
-     3 días) **solo lee**, porque Tusdatos está recargando. Después pide él la recarga
-     (`/api/retry`) una vez por día, a las **72, 96 y 120 horas** del cierre (inicio de los días
-     4, 5 y 6), si las fuentes no están caídas (si lo están, lo intenta en la siguiente lectura).
-     Cada recarga queda en el historial como «recarga automática».
+   - Si no llegó nada, espera a la lectura siguiente. **El sistema no pide recargas por su cuenta**
+     (decisión del 2026-12-02): las primeras **72 horas** (`LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR`,
+     3 días) Tusdatos reintenta cada 15 minutos; después, las recargas las pide el equipo.
    - Si una fuente que estaba pendiente llega **con registros**, la actualización trae el
      aviso destacado «Hallazgo nuevo por recarga de Tusdatos» y el historial la marca
      **«HALLAZGO NUEVO: requiere revisión»**. Hay que revisarla aunque la consulta anterior
      ya se haya revisado. Por ahora el aviso solo está en el portal, no se envía correo.
 3. **«Reintentar fuentes pendientes»** (portal, **desde la hora 72**; decisión del 2026-12-02).
-   Las primeras 72 horas son de Tusdatos: el botón aparece deshabilitado («Tusdatos todavía está
-   reintentando estas fuentes por su cuenta…») y el servidor rechaza la petición. Después, quien
-   tiene acceso al expediente puede adelantar la recarga siguiente sin esperar a la automática.
-   No es una consulta nueva ni gasta crédito (eso es «Forzar actualización»). El portal explica
-   hasta cuándo recarga Tusdatos sola y cuántas recargas quedan. La recarga queda a nombre de quien la pidió y el
-   historial la marca «reintento pedido en el portal». No se puede pedir si la consulta se hizo
-   en otro ambiente de Tusdatos, si hay otra consulta de ese documento en curso o más reciente
-   (se pide desde esa), o si ya se usaron las 3 recargas.
-4. **Máximo 3 recargas por reporte de Tusdatos**, sumando las automáticas y las del portal. El
-   botón adelanta la siguiente: si alguien la pide entre la hora 72 y la 96, el seguimiento ya no
-   pide la de la hora 96 (van 2) y solo pide la tercera, a la hora 120. Las recargas que Tusdatos
-   rechazó también cuentan: cada una fue un intento.
+   Las primeras 72 horas son de Tusdatos: el botón aparece deshabilitado («Tusdatos está
+   reintentando estas fuentes por su cuenta cada 15 minutos…») y el servidor rechaza la petición.
+   Después, quien tiene acceso al expediente pide la recarga (`/api/retry`) **cuando lo necesite**:
+   - **Sin máximo de recargas**: el equipo no se queda sin forma de recuperar lo pendiente.
+   - **30 minutos entre dos recargas de la misma persona consultada** (el mismo documento en el
+     expediente). Cada persona del expediente tiene su propia espera: recargar a una no bloquea a
+     las demás. El botón dice desde qué hora se puede pedir la siguiente.
+   - **Si Tusdatos informa caídas todas las fuentes pendientes** (`sources/status`), no se pide la
+     recarga (no serviría) y tampoco empieza la espera; el mensaje dice cuáles siguen caídas. En
+     el sandbox el estado de las fuentes no se consulta.
+   - Una a la vez por persona, y un doble clic no crea dos recargas.
+
+   No es una consulta nueva ni gasta crédito (eso es «Forzar actualización»). Una recarga sola
+   reintenta todas las fuentes pendientes de esa persona. Queda a nombre de quien la pidió y el
+   historial la marca «reintento pedido en el portal»; al terminar se lee sola y, si algo llegó,
+   trae el resultado (y «HALLAZGO NUEVO» si llegó con registros). Si Tusdatos la rechaza, el
+   mensaje lo dice y se puede volver a pedir pasada la espera. También después del día 7. No se
+   puede pedir si la consulta se hizo en otro ambiente de Tusdatos o si hay otra consulta de ese
+   documento en curso o más reciente (se pide desde esa).
+4. Las recargas automáticas que el sistema pidió entre el 2026-12-01 y el 2026-12-02 (y antes, la
+   recarga inmediata) quedan en el historial como «recarga automática» y cuentan como recargas
+   pedidas para esa persona.
 5. **PDF y capturas que no llegaron** antes del cierre: se vuelven a pedir a los 10
    minutos, a la hora y a las 4 horas, y se suman como evidencia a la misma consulta. Las
    capturas solo se vuelven a pedir si no se alcanzaron a pedir; si Tusdatos dijo que no
@@ -413,8 +421,8 @@ Mientras no estén por escrito, se tratan como probables, no como seguras.
 - Si `/api/retry` tiene un límite de veces por reporte, un tiempo mínimo entre uno y otro
   o deja de servir pasado un tiempo. La documentación no pone ninguno, pero tampoco dice
   que no existan, y documenta un 400 sin explicar cuándo sale. Por eso el sistema se pone
-  su propio límite (tres recargas por reporte, sumando las del portal) y el seguimiento deja de
-  insistir si Tusdatos responde con error.
+  una espera de 30 minutos entre recargas de la misma persona, sin máximo (2026-12-02), y no insiste
+  solo si Tusdatos responde con error: la recarga siguiente la pide el equipo.
 - ~~Cómo funcionan los «auto reintentos» del plan~~. Resuelto con el artículo de ayuda
   «Recarga de fuentes indisponibles» (ver
   [«Lo que quedó incompleto se recupera solo»](#lo-que-quedó-incompleto-se-recupera-solo)):
@@ -523,7 +531,7 @@ Pasos el día de la compra, sin desarrollo:
   probar con el servicio real. En staging, «Reintentar fuentes pendientes» siempre termina en
   «Tusdatos no admitió la recarga».
 - La recarga automática de Tusdatos (3 días, Cumplimiento 360), la actualización que crea el
-  sistema al releer el reporte y las recargas de las horas 72, 96 y 120: probadas solo con respuestas
+  sistema al releer el reporte y las recargas pedidas desde el portal: probadas solo con respuestas
   grabadas. Con el servicio real, ver una consulta con una fuente pendiente que Tusdatos complete en
   sus 72 horas y otra que se complete con una recarga del sistema.
 - El aviso «HALLAZGO NUEVO: requiere revisión» solo se ve en el portal. Si hace falta

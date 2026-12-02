@@ -14,7 +14,7 @@ Cómo leer este documento:
 
 Última ejecución: **2026-12-01**, rama `feature/tusdatos-recargas-y-cidob` (sin commit), sobre
 `dev` (`771634c`): CIDOB vuelve a las consultas, sin recarga durante la consulta, recargas los
-horas 72, 96 y 120, y botón «Reintentar fuentes pendientes» (desde la hora 72, desde el 2026-12-02).
+y botón «Reintentar fuentes pendientes» desde la hora 72; desde el 2026-12-02, sin recargas automáticas, sin máximo y con 30 minutos entre recargas de la misma persona.
 
 ## Niveles de prueba
 
@@ -50,7 +50,7 @@ Estos 12 escenarios también corren con respuestas grabadas (`test_externo_tusda
 con los de fallas que el sandbox no produce a pedido: sin red, caída del trabajador al lanzar,
 plazo de 15 minutos, fuentes caídas (que ya no impiden consultar), créditos y seguimiento de
 fuentes pendientes después del cierre: actualización cuando Tusdatos completa su reporte (con el
-aviso de hallazgo nuevo), ninguna recarga las primeras 72 horas, recargas a las 72, 96 y 120 horas, lectura
+aviso de hallazgo nuevo), ninguna recarga del sistema (solo relecturas), lectura
 del día 7 y fin del seguimiento.
 
 ### «Reintentar fuentes pendientes» (respuestas grabadas, 2026-12-01)
@@ -63,7 +63,8 @@ corren con respuestas grabadas (`test_externo_tusdatos.py`).
 | R0 | CC con todas las fuentes pendientes, antes de la hora 72 | El botón aparece deshabilitado con «Tusdatos está reintentando estas fuentes por su cuenta cada 15 minutos…» y la fecha (cierre + 72 h); la petición responde 409; ninguna llamada a Tusdatos | ✅ (2026-12-02) |
 | R1 | CC con todas las fuentes pendientes, desde la hora 72 | El detalle ofrece el botón y «van 0 de 3». Al pulsarlo: `/api/retry` sobre el mismo reporte, ningún `launch`, consulta enlazada a nombre de quien la pidió, aviso «Recarga pedida desde el portal…», historial «reintento pedido en el portal» | ✅ |
 | R2 | Doble clic (misma clave) y otro clic mientras la recarga está en curso | La misma recarga; el segundo clic responde 409 «en curso» | ✅ |
-| R3 | Recarga automática a la hora 72, un reintento desde el portal a la ~74 y luego el seguimiento | El seguimiento ya no pide la de la hora 96 (van 2) y solo pide la tercera, a la 120; después el botón queda deshabilitado: «Ya se pidieron las 3 recargas» | ✅ |
+| R3 | Cinco recargas de la misma persona, cada 30 minutos, y otra persona del expediente | Ninguna se rechaza por cantidad; pedir enseguida responde 409 «podrá pedir otra desde…»; la otra persona no espera | ✅ (2026-12-02) |
+| R4b | Tusdatos informa caídas todas las fuentes pendientes | 409 «siguen caídas o en mantenimiento»; no se envía ni empieza la espera; en cuanto vuelve una, se puede pedir | ✅ (2026-12-02) |
 | R4 | Consulta completa; usuario sin el permiso; acceso del otro tipo de contraparte | 409; 403; 404. Ninguna llamada a Tusdatos | ✅ |
 | R5 | Consulta del sandbox después de pasar al servicio real | No se ofrece: «otro ambiente». Ninguna llamada | ✅ |
 | R6 | Recargas de versiones anteriores (sin `modo` ni `origen`) | Cuentan dentro de las 3 | ✅ |
