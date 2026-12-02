@@ -6,19 +6,18 @@ ambiente actual, y en cada una:
 
 - Evidencia tardía: vuelve a pedir el PDF y las capturas que no llegaron antes del cierre,
   10 min, 1 h y 4 h después, y las suma a la misma consulta.
-- Seguimiento de fuentes pendientes. Tusdatos recarga sola y sin costo las fuentes indisponibles
-  durante los primeros días (3, `dias_recarga_proveedor`) y completa el mismo reporte, PDF
-  incluido; después, la recarga la pide el cliente («Recarga de fuentes indisponibles»,
-  https://tusdatos-ayuda.freshdesk.com/support/solutions/articles/151000031728, y respuesta de
-  Tusdatos del 2026-12-01). A 1 h, 6 h, 24 h y luego una vez al día se relee el reporte:
-  - si alguna fuente pendiente ya llegó, se admite una actualización (`RELECTURA`);
-  - si no, y ya pasaron los días de Tusdatos, una recarga (`RECARGA`, `/api/retry`) en los días
-    que fija `dias_de_recarga` (horas 72, 96 y 120 con los valores por defecto), si las fuentes
-    están operativas.
+- Seguimiento de fuentes pendientes. Tusdatos reintenta sola y sin costo las fuentes indisponibles
+  cada 15 minutos durante las primeras 72 horas (`dias_recarga_proveedor`), también en consultas
+  por API, y completa el mismo reporte, PDF incluido («Recarga de fuentes indisponibles»,
+  https://tusdatos-ayuda.freshdesk.com/support/solutions/articles/151000031728, y respuestas de
+  Tusdatos del 2026-12-01 y 2026-12-02). A 1 h, 6 h, 24 h y luego una vez al día se relee el
+  reporte; si alguna fuente pendiente ya llegó, se admite una actualización (`RELECTURA`). El
+  sistema no pide recargas por su cuenta (decisión del 2026-12-02).
 
-Además, quien revisa puede pedir una recarga desde el portal («Reintentar fuentes pendientes»,
-`solicitar_reintento`) una vez terminado el plazo en que recarga Tusdatos (las primeras 72 horas). Las del seguimiento y las del portal
-comparten un máximo de `MAX_RECARGAS` por reporte de Tusdatos.
+Después de esas 72 horas, quien revisa pide las recargas desde el portal («Reintentar fuentes
+pendientes», `solicitar_reintento`, `/api/retry`): sin máximo, con `ESPERA_ENTRE_RECARGAS` entre una
+y otra para cada persona consultada (el mismo documento en el expediente), y sin enviarla si
+Tusdatos informa caídas todas las fuentes pendientes.
 
 Cada actualización o recarga es una consulta nueva enlazada a la anterior
 (`consulta_previa_id`): la cerrada no se toca. Este módulo es el dueño del formato de
@@ -37,16 +36,18 @@ from services.listas.salud_proveedor_externo import VIGENCIA_SALUD_RECARGA
 
 # PDF y capturas que no llegaron antes del cierre: se vuelven a pedir estas veces.
 ESPERAS_RECUPERACION = (timedelta(minutes=10), timedelta(hours=1), timedelta(hours=4))
-# Recargas (/api/retry) por reporte de Tusdatos, sumando las del seguimiento y las pedidas en el portal.
-MAX_RECARGAS = 3
+# Entre dos recargas (/api/retry) pedidas desde el portal para la misma persona consultada. Evita pedidos
+# repetidos sin limitar la recuperación: no hay máximo de recargas (decisión del 2026-12-02).
+ESPERA_ENTRE_RECARGAS = timedelta(minutes=30)
 # Cada cuánto reintenta Tusdatos, por su cuenta, las fuentes pendientes durante sus días de recarga
 # (confirmado por Tusdatos el 2026-12-02, también para consultas por API). Solo se usa para explicarlo.
 MINUTOS_REINTENTO_PROVEEDOR = 15
 # Margen de la ventana de seguimiento: la lectura diaria que cae justo al cumplirse los días (la del
-# día 7, o la de 48 h después de la recarga de la hora 120) llega unos minutos tarde y sin él nunca se haría.
+# día 7) llega unos minutos tarde y sin él nunca se haría.
 MARGEN_ULTIMA_LECTURA = timedelta(hours=1)
 RELECTURA, RECARGA = "relectura", "recarga"  # Modos de una consulta que completa otra (manifiesto.recupera.modo).
-SEGUIMIENTO, PORTAL = "seguimiento", "portal"  # Quién pidió la recarga (manifiesto.recupera.origen).
+# Quién la pidió (manifiesto.recupera.origen): el seguimiento (relecturas, y recargas hasta el 2026-12-02) o el portal.
+SEGUIMIENTO, PORTAL = "seguimiento", "portal"
 EVENTO_SEGUIMIENTO = "SEGUIMIENTO_FUENTES_REVISADO"
 SIN_FUENTES_PENDIENTES = "Esta consulta no tiene fuentes pendientes que Tusdatos pueda recargar"
 registro = logging.getLogger(__name__)
@@ -84,9 +85,8 @@ class ConsultaCerrada:
 @dataclass(frozen=True)
 class Posteriores:
     """Consultas más nuevas del mismo documento en el expediente."""
-    vigente: bool            # Alguna sigue el caso (actualización, recarga o una consulta del usuario).
-    en_curso: bool           # Alguna todavía no termina.
-    recarga_rechazada: bool  # Tusdatos rechazó una recarga de este reporte.
+    vigente: bool   # Alguna sigue el caso (actualización, recarga o una consulta del usuario).
+    en_curso: bool  # Alguna todavía no termina.
 
 
 # ── Formato de `manifiesto.recupera` ────────────────────────────────────────
@@ -107,20 +107,19 @@ def aviso_recuperacion(consulta) -> str | None:
     if recupera.get("modo") == RELECTURA:
         return (f"Actualización de la consulta {recupera.get('consulta_id')}: Tusdatos completó en su reporte "
                 "fuentes que estaban pendientes. No se volvió a consultar ni se gastó crédito")
+    # Las recargas sin origen o del seguimiento son anteriores al 2026-12-02, cuando el sistema también las pedía.
     quien = "pedida desde el portal" if recupera.get("origen") == PORTAL else "automática"
-    return (f"Recarga {quien} de la consulta {recupera.get('consulta_id')} (recarga {recupera.get('recargas') or recupera.get('intento')} "
-            f"de {MAX_RECARGAS} de este reporte): se pidió a Tusdatos volver a consultar las fuentes pendientes. "
-            "No se gastó crédito")
+    return (f"Recarga {quien} de la consulta {recupera.get('consulta_id')}: se pidió a Tusdatos volver a consultar "
+            "las fuentes pendientes. No se gastó crédito")
 
 
-def _manifiesto_recuperacion(cerrada: ConsultaCerrada, modo: str, recargas: int, origen: str) -> dict:
-    """Manifiesto de la consulta que completa a `cerrada`. `recargas`: en una recarga, cuál es entre las del
-    reporte (1 a `MAX_RECARGAS`); en una relectura, cuántas se habían pedido."""
+def _manifiesto_recuperacion(cerrada: ConsultaCerrada, modo: str, origen: str) -> dict:
+    """Manifiesto de la consulta que completa a `cerrada` (una relectura o una recarga)."""
     recupera = cerrada.manifiesto.get("recupera") or {}
     validado = (cerrada.resultado or {}).get("documento_validado")
     return {**cerrada.manifiesto, "forzar": False, "recupera": {
         "consulta_id": str(cerrada.id), "reporte_id": cerrada.reporte_id,
-        "intento": int(recupera.get("intento") or 0) + 1, "modo": modo, "origen": origen, "recargas": recargas,
+        "intento": int(recupera.get("intento") or 0) + 1, "modo": modo, "origen": origen,
         "desde": cerrada.inicio_seguimiento.isoformat(), "pendientes": sorted(cerrada.fuentes_pendientes),
         "validado": validado if isinstance(validado, bool) else None}}
 
@@ -145,45 +144,19 @@ def ventana_seguimiento(configuracion) -> timedelta:
     return timedelta(days=configuracion.dias_seguimiento) + MARGEN_ULTIMA_LECTURA
 
 
-def dias_de_recarga(dia_inicial: int, dias_seguimiento: int) -> tuple[int, ...]:
-    """Días cumplidos desde el cierre de la consulta original en que el seguimiento puede pedir una recarga.
-
-    Hasta `dia_inicial` recarga Tusdatos sola. Desde ahí, una por día, `MAX_RECARGAS` en total, sin
-    pasar del penúltimo día del seguimiento, para que la última lectura alcance a ver la última recarga.
-    Con 3 y 7: 3, 4 y 5 días cumplidos (horas 72, 96 y 120: el inicio de los días 4, 5 y 6)."""
-    return tuple(d for d in range(dia_inicial, dia_inicial + MAX_RECARGAS) if d < dias_seguimiento)
-
-
-def _dias_de_recarga(configuracion) -> tuple[int, ...]:
-    return dias_de_recarga(getattr(configuracion, "dias_recarga_proveedor", 0), configuracion.dias_seguimiento)
-
-
-def recargas_permitidas(configuracion, transcurrido: timedelta) -> int:
-    """Cuántas recargas puede haber pedido ya el seguimiento, contando las del portal, a esta altura."""
-    return sum(1 for dia in _dias_de_recarga(configuracion) if transcurrido >= timedelta(days=dia))
-
-
 def explicar_seguimiento(configuracion) -> str | None:
     """Qué pasará con las fuentes pendientes de una consulta, para avisarlo a quien revisa; None sin seguimiento."""
     if not getattr(configuracion, "recuperar", False):
         return None
-    propios = getattr(configuracion, "dias_recarga_proveedor", 0)
-    recargas = _dias_de_recarga(configuracion)
+    horas = getattr(configuracion, "dias_recarga_proveedor", 0) * 24
+    espera = int(ESPERA_ENTRE_RECARGAS.total_seconds() // 60)
     partes = [f"Tusdatos las reintenta sola, cada {MINUTOS_REINTENTO_PROVEEDOR} minutos y sin costo, durante las "
-              f"primeras {propios * 24} horas." if propios else "",
+              f"primeras {horas} horas." if horas else "",
               f"El sistema revisará el reporte durante {configuracion.dias_seguimiento} días y, si se completan, "
               "creará una actualización enlazada a esta consulta.",
-              f"Si siguen pendientes, pedirá a Tusdatos una recarga, también sin costo, los días "
-              f"{_enumerar(d + 1 for d in recargas)} (a las {_enumerar(d * 24 for d in recargas)} horas del cierre)."
-              if recargas else "",
-              (f"Desde la hora {propios * 24} también" if propios else "También") + " puede pedirla con «Reintentar "
-              f"fuentes pendientes» (máximo {MAX_RECARGAS} recargas por reporte)."]
+              (f"Desde la hora {horas} puede" if horas else "Puede") + " pedir una recarga, también sin costo, con "
+              f"«Reintentar fuentes pendientes» (una cada {espera} minutos por persona consultada)."]
     return " ".join(p for p in partes if p)
-
-
-def _enumerar(numeros) -> str:
-    textos = [str(n) for n in numeros]
-    return textos[0] if len(textos) == 1 else ", ".join(textos[:-1]) + " y " + textos[-1]
 
 
 # ── Revisión de consultas cerradas ──────────────────────────────────────────
@@ -280,11 +253,11 @@ def _recuperar_evidencia(modalidad, trabajador, cerrada):
 
 
 def _seguir_pendientes(modalidad, trabajador, cerrada):
-    """Sigue el reporte de una consulta que cerró con fuentes pendientes, si ya toca.
+    """Relee el reporte de una consulta que cerró con fuentes pendientes, si ya toca.
 
-    Leer el reporte es gratis. Si alguna fuente pendiente ya llegó, se admite una actualización
-    que relee el reporte. Si no, y ya terminaron los días en que Tusdatos recarga sola, se pide
-    la recarga (`/api/retry`) en los días que tocan, si las fuentes están operativas.
+    Leer el reporte es gratis. Si alguna fuente pendiente ya llegó (porque Tusdatos la reintentó o
+    por una recarga pedida desde el portal), se admite una actualización que relee el reporte. Si
+    no, se espera al próximo turno: el sistema no pide recargas por su cuenta.
     """
     from infrastructure.listas.tusdatos.adaptador import fuentes_con_error
     from infrastructure.listas.tusdatos.errores import ErrorTusdatos
@@ -294,99 +267,66 @@ def _seguir_pendientes(modalidad, trabajador, cerrada):
     entorno = trabajador.politica.entorno
     configuracion = modalidad.cliente(entorno).configuracion
     repositorio = trabajador.repositorio
-    desde = cerrada.inicio_seguimiento
-    if repositorio.reloj() > desde + ventana_seguimiento(configuracion):
+    if repositorio.reloj() > cerrada.inicio_seguimiento + ventana_seguimiento(configuracion):
         return
     documento = documento_de(cerrada.criterio)
     with trabajador.sesiones() as sesion:
-        posteriores = _posteriores(modalidad, sesion, cerrada, documento)
-    if posteriores.vigente:
-        return  # La sigue la consulta más nueva de ese documento (su actualización o una del usuario).
+        if _posteriores(modalidad, sesion, cerrada, documento).vigente:
+            return  # La sigue la consulta más nueva de ese documento (su actualización o una del usuario).
     turno = repositorio.reclamar_reintento_evidencia(cerrada.id, esperas_seguimiento(configuracion.dias_seguimiento),
                                                      evento=EVENTO_SEGUIMIENTO)
     if turno is None:
         return
-    cliente = modalidad.cliente(entorno)
     try:
-        reporte = cliente.reporte(cerrada.reporte_id)
+        reporte = modalidad.cliente(entorno).reporte(cerrada.reporte_id)
     except ErrorTusdatos:
         return  # Se vuelve a intentar en el próximo turno.
-    if pendientes - fuentes_con_error(reporte.datos, pendientes):
-        modo, limite = RELECTURA, None
-    else:
-        limite = recargas_permitidas(configuracion, repositorio.reloj() - desde)
-        if posteriores.recarga_rechazada or not _quedan_recargas(modalidad, trabajador.sesiones, cerrada, limite):
-            return  # Aún recarga Tusdatos, no toca todavía o Tusdatos ya rechazó una recarga de este reporte.
-        if modalidad.salud.codigos_caidos(entorno, pendientes, VIGENCIA_SALUD_RECARGA):
-            return  # Siguen caídas: recargar no serviría. Se mira en el próximo turno.
-        modo = RECARGA
+    if not pendientes - fuentes_con_error(reporte.datos, pendientes):
+        return  # Siguen pendientes: se mira en el próximo turno.
     with trabajador.sesiones.begin() as sesion:
-        _bloquear(sesion, cerrada, documento)
+        bloquear_documento(sesion, cerrada.expediente_id, documento)
         if _posteriores(modalidad, sesion, cerrada, documento).vigente:
             return  # Ya hay una consulta más nueva de ese documento (otra actualización o una del usuario).
-        usadas = recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id)
-        if modo == RECARGA and usadas >= limite:
-            return  # Mientras tanto se pidió otra (por ejemplo, desde el portal).
         nueva = repositorio.admitir_recuperacion(
-            cerrada.id, _manifiesto_recuperacion(cerrada, modo, usadas + (modo == RECARGA), SEGUIMIENTO),
+            cerrada.id, _manifiesto_recuperacion(cerrada, RELECTURA, SEGUIMIENTO),
             sesion_actual=sesion, version_resultado=VERSION_CONTRATO_TUSDATOS, turno=turno)
     if nueva:
-        registro.info("Tusdatos: %s %s de la consulta %s", "actualización" if modo == RELECTURA else "recarga",
-                      nueva, cerrada.id)
-
-
-def _quedan_recargas(modalidad, sesiones, cerrada, limite) -> bool:
-    with sesiones() as sesion:
-        return recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id) < limite
+        registro.info("Tusdatos: actualización %s de la consulta %s", nueva, cerrada.id)
 
 
 def _posteriores(modalidad, sesion, cerrada, documento) -> Posteriores:
     """Consultas más nuevas del mismo documento en el expediente.
 
     Una recuperación que terminó sin resultado (Tusdatos rechazó la recarga, o no se pudo releer
-    el reporte) no reemplaza a la consulta que intentaba completar: el seguimiento sigue con esta.
-    Si fue una recarga, el seguimiento no la vuelve a pedir."""
+    el reporte) no reemplaza a la consulta que intentaba completar: el seguimiento sigue con esta."""
     from sqlalchemy import select
     from infrastructure.persistencia.modelos_listas import ConsultaLista
     filas = sesion.execute(select(ConsultaLista.criterio_original, ConsultaLista.consulta_previa_id, ConsultaLista.estado,
-                                  ConsultaLista.resultado, ConsultaLista.manifiesto).where(
+                                  ConsultaLista.resultado).where(
         ConsultaLista.expediente_id == cerrada.expediente_id, ConsultaLista.implementacion == modalidad.implementacion,
         ConsultaLista.creado_en > cerrada.creado_en, ConsultaLista.id != cerrada.id))
-    vigente = en_curso = rechazada = False
+    vigente = en_curso = False
     for fila in filas:
         if documento_de(fila.criterio_original) != documento:
             continue
-        if fila.consulta_previa_id and fila.resultado is None and fila.estado in {"FALLIDA", "INDETERMINADA"}:
-            rechazada = rechazada or ((fila.manifiesto or {}).get("recupera") or {}).get("modo") != RELECTURA
-        else:
+        if not (fila.consulta_previa_id and fila.resultado is None and fila.estado in {"FALLIDA", "INDETERMINADA"}):
             vigente = True
             en_curso = en_curso or fila.estado in {"PENDIENTE", "EN_CURSO"}
-    return Posteriores(vigente=vigente, en_curso=en_curso, recarga_rechazada=rechazada)
+    return Posteriores(vigente=vigente, en_curso=en_curso)
 
 
-def recargas_del_reporte(sesion, implementacion, reporte_id) -> int:
-    """Recargas ya pedidas para este reporte de Tusdatos, por el seguimiento o desde el portal.
-
-    Cuenta las admitidas, terminen como terminen: cada una es un intento. Las relecturas no cuentan
-    (no le piden nada a Tusdatos). Las recargas anteriores al 2026-11-30 no llevan `modo`: son recargas."""
+def recargas_pedidas(modalidad, sesion, cerrada) -> list:
+    """Cuándo se pidieron recargas para esta persona consultada (el mismo documento en el expediente),
+    de la más antigua a la más reciente. Cuentan todas las enviadas, terminen como terminen; las
+    relecturas no (no le piden nada a Tusdatos). Las anteriores al 2026-11-30, sin `modo`, son recargas."""
     from sqlalchemy import select
     from infrastructure.persistencia.modelos_listas import ConsultaLista
-    manifiestos = sesion.scalars(select(ConsultaLista.manifiesto).where(
-        ConsultaLista.implementacion == implementacion, ConsultaLista.consulta_previa_id.is_not(None),
-        ConsultaLista.manifiesto["recupera"]["reporte_id"].as_string() == reporte_id))
-    return sum(1 for m in manifiestos if ((m or {}).get("recupera") or {}).get("modo") != RELECTURA)
-
-
-def _bloquear(sesion, cerrada, documento) -> None:
-    """Serializa, hasta el fin de la transacción, lo que se admite para ese documento y ese reporte.
-
-    El documento, dentro del expediente (una sola consulta más nueva); el reporte, en todos (el
-    máximo de recargas es por reporte). Siempre en este orden, para no bloquearse entre sí."""
-    from sqlalchemy import text
-    from services.listas.informes import calcular_huella
-    bloquear_documento(sesion, cerrada.expediente_id, documento)
-    clave = calcular_huella(["tusdatos-recargas", cerrada.reporte_id])
-    sesion.execute(text("SELECT pg_advisory_xact_lock(:clave)"), {"clave": int(clave[:15], 16)})
+    documento = documento_de(cerrada.criterio)
+    filas = sesion.execute(select(ConsultaLista.creado_en, ConsultaLista.criterio_original, ConsultaLista.manifiesto).where(
+        ConsultaLista.expediente_id == cerrada.expediente_id, ConsultaLista.implementacion == modalidad.implementacion,
+        ConsultaLista.consulta_previa_id.is_not(None)))
+    return sorted(f.creado_en for f in filas if documento_de(f.criterio_original) == documento
+                  and ((f.manifiesto or {}).get("recupera") or {}).get("modo") != RELECTURA)
 
 
 # ── «Reintentar fuentes pendientes» desde el portal ─────────────────────────
@@ -402,8 +342,24 @@ def recarga_proveedor_hasta(configuracion, cerrada):
     return cerrada.inicio_seguimiento + timedelta(days=propios) if propios else None
 
 
+def _nombres(cerrada, codigos) -> list[str]:
+    return [f.get("nombre") or f.get("codigo") for f in (cerrada.resultado or {}).get("fuentes") or ()
+            if f.get("codigo") in codigos]
+
+
+def _disponible_desde(modalidad, servicio, sesion, cerrada):
+    """Desde cuándo se puede pedir una recarga: al terminar el plazo de Tusdatos y, si ya se pidió una
+    para esta persona, `ESPERA_ENTRE_RECARGAS` después de la última. None si no hay que esperar nada."""
+    limites = [recarga_proveedor_hasta(modalidad.cliente(servicio.entorno).configuracion, cerrada)]
+    pedidas = recargas_pedidas(modalidad, sesion, cerrada)
+    if pedidas:
+        limites.append(pedidas[-1] + ESPERA_ENTRE_RECARGAS)
+    return max((l for l in limites if l), default=None)
+
+
 def _motivo_sin_reintento(modalidad, servicio, sesion, cerrada) -> str | None:
     """Por qué no se puede pedir ahora una recarga de esta consulta; None si se puede."""
+    from infrastructure.listas.tusdatos.cliente import HORA_COLOMBIA
     if ambiente_de(cerrada.manifiesto) != modalidad.ambiente_actual(servicio.entorno):
         return "La consulta se hizo con Tusdatos en otro ambiente (pruebas o servicio real): repítala"
     posteriores = _posteriores(modalidad, sesion, cerrada, documento_de(cerrada.criterio))
@@ -411,12 +367,15 @@ def _motivo_sin_reintento(modalidad, servicio, sesion, cerrada) -> str | None:
         return "Hay otra consulta de este documento en curso: espere a que termine"
     if posteriores.vigente:
         return "Hay una consulta más reciente de este documento: reintente desde esa"
-    if recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id) >= MAX_RECARGAS:
-        return f"Ya se pidieron las {MAX_RECARGAS} recargas permitidas para este reporte de Tusdatos"
     hasta = recarga_proveedor_hasta(modalidad.cliente(servicio.entorno).configuracion, cerrada)
-    if hasta and servicio.repositorio.reloj() < hasta:
+    ahora = servicio.repositorio.reloj()
+    if hasta and ahora < hasta:
         return (f"Tusdatos está reintentando estas fuentes por su cuenta cada {MINUTOS_REINTENTO_PROVEEDOR} minutos: "
                 "podrá pedir una recarga cuando termine ese plazo")
+    desde = _disponible_desde(modalidad, servicio, sesion, cerrada)
+    if desde and ahora < desde:
+        return (f"Ya se pidió una recarga para esta persona: podrá pedir otra desde las "
+                f"{desde.astimezone(HORA_COLOMBIA).strftime('%H:%M')}")
     return None
 
 
@@ -428,27 +387,28 @@ def estado_reintento(modalidad, servicio, consulta_id) -> dict | None:
         if cerrada is None or not cerrada.fuentes_pendientes:
             return None
         motivo = _motivo_sin_reintento(modalidad, servicio, sesion, cerrada)
-        usadas = recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id)
+        pedidas = recargas_pedidas(modalidad, sesion, cerrada)
+        desde = _disponible_desde(modalidad, servicio, sesion, cerrada)
     hasta = recarga_proveedor_hasta(modalidad.cliente(servicio.entorno).configuracion, cerrada)
-    nombres = [f.get("nombre") or f.get("codigo") for f in (cerrada.resultado or {}).get("fuentes") or ()
-               if f.get("codigo") in cerrada.fuentes_pendientes]
-    return {"disponible": motivo is None, "motivo": motivo, "fuentes_pendientes": nombres,
-            "recargas_usadas": usadas, "recargas_maximas": MAX_RECARGAS,
-            "recarga_proveedor_hasta": hasta.isoformat() if hasta else None}
+    return {"disponible": motivo is None, "motivo": motivo,
+            "fuentes_pendientes": _nombres(cerrada, cerrada.fuentes_pendientes), "recargas_pedidas": len(pedidas),
+            "recarga_proveedor_hasta": hasta.isoformat() if hasta else None,
+            "recarga_disponible_desde": desde.isoformat() if desde else None}
 
 
 def solicitar_reintento(modalidad, servicio, consulta_id, clave: str) -> Admision:
     """Recarga de las fuentes pendientes pedida por quien revisa: `/api/retry`, sin consulta nueva ni crédito.
 
     Queda como una consulta enlazada a la anterior, a nombre de quien la pidió. Un reintento con la
-    misma clave devuelve la misma recarga."""
+    misma clave devuelve la misma recarga. Si Tusdatos informa caídas todas las fuentes pendientes,
+    no se envía: recargar no serviría, y así tampoco empieza la espera para la siguiente."""
     from sqlalchemy import select
     from infrastructure.persistencia.modelos_listas import ConsultaLista
     with servicio.sesiones.begin() as sesion:
         cerrada = _cerrada(sesion, modalidad, consulta_id)
         if cerrada is None or not cerrada.fuentes_pendientes:
             raise ConflictoListas(SIN_FUENTES_PENDIENTES)
-        _bloquear(sesion, cerrada, documento_de(cerrada.criterio))
+        bloquear_documento(sesion, cerrada.expediente_id, documento_de(cerrada.criterio))
         clave_reintento = f"reintento-fuentes:{cerrada.id}:{clave}"
         anterior = sesion.scalar(select(ConsultaLista.id).where(
             ConsultaLista.consulta_previa_id == cerrada.id, ConsultaLista.clave_idempotencia == clave_reintento,
@@ -458,9 +418,12 @@ def solicitar_reintento(modalidad, servicio, consulta_id, clave: str) -> Admisio
         motivo = _motivo_sin_reintento(modalidad, servicio, sesion, cerrada)
         if motivo:
             raise ConflictoListas(motivo)
-        usadas = recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id)
+        caidas = modalidad.salud.codigos_caidos(servicio.entorno, cerrada.fuentes_pendientes, VIGENCIA_SALUD_RECARGA)
+        if caidas >= cerrada.fuentes_pendientes:
+            raise ConflictoListas("Tusdatos informa que siguen caídas o en mantenimiento: "
+                                  f"{', '.join(_nombres(cerrada, caidas))}. No se pidió la recarga; intente más tarde")
         nueva = servicio.repositorio.admitir_recuperacion(
-            cerrada.id, _manifiesto_recuperacion(cerrada, RECARGA, usadas + 1, PORTAL), sesion_actual=sesion,
+            cerrada.id, _manifiesto_recuperacion(cerrada, RECARGA, PORTAL), sesion_actual=sesion,
             version_resultado=VERSION_CONTRATO_TUSDATOS, solicitante=servicio.actor, clave=clave_reintento)
     registro.info("Tusdatos: recarga %s pedida desde el portal para la consulta %s", nueva, cerrada.id)
     return Admision(nueva)

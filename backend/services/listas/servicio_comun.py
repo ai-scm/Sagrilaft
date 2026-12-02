@@ -27,6 +27,8 @@ MENSAJES_FALLO = {
     "ACCESO_DENEGADO_PROVEEDOR": "Tusdatos negó el acceso: revise el plan, los créditos o los permisos de la cuenta",
     "EFECTO_EXTERNO_DESCONOCIDO": "No se sabe si la consulta llegó a Tusdatos y gastó un crédito. "
                                   "Revísela antes de repetirla",
+    "RECARGA_NO_ADMITIDA_PROVEEDOR": "Tusdatos no admitió la recarga de las fuentes pendientes. Puede volver a "
+                                     "pedirla con «Reintentar fuentes pendientes» cuando se habilite el botón",
     "AMBIENTE_PROVEEDOR_CAMBIADO": "La consulta se pidió con Tusdatos en otro ambiente (pruebas o servicio real) "
                                    "y el sistema cambió de ambiente antes de terminarla. No se mezclan resultados: "
                                    "repita la consulta",

@@ -44,9 +44,9 @@ class ReintentoFuentes(BaseModel):
     disponible: bool
     motivo: str | None = None  # Por qué no, si no se puede.
     fuentes_pendientes: list[str]
-    recargas_usadas: int
-    recargas_maximas: int  # Por reporte de Tusdatos, sumando las automáticas y las pedidas en el portal.
-    recarga_proveedor_hasta: str | None = None  # Hasta cuándo Tusdatos recarga sola, sin costo.
+    recargas_pedidas: int  # Para esta persona consultada; no hay máximo.
+    recarga_proveedor_hasta: str | None = None  # Hasta cuándo Tusdatos reintenta sola, sin costo.
+    recarga_disponible_desde: str | None = None  # Desde cuándo se puede pedir la siguiente (plazo de Tusdatos o espera).
 
 
 class EventoConsultaVisible(BaseModel):
