@@ -227,7 +227,8 @@ def test_las_fuentes_con_error_no_se_recargan_durante_la_consulta(externo):
     assert recargas_pedidas(externo) == [] and progreso(externo, consulta_id).recargas == 0
     assert "RECARGA_FUENTES_EXTERNAS" not in eventos(externo, consulta_id) and len(lanzamientos(externo)) == 1
     aviso = next(a["descripcion"] for a in consulta["avisos"] if a["codigo"] == "FUENTES_PENDIENTES_RECARGA")
-    assert "Tusdatos las recarga sola y sin costo durante 3 días" in aviso and "los días 3, 5 y 6" in aviso
+    assert "Tusdatos las reintenta sola, cada 15 minutos y sin costo, durante las primeras 72 horas" in aviso
+    assert "los días 4, 5 y 6 (a las 72, 96 y 120 horas del cierre)" in aviso
 
 
 def test_cada_registro_de_tusdatos_se_revisa_por_separado(externo):
@@ -831,10 +832,10 @@ def cerrar_con_fuentes_fallidas(e, *recargas):
     return consulta_id
 
 
-def seguir(e, horas, paso=15):
+def seguir(e, horas, paso=15, desde=None):
     """El trabajador durante `horas`: revisa las consultas cerradas cada `paso` minutos y ejecuta lo que admita.
-    Devuelve, por cada recarga pedida a Tusdatos, cuánto había pasado desde el inicio."""
-    inicio, pedidas, momentos = e.reloj[0], len(recargas_pedidas(e)), []
+    Devuelve, por cada recarga pedida a Tusdatos, cuánto había pasado desde `desde` (por defecto, desde ahora)."""
+    inicio, pedidas, momentos = desde or e.reloj[0], len(recargas_pedidas(e)), []
     for _ in range(int(horas * 60 / paso)):
         revisar(e, paso)
         procesar(e)
@@ -890,20 +891,21 @@ def test_fuentes_que_tusdatos_completa_en_su_reporte_se_actualizan_sin_gastar_cr
     assert lecturas_de_reporte(externo, REPORTE_CON_ERROR) == leidas
 
 
-def test_sin_novedades_el_sistema_recarga_solo_despues_de_tusdatos_los_dias_3_5_y_6(externo):
-    """Tusdatos recarga sola los primeros 3 días: hasta entonces solo se lee el reporte. Después el
-    sistema pide como máximo 3 recargas, repartidas en los días 3, 5 y 6, y sigue leyendo hasta el día 7."""
+def test_sin_novedades_el_sistema_recarga_a_las_72_96_y_120_horas(externo):
+    """Tusdatos recarga sola las primeras 72 horas: hasta entonces solo se lee el reporte. Después el
+    sistema pide una recarga por día, como máximo 3 (horas 72, 96 y 120: inicio de los días 4, 5 y 6),
+    y sigue leyendo hasta el día 7."""
     original = cerrar_con_fuentes_fallidas(externo)  # Tusdatos sigue respondiendo con error
-    momentos = seguir(externo, 3 * 24 - 1)
-    assert momentos == [] and lecturas_de_reporte(externo, REPORTE_CON_ERROR) >= 1 + 4  # 1 h, 6 h, 24 h y día 2
-    momentos += [timedelta(days=3) - timedelta(hours=1) + m for m in seguir(externo, 4 * 24 + 2)]
-    assert [m.days for m in momentos] == [3, 5, 6]
+    cierre = externo.reloj[0]
+    assert seguir(externo, 3 * 24 - 1) == [] and lecturas_de_reporte(externo, REPORTE_CON_ERROR) >= 1 + 4  # 1 h, 6 h, 24 h y 48 h
+    momentos = seguir(externo, 4 * 24 + 2, desde=cierre)
+    assert [m.days for m in momentos] == [3, 4, 5] and all(m - timedelta(days=m.days) < timedelta(hours=1) for m in momentos)
     cadena = cadena_de(externo, original)
     assert len(cadena) == 4 and len(lanzamientos(externo)) == 1
     avisos = {a["codigo"]: a["descripcion"] for a in detalle(externo, cadena[-1])["avisos"]}
     assert avisos["RECUPERACION_AUTOMATICA"].startswith("Recarga automática") and "recarga 3 de 3" in avisos["RECUPERACION_AUTOMATICA"]
-    # La lectura del día 7 (24 h después de la última recarga) sí se hace; después, nada más.
-    assert eventos(externo, cadena[-1]).count("SEGUIMIENTO_FUENTES_REVISADO") == 3
+    # Después de la última recarga se sigue leyendo hasta el final del día 7 (1 h, 6 h, 24 h y 48 h); después, nada más.
+    assert eventos(externo, cadena[-1]).count("SEGUIMIENTO_FUENTES_REVISADO") == 4
     leidas = lecturas_de_reporte(externo, REPORTE_CON_ERROR)
     seguir(externo, 3 * 24, paso=60)
     assert lecturas_de_reporte(externo, REPORTE_CON_ERROR) == leidas and len(recargas_pedidas(externo)) == 3
@@ -1292,16 +1294,46 @@ def estado_reintento(e, consulta_id):
     return e.cliente.get(f"/api/consultas-listas/{consulta_id}").json()["reintento_fuentes"]
 
 
-def test_reintentar_fuentes_pendientes_recarga_sin_consulta_nueva_desde_el_primer_dia(externo):
+def api_con_el_reloj_de_la_prueba(e, monkeypatch):
+    """La API usa la hora real; para simular el paso de las horas, que use el mismo reloj que el trabajador."""
+    from infrastructure.persistencia.repositorios.consultas_listas import RepositorioConsultasListas
+    from services.listas.servicio_comun import ServicioComunListas
+    monkeypatch.setattr(ServicioComunListas, "_repositorio", lambda self, sesiones: RepositorioConsultasListas(
+        sesiones, self.politica, self.custodia, self.puede_acceder_expediente, self.puede_acceder_consulta,
+        self._sin_archivos, reloj=lambda: e.reloj[0]))
+
+
+def pasar_las_72_horas(e):
+    """Sin correr el seguimiento: así no hay recargas automáticas que se crucen con la prueba."""
+    e.reloj[0] += timedelta(hours=72, minutes=1)
+
+
+def test_durante_las_primeras_72_horas_no_se_puede_reintentar(externo, monkeypatch):
+    """Tusdatos recarga sola las primeras 72 horas: el botón aparece deshabilitado y el servidor
+    rechaza la petición (decisión del 2026-12-02)."""
+    api_con_el_reloj_de_la_prueba(externo, monkeypatch)
+    original = cerrar_con_fuentes_fallidas(externo)
+    estado = estado_reintento(externo, original)
+    assert estado["disponible"] is False and "está reintentando estas fuentes por su cuenta cada 15 minutos" in estado["motivo"]
+    with externo.sesiones() as sesion:
+        cierre = sesion.get(ConsultaLista, UUID(original)).finalizada_en
+    assert datetime.fromisoformat(estado["recarga_proveedor_hasta"]) == cierre + timedelta(hours=72)
+    externo.reloj[0] = cierre + timedelta(hours=71, minutes=59)
+    respuesta = reintentar(externo, original)
+    assert respuesta.status_code == 409 and "cada 15 minutos" in respuesta.json()["detail"]
+    assert recargas_de(externo, original) == [] and recargas_pedidas(externo) == []
+    externo.reloj[0] = cierre + timedelta(hours=72)
+    assert estado_reintento(externo, original)["disponible"] is True
+
+
+def test_reintentar_fuentes_pendientes_recarga_sin_consulta_nueva_desde_la_hora_72(externo, monkeypatch):
+    api_con_el_reloj_de_la_prueba(externo, monkeypatch)
     original = cerrar_con_fuentes_fallidas(externo, httpx.Response(200, json={"jobid": JOB_CON_HALLAZGO}))
     assert externo.cliente.get("/api/listas/disponibilidad").json()["reintentar_fuentes"] is True
+    pasar_las_72_horas(externo)
     estado = estado_reintento(externo, original)
     assert estado["disponible"] is True and estado["motivo"] is None
     assert estado["recargas_usadas"] == 0 and estado["recargas_maximas"] == 3 and "Procuraduría" in " ".join(estado["fuentes_pendientes"])
-    # Informa hasta cuándo recarga Tusdatos sola: 3 días desde el cierre.
-    with externo.sesiones() as sesion:
-        cierre = sesion.get(ConsultaLista, UUID(original)).finalizada_en
-    assert datetime.fromisoformat(estado["recarga_proveedor_hasta"]) == cierre + timedelta(days=3)
     respuesta = reintentar(externo, original)
     assert respuesta.status_code == 202, respuesta.text
     recarga = respuesta.json()["consulta_id"]
@@ -1328,8 +1360,10 @@ def test_reintentar_fuentes_pendientes_recarga_sin_consulta_nueva_desde_el_prime
     assert reintentar(externo, original).status_code == 409
 
 
-def test_reintentar_con_la_misma_clave_devuelve_la_misma_recarga(externo):
+def test_reintentar_con_la_misma_clave_devuelve_la_misma_recarga(externo, monkeypatch):
+    api_con_el_reloj_de_la_prueba(externo, monkeypatch)
     original = cerrar_con_fuentes_fallidas(externo)
+    pasar_las_72_horas(externo)
     primera = reintentar(externo, original, clave="reintento-1")
     assert primera.status_code == 202, primera.text
     assert reintentar(externo, original, clave="reintento-1").json()["consulta_id"] == primera.json()["consulta_id"]
@@ -1339,23 +1373,24 @@ def test_reintentar_con_la_misma_clave_devuelve_la_misma_recarga(externo):
     assert recargas_de(externo, original) == [primera.json()["consulta_id"]]
 
 
-def test_las_3_recargas_por_reporte_se_comparten_entre_el_portal_y_el_seguimiento(externo):
+def test_las_3_recargas_por_reporte_se_comparten_entre_el_portal_y_el_seguimiento(externo, monkeypatch):
+    """El botón adelanta la recarga siguiente: si alguien la pide entre la de la hora 72 y la de la 96,
+    el seguimiento ya no pide la de la 96 (van 2) y solo pide la tercera, a la hora 120."""
+    api_con_el_reloj_de_la_prueba(externo, monkeypatch)
     original = cerrar_con_fuentes_fallidas(externo)  # cada recarga se admite y las fuentes siguen fallando
-    # Dos desde el portal el primer día (Tusdatos aún recarga sola, pero quien revisa puede pedirla).
-    for _ in range(2):
-        ultima = cadena_de(externo, original)[-1]
-        assert reintentar(externo, ultima).status_code == 202
-        procesar(externo)
+    cierre = externo.reloj[0]
+    assert [m.days for m in seguir(externo, 3 * 24 + 2, paso=60, desde=cierre)] == [3]  # automática, hora 72
+    assert reintentar(externo, cadena_de(externo, original)[-1]).status_code == 202   # portal, hora ~74
+    procesar(externo)
     assert estado_reintento(externo, cadena_de(externo, original)[-1])["recargas_usadas"] == 2
-    # El seguimiento ya no pide la del día 3 ni la del 5 (van 2): solo la tercera, el día 6.
-    assert [m.days for m in seguir(externo, 7 * 24, paso=60)] == [6]
+    assert [m.days for m in seguir(externo, 4 * 24, paso=60, desde=cierre)] == [5]    # automática, hora 120
     ultima = cadena_de(externo, original)[-1]
     estado = estado_reintento(externo, ultima)
     assert estado["recargas_usadas"] == 3 and estado["disponible"] is False and "3 recargas" in estado["motivo"]
     assert reintentar(externo, ultima).status_code == 409
     assert len(recargas_pedidas(externo)) == 3 and len(lanzamientos(externo)) == 1
     origenes = [manifiesto(externo, c)["recupera"]["origen"] for c in cadena_de(externo, original)[1:]]
-    assert origenes == ["portal", "portal", "seguimiento"]
+    assert origenes == ["seguimiento", "portal", "seguimiento"]
 
 
 def test_sin_fuentes_pendientes_o_sin_permiso_no_se_reintenta(externo):

@@ -13,10 +13,11 @@ ambiente actual, y en cada una:
   Tusdatos del 2026-12-01). A 1 h, 6 h, 24 h y luego una vez al día se relee el reporte:
   - si alguna fuente pendiente ya llegó, se admite una actualización (`RELECTURA`);
   - si no, y ya pasaron los días de Tusdatos, una recarga (`RECARGA`, `/api/retry`) en los días
-    que fija `dias_de_recarga` (3, 5 y 6 con los valores por defecto), si las fuentes están operativas.
+    que fija `dias_de_recarga` (horas 72, 96 y 120 con los valores por defecto), si las fuentes
+    están operativas.
 
-Además, quien revisa puede pedir una recarga desde el portal en cualquier momento
-(«Reintentar fuentes pendientes», `solicitar_reintento`). Las del seguimiento y las del portal
+Además, quien revisa puede pedir una recarga desde el portal («Reintentar fuentes pendientes»,
+`solicitar_reintento`) una vez terminado el plazo en que recarga Tusdatos (las primeras 72 horas). Las del seguimiento y las del portal
 comparten un máximo de `MAX_RECARGAS` por reporte de Tusdatos.
 
 Cada actualización o recarga es una consulta nueva enlazada a la anterior
@@ -24,7 +25,6 @@ Cada actualización o recarga es una consulta nueva enlazada a la anterior
 `manifiesto.recupera`, que la ejecución lee (modo y aviso al revisor).
 """
 import logging
-import math
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -39,8 +39,11 @@ from services.listas.salud_proveedor_externo import VIGENCIA_SALUD_RECARGA
 ESPERAS_RECUPERACION = (timedelta(minutes=10), timedelta(hours=1), timedelta(hours=4))
 # Recargas (/api/retry) por reporte de Tusdatos, sumando las del seguimiento y las pedidas en el portal.
 MAX_RECARGAS = 3
+# Cada cuánto reintenta Tusdatos, por su cuenta, las fuentes pendientes durante sus días de recarga
+# (confirmado por Tusdatos el 2026-12-02, también para consultas por API). Solo se usa para explicarlo.
+MINUTOS_REINTENTO_PROVEEDOR = 15
 # Margen de la ventana de seguimiento: la lectura diaria que cae justo al cumplirse los días (la del
-# día 7, o la de 24 h después de una recarga del día 6) llega unos minutos tarde y sin él nunca se haría.
+# día 7, o la de 48 h después de la recarga de la hora 120) llega unos minutos tarde y sin él nunca se haría.
 MARGEN_ULTIMA_LECTURA = timedelta(hours=1)
 RELECTURA, RECARGA = "relectura", "recarga"  # Modos de una consulta que completa otra (manifiesto.recupera.modo).
 SEGUIMIENTO, PORTAL = "seguimiento", "portal"  # Quién pidió la recarga (manifiesto.recupera.origen).
@@ -143,15 +146,12 @@ def ventana_seguimiento(configuracion) -> timedelta:
 
 
 def dias_de_recarga(dia_inicial: int, dias_seguimiento: int) -> tuple[int, ...]:
-    """Días, contados desde el cierre de la consulta original, en que el seguimiento puede pedir una recarga.
+    """Días cumplidos desde el cierre de la consulta original en que el seguimiento puede pedir una recarga.
 
-    Antes de `dia_inicial` Tusdatos recarga sola. Desde ahí se reparten `MAX_RECARGAS` hasta el
-    penúltimo día, para que la última lectura alcance a ver la última recarga. Con 3 y 7: 3, 5 y 6."""
-    ultimo = dias_seguimiento - 1
-    if ultimo < dia_inicial:
-        return ()
-    paso = (ultimo - dia_inicial) / max(MAX_RECARGAS - 1, 1)
-    return tuple(sorted({math.ceil(dia_inicial + i * paso) for i in range(MAX_RECARGAS)}))
+    Hasta `dia_inicial` recarga Tusdatos sola. Desde ahí, una por día, `MAX_RECARGAS` en total, sin
+    pasar del penúltimo día del seguimiento, para que la última lectura alcance a ver la última recarga.
+    Con 3 y 7: 3, 4 y 5 días cumplidos (horas 72, 96 y 120: el inicio de los días 4, 5 y 6)."""
+    return tuple(d for d in range(dia_inicial, dia_inicial + MAX_RECARGAS) if d < dias_seguimiento)
 
 
 def _dias_de_recarga(configuracion) -> tuple[int, ...]:
@@ -169,12 +169,15 @@ def explicar_seguimiento(configuracion) -> str | None:
         return None
     propios = getattr(configuracion, "dias_recarga_proveedor", 0)
     recargas = _dias_de_recarga(configuracion)
-    partes = [f"Tusdatos las recarga sola y sin costo durante {propios} días." if propios else "",
+    partes = [f"Tusdatos las reintenta sola, cada {MINUTOS_REINTENTO_PROVEEDOR} minutos y sin costo, durante las "
+              f"primeras {propios * 24} horas." if propios else "",
               f"El sistema revisará el reporte durante {configuracion.dias_seguimiento} días y, si se completan, "
               "creará una actualización enlazada a esta consulta.",
-              f"Si siguen pendientes, pedirá a Tusdatos una recarga, también sin costo, los días {_enumerar(recargas)}."
+              f"Si siguen pendientes, pedirá a Tusdatos una recarga, también sin costo, los días "
+              f"{_enumerar(d + 1 for d in recargas)} (a las {_enumerar(d * 24 for d in recargas)} horas del cierre)."
               if recargas else "",
-              f"También puede pedirla con «Reintentar fuentes pendientes» (máximo {MAX_RECARGAS} recargas por reporte)."]
+              (f"Desde la hora {propios * 24} también" if propios else "También") + " puede pedirla con «Reintentar "
+              f"fuentes pendientes» (máximo {MAX_RECARGAS} recargas por reporte)."]
     return " ".join(p for p in partes if p)
 
 
@@ -393,9 +396,15 @@ def _cerrada(sesion, modalidad, consulta_id) -> ConsultaCerrada | None:
     return next(iter(_cargar_cerradas(sesion, modalidad.implementacion, ConsultaLista.id == consulta_id)), None)
 
 
-def _motivo_sin_reintento(modalidad, sesion, cerrada, ambiente) -> str | None:
+def recarga_proveedor_hasta(configuracion, cerrada):
+    """Hasta cuándo recarga Tusdatos sola las fuentes pendientes; None si no se cuentan días para Tusdatos."""
+    propios = getattr(configuracion, "dias_recarga_proveedor", 0)
+    return cerrada.inicio_seguimiento + timedelta(days=propios) if propios else None
+
+
+def _motivo_sin_reintento(modalidad, servicio, sesion, cerrada) -> str | None:
     """Por qué no se puede pedir ahora una recarga de esta consulta; None si se puede."""
-    if ambiente_de(cerrada.manifiesto) != ambiente:
+    if ambiente_de(cerrada.manifiesto) != modalidad.ambiente_actual(servicio.entorno):
         return "La consulta se hizo con Tusdatos en otro ambiente (pruebas o servicio real): repítala"
     posteriores = _posteriores(modalidad, sesion, cerrada, documento_de(cerrada.criterio))
     if posteriores.en_curso:
@@ -404,6 +413,10 @@ def _motivo_sin_reintento(modalidad, sesion, cerrada, ambiente) -> str | None:
         return "Hay una consulta más reciente de este documento: reintente desde esa"
     if recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id) >= MAX_RECARGAS:
         return f"Ya se pidieron las {MAX_RECARGAS} recargas permitidas para este reporte de Tusdatos"
+    hasta = recarga_proveedor_hasta(modalidad.cliente(servicio.entorno).configuracion, cerrada)
+    if hasta and servicio.repositorio.reloj() < hasta:
+        return (f"Tusdatos está reintentando estas fuentes por su cuenta cada {MINUTOS_REINTENTO_PROVEEDOR} minutos: "
+                "podrá pedir una recarga cuando termine ese plazo")
     return None
 
 
@@ -414,15 +427,14 @@ def estado_reintento(modalidad, servicio, consulta_id) -> dict | None:
         cerrada = _cerrada(sesion, modalidad, consulta_id)
         if cerrada is None or not cerrada.fuentes_pendientes:
             return None
-        motivo = _motivo_sin_reintento(modalidad, sesion, cerrada, modalidad.ambiente_actual(servicio.entorno))
+        motivo = _motivo_sin_reintento(modalidad, servicio, sesion, cerrada)
         usadas = recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id)
-    configuracion = modalidad.cliente(servicio.entorno).configuracion
-    propios = getattr(configuracion, "dias_recarga_proveedor", 0)
+    hasta = recarga_proveedor_hasta(modalidad.cliente(servicio.entorno).configuracion, cerrada)
     nombres = [f.get("nombre") or f.get("codigo") for f in (cerrada.resultado or {}).get("fuentes") or ()
                if f.get("codigo") in cerrada.fuentes_pendientes]
     return {"disponible": motivo is None, "motivo": motivo, "fuentes_pendientes": nombres,
             "recargas_usadas": usadas, "recargas_maximas": MAX_RECARGAS,
-            "recarga_proveedor_hasta": (cerrada.inicio_seguimiento + timedelta(days=propios)).isoformat() if propios else None}
+            "recarga_proveedor_hasta": hasta.isoformat() if hasta else None}
 
 
 def solicitar_reintento(modalidad, servicio, consulta_id, clave: str) -> Admision:
@@ -443,7 +455,7 @@ def solicitar_reintento(modalidad, servicio, consulta_id, clave: str) -> Admisio
             ConsultaLista.actor_emisor == servicio.actor.issuer, ConsultaLista.actor_sujeto == servicio.actor.sub))
         if anterior:
             return Admision(anterior)
-        motivo = _motivo_sin_reintento(modalidad, sesion, cerrada, modalidad.ambiente_actual(servicio.entorno))
+        motivo = _motivo_sin_reintento(modalidad, servicio, sesion, cerrada)
         if motivo:
             raise ConflictoListas(motivo)
         usadas = recargas_del_reporte(sesion, modalidad.implementacion, cerrada.reporte_id)
