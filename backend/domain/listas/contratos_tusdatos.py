@@ -35,7 +35,10 @@ class RegistroTusdatos(DTO):
     campo: Codigo                      # campo del reporte de donde salió (p. ej. `contraloria2`, `peps_denom`)
     titulo: Texto                      # nombre del registro o resumen legible
     identificador_origen: Codigo | None = None
-    categoria: Codigo | None = None    # en PEP: listas_restrictivas, listas_vinculantes, peps_internacionales
+    # En «Listas y PEP»: CATEGORIA y NOMBRE_LISTA tal como los envía Tusdatos (p. ej. «Listas vinculantes»,
+    # «UK sanctions list»). Las consultas anteriores guardaban aquí un código propio (listas_restrictivas…).
+    categoria: Texto | None = None
+    lista: Texto | None = None
     sin_detalle: bool = False          # Tusdatos solo marcó que hay registro (`true`), sin datos
     detalle: dict = Field(default_factory=dict)  # estructura original, sin aplanar ni recortar
     detalle_recortado: bool = False    # True si el detalle superó el tamaño máximo y se guardó parcial
@@ -94,3 +97,5 @@ class ConsultaTusdatos(ResultadoTusdatos):
     grupo_id: UUID | None = None
     fase: Literal["ADMISION", "BUSQUEDA", "PREPARANDO_EVIDENCIA", "CERRANDO", "FINALIZADA"]
     evidencias: tuple[Evidencia, ...] = ()
+    # Ambiente de Tusdatos en que se admitió (del manifiesto, inmutable). «sandbox»: resultado de ejemplo.
+    ambiente_proveedor: Literal["sandbox", "produccion", "pruebas"] | None = None

@@ -4,6 +4,8 @@ import ResultadoConsultaListas from './ResultadoConsultaListas';
 import ResultadoTusdatos, { opcionesRevisionTusdatos } from './ResultadoTusdatos';
 import ConsultaForm from './ConsultaForm';
 import RevisionHistorial from './RevisionHistorial';
+import ReintentoFuentes from './ReintentoFuentes';
+import HistorialEventos from './HistorialEventos';
 import { etiquetasListas as etiquetas } from './presentacionListas';
 import { usePaginacion } from '../../../hooks/usePaginacion';
 import { ELEMENTOS_POR_PAGINA } from '../../../config/constantesPaginacion';
@@ -154,6 +156,18 @@ export default function ConsultasListas({ expediente, enModal = false }) {
     finally { setOcupado(false); }
   }, [expediente.id, cargar, ver]);
 
+  // Recarga gratuita de las fuentes pendientes (Tusdatos /api/retry): no gasta crédito ni es una consulta nueva.
+  const reintentarFuentes = useCallback(async function reintentarFuentes(actual) {
+    setOcupado(true); setError(''); setAviso('');
+    try {
+      const respuesta = await listas.reintentarFuentes(actual.consulta_id, crypto.randomUUID());
+      setAviso('Reintento solicitado a Tusdatos, sin costo. El resultado aparece en el historial en unos minutos.');
+      await cargar();
+      await ver(respuesta.consulta_id);
+    } catch (e) { setError(e.message); }
+    finally { setOcupado(false); }
+  }, [cargar, ver]);
+
   const revisar = useCallback(async function revisar(datosRevision) {
     setOcupado(true); setError('');
     try {
@@ -180,8 +194,9 @@ export default function ConsultasListas({ expediente, enModal = false }) {
     <h3 className="listas-panel__titulo">Consultas de listas cautelares</h3>
     <p className="listas-aviso">Las coincidencias requieren revisión humana. No determinan aprobación, rechazo ni nivel de riesgo.</p>
     {capacidades.implementacion === 'simulado' && <p className="listas-simulado"><strong>SIMULADO: datos ficticios, sin consulta OFAC.</strong></p>}
-    {capacidades.sandbox && <p role="alert" className="listas-simulado"><strong>Tusdatos en modo de pruebas (sandbox): los resultados son
-      de ejemplo y no corresponden a personas ni empresas reales. Solo responde a los documentos de prueba de Tusdatos. No se gastan créditos.</strong></p>}
+    {capacidades.sandbox && <p role="alert" className="listas-simulado"><strong>Tusdatos está en modo de pruebas (sandbox): las consultas nuevas
+      dan resultados de ejemplo que no corresponden a personas ni empresas reales. Solo responde a los documentos de prueba de Tusdatos. No se gastan créditos.
+      Cada consulta del historial indica en qué ambiente se hizo.</strong></p>}
     {capacidades.implementacion === 'externo' && <p className="listas-nota">Consulta en proveedor externo: cada consulta nueva consume créditos. Si el mismo documento se consultó en este expediente en las últimas 6 horas, se reutiliza esa consulta.</p>}
     {error && <p role="alert" className="listas-error">{error}</p>}{aviso && <p role="status" className="listas-ok">{aviso}</p>}
     {fallosSeguimiento > 0 && <p role="alert" className="listas-error">{fallosSeguimiento < 3
@@ -199,7 +214,13 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       {!historial.length && <p className="listas-vacio">No hay consultas registradas en el módulo nuevo.</p>}
       <ul className="listas-historial">{paginacionHistorial.elementosPagina.map(c => <li key={c.consulta_id}><button type="button" className="listas-item" aria-current={consulta?.consulta_id === c.consulta_id} onClick={() => ver(c.consulta_id)}>
         {(capacidades.implementacion === 'externo' && c.documento) || c.sujeto_rol} · <span className="listas-estado" data-estado={c.estado}>{etiquetas[c.estado]}</span> · {new Date(c.creado_en).toLocaleString()}
-        {c.recupera && <> · <span title="Tusdatos volvió a consultar, sin gastar crédito, las fuentes que fallaron en la consulta anterior">recarga automática</span></>}
+        {c.recupera && (c.actualizacion === 'relectura'
+          ? <> · <span title="Tusdatos completó en su reporte, sin gastar crédito, fuentes que estaban pendientes en la consulta anterior">actualizada por Tusdatos</span></>
+          : c.recarga_pedida_en_portal
+            ? <> · <span title="Alguien del equipo pidió a Tusdatos volver a consultar, sin gastar crédito, las fuentes pendientes de la consulta anterior">reintento pedido en el portal</span></>
+            : <> · <span title="Se pidió a Tusdatos volver a consultar, sin gastar crédito, las fuentes pendientes de la consulta anterior">recarga automática</span></>)}
+        {c.hallazgo_nuevo && <> · <span className="listas-marca-hallazgo" title="Una fuente que estaba pendiente llegó con registros: revísela aunque la consulta anterior ya se haya revisado">HALLAZGO NUEVO: requiere revisión</span></>}
+        {c.ambiente_proveedor === 'sandbox' && <> · <span className="listas-marca-sandbox" title="Hecha con el ambiente de pruebas de Tusdatos: resultado de ejemplo">PRUEBA (sandbox)</span></>}
       </button></li>)}</ul>
       <ControlsPaginacion
         {...paginacionHistorial}
@@ -217,6 +238,10 @@ export default function ConsultasListas({ expediente, enModal = false }) {
       {consulta.version_contrato === CONTRATO_TUSDATOS
         ? <ResultadoTusdatos consulta={consulta} descargar={descargar} puedeVerPdfProveedor={!!capacidades.ver_pdf_proveedor} />
         : <ResultadoConsultaListas consulta={consulta} descargar={descargar} puedeVerPdfProveedor={!!capacidades.ver_pdf_proveedor} />}
+      <HistorialEventos eventos={detalle.eventos} />
+      {capacidades.reintentar_fuentes && !pendientes.has(consulta.estado_ejecucion) && (
+        <ReintentoFuentes estado={detalle.reintento_fuentes} ocupado={ocupado} onReintentar={() => reintentarFuentes(consulta)} />
+      )}
       {capacidades.forzar && consulta.implementacion === 'externo' && !pendientes.has(consulta.estado_ejecucion) && (
         <button type="button" className="btn-modal btn-modal-secondary" disabled={ocupado} onClick={() => forzarActualizacion(consulta)}>Forzar actualización</button>
       )}

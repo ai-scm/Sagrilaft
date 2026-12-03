@@ -184,6 +184,13 @@ def _documento_consultado(criterio):
     return " · ".join(p for p in partes if p) or None
 
 
+AMBIENTES_TUSDATOS = {
+    "sandbox": "Pruebas (sandbox): resultado de ejemplo",
+    "produccion": "Servicio real",
+    "pruebas": "Simulación de pruebas automáticas",
+}
+
+
 def presentar_constancia_tusdatos(datos):
     """Constancia técnica de una consulta a Tusdatos: documento de auditoría interna, no el informe oficial.
 
@@ -195,7 +202,12 @@ def presentar_constancia_tusdatos(datos):
     resultado, contexto = datos["resultado"], datos.get("contexto", {})
     validado = resultado.get("documento_validado")
     avisos = "; ".join(a["descripcion"] for a in resultado.get("avisos", [])) or "Ninguno"
+    ambiente = (datos.get("manifiesto") or {}).get("ambiente")
     contenido = "<h1>Constancia técnica del sistema</h1>"
+    if ambiente == "sandbox":
+        contenido += ('<p class="sandbox"><strong>CONSULTA DE PRUEBA — ambiente de pruebas (sandbox) de Tusdatos.</strong> '
+                      "El resultado es de ejemplo: no corresponde a una persona ni a una empresa real y no sirve como "
+                      "evidencia de cumplimiento.</p>")
     contenido += ('<p class="aviso"><strong>Documento de auditoría interna de SAGRILAFT. No es el informe oficial.</strong> '
                   "El reporte oficial de la consulta es el PDF que entrega Tusdatos. Esta constancia la genera el sistema "
                   "al cerrar la consulta y deja registro, sin posibilidad de cambios, de qué se consultó y qué concluyó el "
@@ -206,6 +218,7 @@ def presentar_constancia_tusdatos(datos):
         ("Nombre según Tusdatos", resultado.get("titular_nombre")),
         ("Documento validado", {True: "Sí", False: "No"}.get(validado, "No aplica")),
         ("Expediente", contexto.get("expediente_id")), ("Sujeto consultado", etiqueta(contexto.get("sujeto_rol", "No informado"))),
+        ("Ambiente de Tusdatos", AMBIENTES_TUSDATOS.get(ambiente, "No informado")),
         ("Consulta", resultado["consulta_id"]), ("Fecha de consulta", resultado["fecha_inicio"]),
         ("Fecha de cierre", resultado.get("fecha_fin")), ("Estado", etiqueta(resultado["estado_ejecucion"])),
         ("Conclusión del sistema", etiqueta(resultado["conclusion_busqueda"])),
@@ -224,5 +237,6 @@ def presentar_constancia_tusdatos(datos):
                          for f in resultado.get("fuentes", []))
     contenido += "</tbody></table>"
     return documento_html(contenido, ".aviso {border:1px solid #999; padding:8px 10px; background:#f3f3f3} "
+                          ".sandbox {border:2px solid #b00020; color:#b00020; padding:8px 10px} "
                           "table {border-collapse:collapse; width:100%} th,td {border:1px solid #ccc; padding:4px 6px; "
                           "text-align:left; vertical-align:top} th {background:#f3f3f3} tr {break-inside:avoid}")

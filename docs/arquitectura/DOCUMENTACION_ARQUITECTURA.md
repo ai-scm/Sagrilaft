@@ -28,7 +28,7 @@ Hay cinco servicios. AWS los arranca, los vigila y reemplaza el que falle.
 | Formulario público | La página que llena la contraparte | 1 |
 | Portal interno | La aplicación del equipo interno | 1 |
 | Keycloak | Inicio de sesión del equipo interno | 1. No escala: tener varias copias exigiría configurar que compartan sesiones |
-| Trabajador de listas | Procesa las consultas a listas cautelares | 0 mientras las listas estén deshabilitadas (producción); 1 si están activas |
+| Trabajador de listas | Procesa las consultas a listas cautelares | 1 tarea en staging y producción (Tusdatos contra el sandbox, 2026-11-30); 0 si las listas están deshabilitadas |
 
 Hay además una tarea de **migración**, que no es un servicio: se lanza en cada
 release para actualizar la base de datos y termina.
@@ -174,7 +174,7 @@ Las fuentes editables están en `diagramas/` (en la raíz del repositorio):
 - `flujo-producto-sagrilaft.puml`: el recorrido del expediente y todas sus transiciones de estado.
 
 Al dibujar o presentar: el modelo de IA es «el configurado en el ambiente»; las listas
-cautelares son opcionales (simuladas en staging, deshabilitadas en producción); Zoho
+cautelares son opcionales (hoy, Tusdatos contra su sandbox en staging y producción); Zoho
 habla en los dos sentidos (el backend lo llama y Zoho avisa al webhook
 `/api/webhooks/zoho-sign`, protegido con firma HMAC). No hay guía de presentación
 ([detalle](../evidencia/README.md#guia-presentacion)). Si un diagrama no coincide con el

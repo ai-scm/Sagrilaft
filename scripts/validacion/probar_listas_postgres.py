@@ -16,6 +16,9 @@ def principal():
     argumentos.add_argument("--directorio-resultados", type=Path, required=True)
     argumentos.add_argument("--seleccion", help="Filtro de pruebas pytest; no cambia la base desechable")
     argumentos.add_argument("--archivo-ofac", type=Path, help="Autoriza el ensayo seleccionado con este XML o ZIP local; no se descarga nada")
+    argumentos.add_argument("--tusdatos-sandbox-vivo", action="store_true",
+                            help="Autoriza las pruebas de punta a punta contra el sandbox público de Tusdatos (red real, "
+                                 "sin créditos, credenciales de prueba publicadas por Tusdatos)")
     opciones = argumentos.parse_args()
     if opciones.archivo_ofac is not None and not opciones.archivo_ofac.is_file():
         argumentos.error("El archivo OFAC debe existir localmente")
@@ -31,6 +34,8 @@ def principal():
                "PORTAL_INTERNO_URL": "https://portal.test", "PROVEEDOR_LISTAS_CAUTELA": "deshabilitado"}
     if opciones.archivo_ofac is not None:
         entorno["LISTAS_OFAC_ENSAYO_ARCHIVO"] = str(opciones.archivo_ofac.resolve())
+    if opciones.tusdatos_sandbox_vivo:
+        entorno["LISTAS_TUSDATOS_SANDBOX_VIVO"] = "1"
     with tempfile.TemporaryDirectory(prefix="listas-f2-", dir="/tmp") as temporal:
         raiz = Path(temporal)
         datos, conexiones = raiz / "datos", raiz / "conexiones"

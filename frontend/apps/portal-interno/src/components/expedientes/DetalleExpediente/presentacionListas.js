@@ -14,6 +14,23 @@ export const etiquetasListas = {
   campos_exigidos: 'Criterios exigidos', observacion: 'Observación',
 };
 
+// Ambiente de Tusdatos de cada consulta, fijado al admitirla. No depende de la configuración actual.
+export const ambientesTusdatos = {
+  sandbox: 'Pruebas (sandbox): resultado de ejemplo',
+  produccion: 'Servicio real',
+  pruebas: 'Simulación de pruebas automáticas',
+};
+
+export const AVISO_CONSULTA_SANDBOX = 'Consulta de prueba hecha con el ambiente de pruebas (sandbox) de Tusdatos: '
+  + 'el resultado es de ejemplo, no corresponde a una persona ni a una empresa real y no sirve como evidencia de cumplimiento.';
+
+// El número como lo recibe Tusdatos: sin puntos, comas, guiones ni espacios y, si es NIT, sin el dígito de
+// verificación separado por guion («900.123.456-7» → «900123456»). Igual que `numero_para_tusdatos` del servidor.
+export function numeroParaTusdatos(tipo, valor) {
+  const numero = String(valor ?? '').trim();
+  return (tipo === 'NIT' ? numero.replace(/\s*-\s*\d$/, '') : numero).replace(/[.,\s-]/g, '');
+}
+
 export function etiquetaLista(valor) {
   return etiquetasListas[valor] ?? String(valor ?? 'No informado').replaceAll('_', ' ');
 }

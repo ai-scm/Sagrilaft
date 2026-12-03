@@ -8,7 +8,7 @@ import pytest
 
 from domain.listas.contratos import Criterio
 from infrastructure.listas.tusdatos.adaptador import (
-    CAMPOS_APROBADOS, fuentes_para, interpretar_reporte, resultado_sin_reporte, traducir_criterio,
+    CAMPOS_APROBADOS, fuentes_con_error, fuentes_para, interpretar_reporte, resultado_sin_reporte, traducir_criterio,
 )
 from soporte_tusdatos import SimuladorTusdatos
 
@@ -60,7 +60,22 @@ def test_sin_documento_soportado_no_se_consulta():
 
 def test_empresa_no_incluye_fuentes_solo_de_personas():
     assert set(fuentes_para("EMPRESA")) == {"ofac", "lista_onu", "peps", "peps_denom", "procuraduria", "contraloria"}
-    assert {"interpol", "europol", "cidob", "policia", "ofac_nombre", "peps_funcion_publica"} <= set(fuentes_para("PERSONA"))
+    assert {"interpol", "europol", "policia", "ofac_nombre", "peps_funcion_publica"} <= set(fuentes_para("PERSONA"))
+
+
+def test_cidob_se_consulta_para_personas_y_las_consultas_sin_ella_se_siguen_interpretando():
+    """CIDOB volvió el 2026-12-01: las listas en línea y las precargadas se complementan. Solo aplica a
+    personas. Las consultas admitidas mientras estuvo retirada no la tienen en su manifiesto y se
+    cierran (o recuperan) igual, sin ella."""
+    assert "cidob" in fuentes_para("PERSONA") and len(fuentes_para("PERSONA")) == 12
+    assert "cidob" not in fuentes_para("EMPRESA")
+    nueva = interpretar(REPORTES["report_cc_con_hallazgo"])
+    assert fuente(nueva.resultado, "cidob").estado == "CON_REGISTRO"
+    assert "cidob" in nueva.respuesta_filtrada["fuentes"]
+    sin_cidob = tuple(c for c in fuentes_para("PERSONA") if c != "cidob")
+    anterior = interpretar(REPORTES["report_cc_con_hallazgo"], fuentes=sin_cidob)
+    assert "cidob" not in {f.codigo for f in anterior.resultado.fuentes}
+    assert "cidob" not in anterior.respuesta_filtrada["fuentes"]
 
 
 # ── Interpretación de los reportes grabados ──────────────────────────────────
@@ -78,10 +93,13 @@ def test_cc_con_hallazgos_da_registros_por_fuente_en_un_solo_lugar():
     assert con_registro == {"ofac", "ofac_nombre", "lista_onu", "interpol", "europol", "peps", "peps_denom", "cidob",
                             "peps_funcion_publica", "procuraduria", "contraloria", "policia"}
     assert fuente(resultado, "lista_onu").registros[0].sin_detalle
-    assert {r.campo for r in fuente(resultado, "contraloria").registros} == {"contraloria", "contraloria2"}
+    # `contraloria` y `contraloria2` en true son el mismo hallazgo sin detalle: un solo registro.
+    contraloria = fuente(resultado, "contraloria").registros
+    assert len(contraloria) == 1 and contraloria[0].sin_detalle
     assert "asuntos pendientes" in fuente(resultado, "policia").registros[0].detalle["texto"]
     pep = fuente(resultado, "peps").registros[0]
-    assert pep.categoria == "listas_restrictivas" and pep.identificador_origen
+    assert pep.identificador_origen
+    assert (pep.lista, pep.categoria) == ("Office of Foreign Assets Control OFAC", "Listas restrictivas")
     assert resultado.titular_nombre == "MIGUEL FERNANDO PEREZ GOMEZ"
 
 
@@ -111,8 +129,40 @@ def test_sin_campos_heredados_de_la_busqueda_por_archivos():
         assert f'"{heredado}"' not in texto and heredado not in texto
 
 
+PROCESO_CONTRALORIA = {"nombre": "MIGUEL FERNANDO PEREZ GOMEZ", "identificacion": "111", "entidad_afectada": "MUNICIPIO DE PRUEBA",
+                       "cuantia": "1000000", "fallo": "Fallo con responsabilidad fiscal", "fecha_fallo": "2020-01-01"}
+
+
+@pytest.mark.parametrize("contraloria,contraloria2,esperado", [
+    (True, True, ["sin_detalle"]),                          # dos marcas = un hallazgo
+    (True, False, ["sin_detalle"]),
+    (False, True, ["sin_detalle"]),
+    (True, [PROCESO_CONTRALORIA], ["contraloria2"]),        # el detalle reemplaza a la marca
+    (True, [PROCESO_CONTRALORIA, {**PROCESO_CONTRALORIA, "cuantia": "5"}], ["contraloria2", "contraloria2"]),
+    (False, False, []),
+])
+def test_contraloria_no_cuenta_dos_veces_el_mismo_hallazgo(contraloria, contraloria2, esperado):
+    """Modelo «Contraloria» de Tusdatos: `contraloria` indica si hay registro; `contraloria2` trae el
+    detalle de los procesos de responsabilidad fiscal (o un booleano)."""
+    reporte = {**copy.deepcopy(REPORTES["report_cc_sin_hallazgo"]), "contraloria": contraloria, "contraloria2": contraloria2}
+    registros = fuente(interpretar(reporte, valor="112").resultado, "contraloria").registros
+    assert ["sin_detalle" if r.sin_detalle else r.campo for r in registros] == esperado
+    if "contraloria2" in esperado:
+        assert registros[0].titulo == "MIGUEL FERNANDO PEREZ GOMEZ" and registros[0].detalle["entidad_afectada"]
+
+
+def test_nombre_de_la_empresa_sale_de_la_razon_social():
+    """El reporte de NIT no trae `nombre`: Tusdatos lo envía como `razon_social`."""
+    reporte = REPORTES["report_nit"]
+    assert "nombre" not in reporte
+    interpretacion = interpretar(reporte, "NIT", "900000152")
+    assert interpretacion.resultado.titular_nombre == "EMPRESA DE PRUEBAS S A S"
+    assert interpretacion.respuesta_filtrada["nombre"] == "EMPRESA DE PRUEBAS S A S"
+    assert interpretar(REPORTES["report_cc_con_hallazgo"]).resultado.titular_nombre == "MIGUEL FERNANDO PEREZ GOMEZ"
+
+
 def test_cc_sin_hallazgos_y_nit_concluyen_sin_candidatos():
-    # La cédula suma PEP por función pública (12 fuentes); el NIT no la incluye (6).
+    # La cédula suma las fuentes solo de personas, como CIDOB y PEP por función pública (12); el NIT no (6).
     for nombre, tipo, valor, cantidad in (("report_cc_sin_hallazgo", "CC", "112", 12), ("report_nit", "NIT", "900000152", 6)):
         resultado = interpretar(REPORTES[nombre], tipo, valor).resultado
         assert resultado.estado_ejecucion == "COMPLETADA" and resultado.conclusion_busqueda == "SIN_CANDIDATOS"
@@ -134,6 +184,42 @@ def test_una_fuente_fallida_o_ausente_deja_resultado_parcial_sin_avisos_repetido
     assert fuente(resultado, "ofac").estado == "NO_CONSULTADA" and fuente(resultado, "europol").estado == "NO_INCLUIDA"
     assert resultado.estado_ejecucion == "PARCIAL" and resultado.conclusion_busqueda == "NO_CONCLUYENTE"
     assert resultado.avisos == ()  # el estado de cada fuente no se repite como aviso
+
+
+# ── Fuentes pendientes y recarga de Tusdatos ─────────────────────────────────
+
+def test_fuentes_con_error_dice_cuales_siguen_pendientes_en_el_reporte():
+    personas = fuentes_para("PERSONA")
+    assert fuentes_con_error(REPORTES["report_cc_con_error"], personas) == frozenset(personas)
+    assert fuentes_con_error(REPORTES["report_cc_sin_hallazgo"], personas) == frozenset()
+    reporte = copy.deepcopy(REPORTES["report_cc_sin_hallazgo"])
+    reporte["errores"], reporte["interpol"] = ["onu"], "Error"   # código corto de ONU y campo en error
+    assert fuentes_con_error(reporte, personas) == {"lista_onu", "interpol"}
+    assert fuentes_con_error(reporte, ("ofac",), errores_estado=("ofac_offline",)) == {"ofac"}
+
+
+def test_fuentes_pendientes_se_anuncian_con_lo_que_hara_el_seguimiento():
+    reporte = copy.deepcopy(REPORTES["report_cc_sin_hallazgo"])
+    reporte["errores"] = ["procuraduria"]
+    resultado = interpretar(reporte, "CC", "112", seguimiento="El sistema revisará el reporte.").resultado
+    assert resultado.estado_ejecucion == "PARCIAL"
+    [aviso] = resultado.avisos
+    assert aviso.codigo == "FUENTES_PENDIENTES_RECARGA" and aviso.descripcion.endswith("El sistema revisará el reporte.")
+    assert "Procuraduría" in aviso.descripcion
+    # Sin seguimiento (recuperación apagada) no se promete nada.
+    assert interpretar(reporte, "CC", "112").resultado.avisos == ()
+    # Completa: no hay nada pendiente que anunciar.
+    assert interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", seguimiento="x").resultado.avisos == ()
+
+
+def test_registro_en_una_fuente_que_estaba_pendiente_es_hallazgo_nuevo():
+    resultado = interpretar(REPORTES["report_cc_con_hallazgo"], fuentes_recuperadas=frozenset({"procuraduria", "ofac"})).resultado
+    [aviso] = [a for a in resultado.avisos if a.codigo == "HALLAZGO_NUEVO_POR_RECARGA"]
+    assert "requiere revisión" in aviso.descripcion
+    assert fuente(resultado, "procuraduria").nombre in aviso.descripcion
+    # Si lo recuperado llega sin registros, no hay hallazgo nuevo.
+    sin = interpretar(REPORTES["report_cc_sin_hallazgo"], "CC", "112", fuentes_recuperadas=frozenset({"procuraduria"})).resultado
+    assert not [a for a in sin.avisos if a.codigo == "HALLAZGO_NUEVO_POR_RECARGA"]
 
 
 def test_texto_de_policia_sin_antecedentes_no_es_hallazgo():
@@ -162,6 +248,24 @@ def test_hallazgos_informados_usan_el_codigo_y_el_catalogo_oficial():
     assert fuente(resultado, "policia").hallazgos[0].codigo == "policia_novedad_administrativa"
     assert not fuente(resultado, "ofac").hallazgos  # ofac_nombre_info no es de OFAC por documento
     assert "sisben" not in json.dumps(resultado.model_dump(mode="json"))
+
+
+def test_lista_y_categoria_de_pep_son_las_que_envia_tusdatos():
+    """Antes se deducía un código buscando palabras: FBI (Noticias criminales, INTERNACIONAL) salía
+    como «PEP internacional» y los PEP de Colombia quedaban sin categoría."""
+    reporte = copy.deepcopy(REPORTES["report_cc_con_hallazgo"])
+    base = reporte["peps"][0]
+    reporte["peps"] = [
+        {**base, "NOMBRE_LISTA": "FBI Most Wanted", "CATEGORIA": "Noticias criminales", "ORIGEN_LISTA": "INTERNACIONAL"},
+        {**base, "NOMBRE_LISTA": "UK sanctions list", "CATEGORIA": "Listas restrictivas"},
+        {**base, "NOMBRE_LISTA": "PEPS Colombia", "CATEGORIA": "PEPS", "ORIGEN_LISTA": "NACIONAL"},
+        {**base, "NOMBRE_LISTA": "", "CATEGORIA": None},
+    ]
+    registros = fuente(interpretar(reporte).resultado, "peps").registros
+    assert [(r.lista, r.categoria) for r in registros] == [
+        ("FBI Most Wanted", "Noticias criminales"), ("UK sanctions list", "Listas restrictivas"),
+        ("PEPS Colombia", "PEPS"), (None, None)]
+    assert all(r.lista is None and r.categoria is None for r in fuente(interpretar(reporte).resultado, "ofac").registros)
 
 
 def test_version_y_resumen_de_pep_se_conservan_si_vienen():
@@ -278,7 +382,7 @@ def test_fuente_ausente_pero_con_error_cuenta_como_no_consultada():
 
 def test_codigos_de_las_fuentes_coinciden_con_el_catalogo_de_errores():
     """Catálogo /api/catalogo-errores-fuentes del sandbox (13-11-2026), filtrado a las fuentes aprobadas."""
-    catalogo = {"cidob", "contraloria", "contraloria_db", "europol", "interpol", "lista_onu", "onu", "ofac",
+    catalogo = {"contraloria", "contraloria_db", "europol", "interpol", "lista_onu", "onu", "ofac",
                 "ofac_database_id", "ofac_database_nombre", "ofac_nombre", "ofac_offline", "peps", "peps_denom",
                 "peps_funcion_publica", "policia", "procuraduria", "procuraduria_db"}
     from infrastructure.listas.tusdatos.adaptador import FUENTES
@@ -286,14 +390,28 @@ def test_codigos_de_las_fuentes_coinciden_con_el_catalogo_de_errores():
     assert catalogo <= reconocidos
 
 
-@pytest.mark.parametrize("valor,esperado", [("900.123.456-7", "900.123.456"), ("900123456 - 7", "900123456"),
-                                            ("900123456", "900123456"), ("9001234567", "9001234567")])
-def test_nit_se_envia_sin_digito_de_verificacion(valor, esperado):
+@pytest.mark.parametrize("valor,esperado", [("900.123.456-7", "900123456"), ("900123456 - 7", "900123456"),
+                                            ("900.123.456", "900123456"), ("900123456", "900123456"),
+                                            ("9001234567", "9001234567")])
+def test_nit_se_envia_sin_puntos_ni_digito_de_verificacion(valor, esperado):
+    """Tusdatos pide el NIT sin puntos ni dígito de verificación. Un dígito pegado sin guion no se distingue."""
     assert traducir_criterio(criterio("NIT", valor)).numero == esperado
 
 
 def test_cedula_no_pierde_su_ultimo_digito():
-    assert traducir_criterio(criterio("CC", "79.123.456-7")).numero == "79.123.456-7"
+    assert traducir_criterio(criterio("CC", "79.123.456-7")).numero == "791234567"
+
+
+def test_el_mismo_nit_escrito_de_cuatro_formas_es_un_solo_documento():
+    """Enviar y comparar usan la misma forma del número: si no, «900000152-1» y «900000152» se tomaban
+    como documentos distintos y la segunda consulta no reutilizaba la primera (otro crédito)."""
+    from services.listas.admision_externa import documento_de
+    formas = ("900000152", "900000152-1", "900.000.152", "900.000.152-1")
+    claves = {documento_de({"identificadores": [{"tipo": "NIT", "valor": v}]}) for v in formas}
+    assert claves == {("NIT", "900000152")}
+    assert {traducir_criterio(criterio("NIT", v)).numero for v in formas} == {"900000152"}
+    # En una cédula el guion no es un dígito de verificación: el último número se conserva.
+    assert documento_de({"identificadores": [{"tipo": "CC", "valor": "79.123.456-7"}]}) == ("CC", "791234567")
 
 
 def test_codigos_de_estado_omiten_las_copias_en_base_de_datos():

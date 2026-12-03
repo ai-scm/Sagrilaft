@@ -68,7 +68,7 @@ no altera el historial.
 |---|---|---|---|
 | Dummy (simulador) | `simulado` | 2.0 | **Implementado.** `infrastructure/listas/simulado.py`. Devuelve un escenario fijo para todo el entorno (`LISTAS_SIMULACION_ESCENARIO`), no depende de los datos consultados. Todo resultado lleva la advertencia `SIMULADO` |
 | Local por archivos | `archivos` | 2.1 | **Implementado, solo en `development` y `test`.** `infrastructure/listas/consultor_archivos.py` y `services/listas/motor_busqueda.py`. Busca en versiones importadas por nosotros (hoy OFAC SDN Advanced) |
-| Proveedor externo (Tusdatos) | `externo` | 2.0 | **Implementado y probado con el sandbox y respuestas grabadas; sin credenciales reales todavía.** `services/listas/modalidad_externa.py` e `infrastructure/listas/tusdatos/`. Producción sigue bloqueada por `validar_entorno` |
+| Proveedor externo (Tusdatos) | `externo` | 2.0 | **Implementado y probado con el sandbox y respuestas grabadas; sin credenciales reales todavía.** `services/listas/modalidad_externa.py` (y sus módulos `*_externa.py`) e `infrastructure/listas/tusdatos/`. Producción sigue bloqueada por `validar_entorno` |
 | Deshabilitado | `deshabilitado` | — | **Implementado.** Rechaza nuevas consultas (HTTP 409); el historial sigue accesible |
 
 ### Circuito anterior (retirado)
@@ -345,7 +345,9 @@ modalidad al arrancar:
   variable heredada `dummy`, se usa `sin_coincidencias_v1`.
 - **Producción:** `validar_entorno` admite solo `deshabilitado` (valor por defecto) o
   `externo` (Tusdatos, desde el 2026-11-27), y rechaza el simulador, los archivos y la
-  administración habilitada. El CDK aplica la misma regla y prohíbe el sandbox.
+  administración habilitada. El CDK aplica la misma regla. Desde el 2026-11-30 admite también
+  el sandbox de Tusdatos; cada consulta guarda en su manifiesto el ambiente (`sandbox` o
+  `produccion`) y los dos nunca se mezclan ([TUSDATOS.md](TUSDATOS.md#sandbox-y-servicio-real)).
 
 **Registro único de modalidades** (`backend/services/listas/modalidades.py`). La
 configuración solo elige el nombre; lo que significa cada modalidad lo declara su
@@ -575,9 +577,24 @@ la importación, la administración y el motor no cambian. Los códigos propios 
 fuente se interpretan en su adaptador, nunca en el núcleo.
 
 **Proveedor externo (Tusdatos, Fase 4).** No implementa `ConsultorListasV2.consultar`:
-esa interfaz es síncrona y Tusdatos tarda en promedio un minuto. La modalidad
-(`services/listas/modalidad_externa.py`) avanza una etapa por pasada del trabajador y
-libera la consulta entre pasadas (`posponer`):
+esa interfaz es síncrona y Tusdatos tarda en promedio un minuto. La modalidad avanza una
+etapa por pasada del trabajador y libera la consulta entre pasadas (`posponer`).
+
+Está repartida por responsabilidad en `services/listas/` (2026-11-30, sin cambio de
+comportamiento). Solo la fachada es conocida por el resto del sistema; los demás módulos
+reciben la modalidad como parámetro y nunca la importan:
+
+| Módulo | Responsabilidad |
+|---|---|
+| `modalidad_externa.py` | Fachada `ModalidadExterna`: cumple `ModalidadListas`, guarda configuración y cliente por entorno, `manifiesto`, `ambiente_actual`, `es_sandbox`, y delega lo demás |
+| `admision_externa.py` | Admisión por documento, «bloquear y reutilizar» 6 h (`consulta_reutilizable`), `ambiente_de`, `documento_de`, consultas de grupo |
+| `ejecucion_externa.py` | Etapas en el trabajador: lanzar, sondear, CC en caché e historial, releer o recargar una consulta que completa otra, interpretar |
+| `evidencia_externa.py` | Última etapa (PDF oficial, capturas, constancia y cierre), cierres sin reporte, por fallo o por cambio de ambiente; `capturas_disponibles` compartido con la recuperación |
+| `recuperacion_externa.py` | Después del cierre: evidencia tardía, seguimiento de fuentes pendientes y «Reintentar fuentes pendientes» del portal (`solicitar_reintento`, `estado_reintento`); calendario y máximo de recargas; dueño del formato de `manifiesto.recupera` |
+| `salud_proveedor_externo.py` | `SaludProveedor`: estado de fuentes y créditos con su caché; nunca bloquea |
+
+Dependencias, en un solo sentido: `ejecucion` → `evidencia`, `recuperacion` (solo el formato
+de `recupera`), `salud`, `admision`; `recuperacion` → `admision`, `evidencia`, `salud`.
 
     POR_LANZAR ─(turno de 5 s)─► LANZANDO ─► ESPERANDO ─► DESCARGANDO_PDF ─► TERMINADA
 
@@ -593,18 +610,21 @@ libera la consulta entre pasadas (`posponer`):
 - **Ritmo:** `ritmo_proveedor` reparte los lanzamientos entre trabajadores (5 s).
 - **Plazo:** 15 minutos desde la admisión. Vencido esperando → `INDETERMINADA`
   (`TIEMPO_AGOTADO_PROVEEDOR`); vencido sin lanzar → `FALLIDA`.
-- **Fuentes con error:** una recarga gratuita (`/api/retry`) y luego se cierra con lo que haya
-  (`PARCIAL` si falta una fuente requerida). Antes de recargar se consulta
-  `/api/v1/sources/status` (estado de hace 10 s como máximo): si alguna fuente con error
-  está `under_maintenance` o `source_down`, no se recarga todavía y se vuelve a mirar cada
-  60 s. Si vuelve, se recarga. Si faltan 3 minutos o menos para el plazo, se cierra sin
-  gastar la recarga (evento `RECARGA_OMITIDA_FUENTES_CAIDAS`), y esas fuentes quedan
-  fallidas con el motivo «caída o en mantenimiento». No aplica en el sandbox.
+- **Fuentes con error:** desde el 2026-12-01 **no se recargan durante la consulta**: Tusdatos
+  las reintenta sola cada 15 minutos durante las primeras 72 horas. La consulta cierra con lo que haya (`PARCIAL` si falta
+  una fuente requerida, `FALLIDA` si faltan todas), esas fuentes quedan `NO_CONSULTADA` y el
+  resultado lleva el aviso `FUENTES_PENDIENTES_RECARGA`, cuyo texto redacta
+  `recuperacion_externa.explicar_seguimiento` (el adaptador solo antepone los nombres de las
+  fuentes). Se consulta `/api/v1/sources/status` (estado de hace 10 s como máximo) solo para el
+  motivo: si la fuente estaba `under_maintenance` o `source_down`, el motivo dice «caída o en
+  mantenimiento». En el sandbox el estado no se consulta (es fijo). Las consultas cerradas antes
+  de este cambio pueden tener los eventos `RECARGA_FUENTES_EXTERNAS` o
+  `RECARGA_OMITIDA_FUENTES_CAIDAS` de la recarga inmediata.
 - **CC en caché sin `jobid`:** se busca el reporte en el historial de la cuenta
   (`GET /api/v1/checks`, gratis) por tipo y número de documento, desde hace 6 h. Se toma la
   consulta más reciente con fecha y hora dentro de la ventana; sin zona horaria se toma la
   hora de Colombia. El id sale de `check_id` o, si falta, del final de `url`. Con el reporte
-  se sigue el flujo normal, recarga incluida (evento `REPORTE_RECUPERADO_DE_HISTORIAL`). Si
+  se sigue el flujo normal (evento `REPORTE_RECUPERADO_DE_HISTORIAL`). Si
   no aparece, o el historial falla, se cierra como antes. El sandbox no tiene historial
   (404): **por confirmar con credenciales reales.**
 - **Sin reporte:** titular que no autoriza (403), o CC en caché que tampoco está en el
@@ -628,26 +648,70 @@ libera la consulta entre pasadas (`posponer`):
   ya es evidencia de otra consulta (la clave de custodia es única), no se vuelve a
   registrar. El trabajador necesita salida a `static.tusdatos.co` además de
   `dash-board.tusdatos.co`.
-- **Recuperación después del cierre** (`ModalidadExterna.revisar_pendientes`, la llama
-  `TrabajadorListas` cada 60 s). Mira las consultas externas cerradas en las últimas 24 h
-  que tienen id de reporte. No gasta créditos. Se apaga con `LISTAS_TUSDATOS_RECUPERAR=false`.
-  - *Recarga diferida:* si la consulta cerró `PARCIAL` o `FALLIDA` con alguna cobertura
-    `FALLIDA`, a los 10 min, 1 h y 4 h de cada cierre se admite una consulta nueva con
-    `consulta_previa_id` apuntando a la cerrada. Copia el expediente, el rol, el criterio, el
-    actor original y el manifiesto (con `recupera: {consulta_id, reporte_id, intento}`), y su
-    clave de idempotencia es `recuperacion:<id previa>`, así que dos trabajadores no la
-    duplican. Arranca con `/api/retry` sobre el reporte anterior en vez de `launch`, hereda la
-    verificación previa del documento y sigue el flujo normal (PDF y capturas incluidos). Su
-    resultado lleva la advertencia `RECUPERACION_AUTOMATICA`. No se admite si las fuentes
-    fallidas siguen caídas (se vuelve a mirar en la próxima revisión), si ya hay una consulta
-    más nueva del mismo documento en el expediente (otra recarga o una del usuario, bajo el
-    mismo candado de documento que la admisión), ni pasado el tercer intento. Si Tusdatos
-    rechaza el retry, la recarga cierra `FALLIDA` (`RECARGA_NO_ADMITIDA_PROVEEDOR`) y la
-    cadena se detiene. Eventos: `RECUPERACION_PROGRAMADA` en la previa y `ADMITIDA` con
-    `recupera` en la nueva. El historial del expediente devuelve `recupera` y el portal la
-    marca «recarga automática».
+- **Recuperación después del cierre** (`ModalidadExterna.revisar_pendientes` → `recuperacion_externa`, la llama
+  `TrabajadorListas` cada 60 s). Mira las consultas externas cerradas en los últimos
+  `LISTAS_TUSDATOS_DIAS_SEGUIMIENTO` días (7 por defecto) más `MARGEN_ULTIMA_LECTURA` (1 h,
+  para que la lectura del último día no quede fuera por unos minutos) que tienen id de reporte.
+  No gasta créditos. Se apaga con `LISTAS_TUSDATOS_RECUPERAR=false`. Se basa en el artículo de
+  Tusdatos «Recarga de fuentes indisponibles» y en sus respuestas del 2026-12-01 y 2026-12-02: con
+  Cumplimiento 360 Tusdatos reintenta sola las fuentes pendientes cada 15 minutos durante 72 horas
+  (`LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR`, 3 días), también en las consultas por API, completa el
+  mismo reporte (PDF incluido) y no cobra; después, las recargas las pide el cliente. Para no
+  solaparse, en ese plazo el sistema solo relee el reporte (no pide `/api/retry` ni deja pedirlo
+  desde el portal); `MINUTOS_REINTENTO_PROVEEDOR` solo se usa en los textos al revisor.
+  - *Seguimiento de fuentes pendientes:* si la consulta cerró `PARCIAL` o `FALLIDA` con
+    fuentes `NO_CONSULTADA`, en turnos a 1 h, 6 h, 24 h y luego cada día desde su cierre
+    (evento `SEGUIMIENTO_FUENTES_REVISADO`, contador y candado entre trabajadores, con
+    `reclamar_reintento_evidencia(…, evento=…)`) relee `report_json` del mismo reporte. El
+    plazo total se cuenta desde el cierre de la consulta original (`recupera.desde`). Si
+    alguna fuente pendiente ya no tiene error (`fuentes_con_error` del adaptador), admite
+    una consulta nueva con `recupera.modo = "relectura"`: no lanza ni recarga, relee el
+    reporte (evento `REPORTE_RELEIDO_PROVEEDOR`) y sigue el flujo normal (PDF y capturas
+    incluidos). Si nada cambió, espera al turno siguiente: desde el 2026-12-02 el seguimiento no
+    pide recargas (antes las pedía a las 72, 96 y 120 horas). Una recuperación que termina sin
+    resultado (Tusdatos rechazó la recarga o no se pudo releer) no cuenta como «consulta más
+    nueva»; ver `recuperacion_externa._posteriores`.
+  - *«Reintentar fuentes pendientes»* (`POST /api/consultas-listas/{id}/reintento-fuentes`, con
+    `Idempotency-Key`, permiso `listas.reintentar_fuentes`, que dan `acceso_clientes`,
+    `acceso_proveedores` y `listas_revisor`): admite una consulta nueva con `recupera.modo =
+    "recarga"` y `origen = "portal"`, que arranca con `/api/retry` (o `/api/retry_nit`) en vez de
+    `launch`. Reglas (`_motivo_sin_reintento`, mismo orden en el detalle y en la petición, todas
+    con 409): otro ambiente; otra consulta de ese documento en curso o más reciente; dentro del
+    plazo de Tusdatos (`recarga_proveedor_hasta`: cierre de la consulta original más
+    `LISTAS_TUSDATOS_DIAS_RECARGA_PROVEEDOR`, 72 horas); y `ESPERA_ENTRE_RECARGAS` (30 minutos)
+    desde la última recarga de esa persona (`recargas_pedidas`: el mismo documento en el
+    expediente, terminen como terminen; las relecturas no cuentan). **Sin máximo** (decisión del
+    2026-12-02). Además, si `SaludProveedor.codigos_caidos` informa caídas todas las fuentes
+    pendientes, no se admite (y no empieza la espera). Todo bajo `bloquear_documento`. La clave de
+    idempotencia es `reintento-fuentes:<id previa>:<clave>` y la consulta queda a nombre de quien
+    la pidió (`admitir_recuperacion(…, solicitante, clave)`). Si Tusdatos rechaza el retry, cierra
+    `FALLIDA` con `RECARGA_NO_ADMITIDA_PROVEEDOR` y un mensaje que invita a volver a pedirla. El
+    detalle devuelve `reintento_fuentes` (`disponible`, `motivo`, `fuentes_pendientes`,
+    `recargas_pedidas`, `recarga_proveedor_hasta`, `recarga_disponible_desde`) y la disponibilidad,
+    `reintentar_fuentes`. Las demás modalidades declaran `admite_reintento_fuentes = False`.
+- **Historial de eventos de las consultas indeterminadas** (2026-12-01): el detalle
+  (`GET /api/consultas-listas/{id}`) devuelve `eventos` solo si la consulta es `INDETERMINADA`
+  (en las demás, `null`): no tiene resultado ni constancia, y los eventos de `evento_consulta` cuentan
+  qué pasó. `services/listas/presentacion_eventos.py` los traduce a frases (`DESCRIPCIONES`; un tipo
+  sin frase se muestra con su nombre) y solo deja los datos útiles del detalle (`DATOS_VISIBLES`:
+  código, estado, evidencia, intento, fuente, consulta), nunca el número de control ni ids internos.
+  Vale para cualquier modalidad; el portal lo muestra con `HistorialEventos.jsx`, debajo del resultado.
+  - La consulta nueva tiene `consulta_previa_id` apuntando a la cerrada; copia el
+    expediente, el rol, el criterio, el actor original (o quien la pidió en el portal) y el
+    manifiesto (con `recupera: {consulta_id, reporte_id, intento, modo, origen, recargas, desde,
+    pendientes, validado}`; `origen` es `seguimiento` o `portal`), y su clave de idempotencia
+    es `recuperacion:<id previa>:<turno>`, con el turno del seguimiento
+    (único por consulta, bajo candado): dos trabajadores no la duplican, y una previa solo
+    tiene otra recuperación si la anterior terminó sin resultado. Su resultado lleva `RECUPERACION_AUTOMATICA` y, si una fuente de
+    `pendientes` llega con registros, `HALLAZGO_NUEVO_POR_RECARGA`. Solo sigue la consulta
+    más nueva de cada documento en el expediente: si hay otra posterior (una actualización o
+    una del usuario), la anterior ni siquiera relee el reporte. Eventos:
+    `RECUPERACION_PROGRAMADA` en la previa y `ADMITIDA` con `recupera` en la nueva. El
+    historial del expediente devuelve `recupera`, `actualizacion` (`relectura` o `recarga`),
+    `recarga_pedida_en_portal` y `hallazgo_nuevo`; el portal marca «actualizada por Tusdatos»,
+    «recarga automática» o «reintento pedido en el portal», y «HALLAZGO NUEVO: requiere revisión».
   - *Evidencia tardía:* si falta el PDF, o las capturas quedaron `CAPTURAS_PROVEEDOR_OMITIDAS`,
-    se vuelven a pedir en esos mismos tiempos y se suman a la misma consulta cerrada
+    se vuelven a pedir a los 10 min, 1 h y 4 h del cierre y se suman a la misma consulta cerrada
     (`agregar_evidencia_tardia`: los triggers permiten insertar evidencia y eventos en una
     consulta cerrada, no modificarlos). Cada intento deja `EVIDENCIA_PROVEEDOR_REINTENTADA`
     (es el contador y el candado entre trabajadores) y cada objeto recuperado deja
@@ -655,11 +719,14 @@ libera la consulta entre pasadas (`posponer`):
   - Lo que gasta crédito no se repite solo: ni las consultas que no alcanzaron a lanzarse ni
     las indeterminadas.
 - **Fuentes** (`infrastructure/listas/tusdatos/adaptador.py`): ofac, ofac_nombre,
-  lista_onu, interpol, europol, peps, peps_denom, peps_funcion_publica, cidob,
+  lista_onu, interpol, europol, peps, peps_denom, cidob, peps_funcion_publica,
   procuraduria, contraloria (+contraloria2) y policia. Persona: las 12; empresa (NIT):
-  ofac, lista_onu, peps, peps_denom, procuraduria y contraloria. `peps_internacionales`,
-  `listas_restrictivas` y `listas_vinculantes` son categorías de los registros PEP
-  (`categoria_sagrilaft`). Las fuentes se fijan en el manifiesto al admitir: una consulta
+  ofac, lista_onu, peps, peps_denom, procuraduria y contraloria. Las listas restrictivas,
+  vinculantes y PEP internacionales van dentro de los registros PEP: cada uno guarda
+  `lista` y `categoria` con el `NOMBRE_LISTA` y la `CATEGORIA` originales de Tusdatos.
+  `cidob` se retiró el 2026-11-30 y volvió el 2026-12-01 (las listas en línea y las precargadas
+  se complementan); las consultas admitidas entre esas fechas no la tienen en el manifiesto y se
+  interpretan sin ella. Las fuentes se fijan en el manifiesto al admitir: una consulta
   vieja conserva su lista aunque luego se agreguen fuentes.
 - **Cómo se decide el estado de cada fuente:** con registro → candidato; `true` sin
   detalle → hallazgo para revisar; vacío o `false` → consultada sin registro; código en
@@ -670,10 +737,11 @@ libera la consulta entre pasadas (`posponer`):
   registro. Si no viene, queda como no disponible pero no impide concluir; si viene con
   error, sí lo impide. Es una regla **provisional** hasta confirmarla con datos reales.
 - **Revisión previa (gratuita) antes de `launch`:** consulta `/api/v1/sources/status`
-  (reutilizado 60 s). Si una fuente fijada que bloquea el resultado está en
-  `under_maintenance` o `source_down`, la consulta se cierra `FALLIDA` con
-  `FUENTES_CAIDAS_PROVEEDOR`, sin lanzar ni gastar crédito; con `forzar` se lanza igual. Si
-  el estado no se puede leer, no bloquea. También lee `/api/plans`: publica la métrica
+  (reutilizado 60 s). Desde el 2026-11-30 **no bloquea**: si una fuente fijada que decide el
+  resultado está en `under_maintenance` o `source_down`, solo deja el evento
+  `FUENTES_CAIDAS_AL_LANZAR` y lanza igual; lo pendiente se recupera después del cierre.
+  Antes cerraba con `FUENTES_CAIDAS_PROVEEDOR` sin lanzar (las consultas cerradas así
+  conservan ese código). También lee `/api/plans`: publica la métrica
   `TusdatosCreditosRestantes` y registra un aviso con `LISTAS_TUSDATOS_ALERTA_CREDITOS`
   créditos o menos (100 por defecto); nunca bloquea. Ninguna de las dos corre contra el
   sandbox, cuyo estado es fijo. La primera vez que lee el estado, el trabajador registra
@@ -687,8 +755,12 @@ libera la consulta entre pasadas (`posponer`):
   (obligatoria) y con CC (opcional).
 - **Documento no encontrado:** un 400 de `launch` con «no encontrado» o «no se
   encuentra» (NIT fuera de RUES, CE fuera de Migración) cierra `FALLIDA` con
-  `DOCUMENTO_NO_ENCONTRADO` y un mensaje por tipo de documento. El NIT se envía sin
-  dígito de verificación (se quita un `-d` final).
+  `DOCUMENTO_NO_ENCONTRADO` y un mensaje por tipo de documento.
+- **Forma única del número:** `adaptador.numero_para_tusdatos` quita puntos, comas, guiones y
+  espacios y, en el NIT, el dígito de verificación (un `-d` final). La usan el envío
+  (`traducir_criterio`) y la comparación (`admision_externa.documento_de`, clave de la reutilización,
+  del seguimiento y del reintento), para que las dos no puedan diferir; el portal replica la misma
+  regla en `numeroParaTusdatos` para la confirmación y el detalle.
 - **Documento no validado:** si `results` trae `validado: false`, el resultado lleva la
   advertencia `DOCUMENTO_NO_VALIDADO` (el portal la resalta). No cambia la conclusión: la
   decide el revisor. Pasaporte y NIT no traen ese dato.
@@ -698,7 +770,9 @@ libera la consulta entre pasadas (`posponer`):
 - **Bloquear y reutilizar (Fase 5):** si en el **mismo expediente** hay una consulta externa
   del mismo documento (tipo y número sin separadores) de las últimas 6 horas, `PENDIENTE`,
   `EN_CURSO`, `COMPLETADA` o `PARCIAL`, se devuelve esa con `reutilizada: true` y no se gasta
-  otro crédito. `FALLIDA` e `INDETERMINADA` no se reutilizan. Nunca se reutiliza entre
+  otro crédito. `INDETERMINADA` no se reutiliza; `FALLIDA` solo si su error es
+  `FUENTES_NO_CONSULTADAS` (tiene reporte y está en seguimiento: repetirla cobraría lo que
+  Tusdatos recarga gratis; desde el 2026-11-30). Nunca se reutiliza entre
   expedientes: expondría el resultado a quien no tiene acceso. Un bloqueo por expediente y
   documento evita dos lanzamientos por clics simultáneos; el grupo aplica la misma regla
   por sujeto. Un reintento con la misma `Idempotency-Key` devuelve su propia consulta.
@@ -788,9 +862,10 @@ versionado):
 | T01 | Primer formato: OFAC Advanced XML/ZIP con XSD fijado; Enhanced no se presume compatible | 2026-11-04 | Vigente |
 | T02 | PostgreSQL como autoridad de versiones e historial; sin motor de búsqueda externo | 2026-11-04 | Vigente |
 | T03 | Lotes con checkpoint y número de control; activación idempotente; cierre recuperable | 2026-11-04 | Vigente |
-| T06 | Tusdatos: lo incompleto se recupera después del cierre solo si es gratis (`/api/retry`, PDF, capturas); cada recarga es una consulta nueva enlazada (`consulta_previa_id`), máximo tres en 24 h | 2026-11-13 | Vigente |
+| T06 | Tusdatos: lo incompleto se recupera después del cierre solo si es gratis (`/api/retry`, PDF, capturas); cada recarga es una consulta nueva enlazada (`consulta_previa_id`). Desde el 2026-12-02: sin recarga durante la consulta; Tusdatos reintenta cada 15 minutos las primeras 72 horas y el sistema solo relee; después, recargas pedidas desde el portal, sin máximo y con 30 minutos entre recargas de la misma persona | 2026-11-13 (ajustada 2026-12-01) | Vigente |
 | T05 | Contrato común con dobles de prueba; sin llamadas ni credenciales externas en la primera entrega | 2026-11-04 | Cumplida; el adaptador de Tusdatos se agregó después (sección 11) |
-| — | Producción permanece deshabilitada | 2026-11-04 | Vigente; aplicada en el código |
+| — | Producción permanece deshabilitada | 2026-11-04 | **Sustituida** el 2026-11-27 (producción admite Tusdatos) y el 2026-11-30 (producción usa el sandbox) |
+| T07 | Sandbox y servicio real de Tusdatos no se mezclan: la reutilización, la ejecución y la recuperación solo actúan dentro del ambiente fijado en el manifiesto; el portal y la constancia marcan las consultas de prueba | 2026-11-30 | Implementada; en staging desde el 2026-11-30, producción pendiente |
 | — | Descarga de listas manual; nunca automática ni desde el buscador web de OFAC | 2026-11-04 | Vigente |
 | P02 | Vigencia: advertir a las 48 h y bloquear a las 96 h sin comprobación | — | **Propuesto**, no aprobado ni implementado |
 | P04 | Advertir si cambia más del 10 % de los UID o baja más del 5 % el total | — | **Propuesto**, no aprobado ni implementado |

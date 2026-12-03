@@ -42,7 +42,7 @@ test('comandos de staging usan el sandbox de Tusdatos y los de producción manti
   const { scripts } = JSON.parse(readFileSync(join(__dirname, '../package.json'), 'utf8'));
   for (const action of ['synth', 'diff', 'deploy', 'deploy:staging:bootstrap']) {
     const key = action.includes(':') ? action : `${action}:staging`;
-    equal(scripts[key].includes('-c proveedorListasCautela=externo -c tusdatosUrl=http://docs.tusdatos.co'), true, key);
+    equal(scripts[key].includes('-c proveedorListasCautela=externo -c tusdatosUrl=https://docs.tusdatos.co'), true, key);
     equal(scripts[key].includes('-c habilitarNatEgress=true'), true, key);
   }
   for (const key of ['synth:prod', 'diff:prod', 'deploy:prod', 'deploy:prod:bootstrap']) {

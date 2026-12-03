@@ -24,6 +24,7 @@ from domain.listas.contratos_tusdatos import (
     AvisoTusdatos, FuenteTusdatos, HallazgoInformado, RegistroTusdatos, ResultadoTusdatos,
 )
 from infrastructure.listas.tusdatos.catalogos import descripcion_hallazgo, nombre_fuente
+from infrastructure.listas.tusdatos.cliente import limpiar_documento
 
 PROVEEDOR = "tusdatos"
 ADAPTADOR_VERSION = "tusdatos-v2"
@@ -70,6 +71,9 @@ FUENTES = (
     FuenteSagrilaft("europol", "EUROPOL", ("europol",), ("europol",), frozenset({PERSONA}), captura="europol", documentada=False),
     FuenteSagrilaft("peps", "Listas y PEP, por documento", ("peps",), ("peps",)),
     FuenteSagrilaft("peps_denom", "Listas y PEP, por nombre", ("peps_denom",), ("peps_denom",), AMBOS, True),
+    # CIDOB (líderes políticos del mundo) se retiró el 2026-11-30 y volvió el 2026-12-01: Tusdatos confirmó
+    # que las listas en línea y las precargadas se complementan, y las «PEPS internacionales» de
+    # Listas y PEP no cubren, por ejemplo, Estados Unidos ni Reino Unido.
     FuenteSagrilaft("cidob", "CIDOB, PEP a nivel mundial", ("cidob",), ("cidob",), frozenset({PERSONA}), True, captura="cidob"),
     # PEP por cargo en la función pública colombiana. En el sandbox solo aparece cuando hay
     # registro, así que su ausencia no impide concluir (por confirmar con datos reales).
@@ -84,8 +88,8 @@ FUENTES = (
 FUENTES_POR_CODIGO = {f.codigo: f for f in FUENTES}
 CATEGORIAS_PEP = (("restrictiv", "listas_restrictivas"), ("vinculant", "listas_vinculantes"), ("internacional", "peps_internacionales"))
 CAMPOS_APROBADOS = frozenset(c for f in FUENTES for c in f.campos)
-CODIGOS_HALLAZGO_APROBADOS = CAMPOS_APROBADOS | {c for _, c in CATEGORIAS_PEP} | {
-    f"{c}_denom" for _, c in CATEGORIAS_PEP}
+# Códigos de hallazgo con que Tusdatos marca los registros de Listas y PEP según su categoría.
+CODIGOS_HALLAZGO_PEP = frozenset({c for _, c in CATEGORIAS_PEP} | {f"{c}_denom" for _, c in CATEGORIAS_PEP})
 # Texto con que la Policía informa ausencia de antecedentes (por verificar con datos reales).
 _POLICIA_SIN_ANTECEDENTES = re.compile(r"no\s+tiene\s+asuntos\s+pendientes", re.IGNORECASE)
 _NOMBRE = ("NOMBRECOMPLETO", "NOMBRE_PEP", "name", "nombre", "Nombre", "nombres", "nombre_completo", "title", "contador")
@@ -112,6 +116,19 @@ class Interpretacion:
     respuesta_filtrada: dict = field(default_factory=dict)
 
 
+def numero_para_tusdatos(tipo: str, valor: str) -> str:
+    """El número como lo recibe Tusdatos: sin puntos, comas, guiones ni espacios y, si es NIT, sin el
+    dígito de verificación separado por guion («900.123.456-7» → «900123456»). `tipo` es el de Tusdatos.
+
+    Es la única forma del número: con ella se envía la consulta y con ella se compara al reutilizar,
+    seguir o reintentar, para que «900000152-1» y «900000152» sean el mismo documento. Un dígito
+    pegado sin guion («9001234567») no se puede distinguir y se envía tal cual."""
+    numero = str(valor).strip()
+    if tipo == "NIT":
+        numero = re.sub(r"\s*-\s*\d$", "", numero)
+    return limpiar_documento(numero)
+
+
 def traducir_criterio(criterio: Criterio) -> SolicitudTusdatos:
     """Tusdatos consulta por documento; el nombre solo se envía para pasaporte."""
     for identificador in criterio.identificadores:
@@ -122,11 +139,7 @@ def traducir_criterio(criterio: Criterio) -> SolicitudTusdatos:
             raise ValueError("Tusdatos exige el nombre completo para consultar un pasaporte")
         if tipo == "CE" and criterio.fecha_expedicion is None:
             raise ValueError("Tusdatos exige la fecha de expedición para consultar una cédula de extranjería")
-        numero = identificador.valor.strip()
-        if tipo == "NIT":
-            # Tusdatos espera el NIT sin dígito de verificación: «900.123.456-7» → «900.123.456».
-            numero = re.sub(r"\s*-\s*\d$", "", numero)
-        return SolicitudTusdatos(tipo_documento=tipo, numero=numero,
+        return SolicitudTusdatos(tipo_documento=tipo, numero=numero_para_tusdatos(tipo, identificador.valor),
             sujeto=EMPRESA if tipo == "NIT" else PERSONA, nombre=criterio.nombre if tipo == "PP" else None,
             # CE: obligatoria. CC: opcional; con ella Tusdatos valida la fecha y consulta fuentes adicionales.
             fecha_expedicion=criterio.fecha_expedicion if tipo in ("CC", "CE") else None)
@@ -177,9 +190,10 @@ def _uid(registro: dict) -> str | None:
     return None
 
 
-def _categoria_pep(registro: dict) -> str | None:
-    texto = " ".join(str(registro.get(c, "")) for c in ("CATEGORIA", "TIPO_LISTA", "ORIGEN_LISTA", "NOMBRE_LISTA")).casefold()
-    return next((codigo for patron, codigo in CATEGORIAS_PEP if patron in texto), None)
+def _texto_original(registro: dict, clave: str) -> str | None:
+    """Valor de texto de un campo del registro, tal como lo envía Tusdatos (sin clasificarlo)."""
+    valor = registro.get(clave)
+    return _texto(valor) if isinstance(valor, str) and valor.strip() else None
 
 
 def _registros(valor):
@@ -248,10 +262,12 @@ def _registros_de_campo(consulta_id, campo: str, valor, fuente: FuenteSagrilaft,
     registros = []
     for indice, registro in enumerate(estructurados):
         detalle, recortado = _detalle(registro)
-        categoria = _categoria_pep(registro) if fuente.codigo in {"peps", "peps_denom"} else None
+        es_pep = fuente.codigo in {"peps", "peps_denom"}
         registros.append(RegistroTusdatos(id=_id(consulta_id, "registro", campo, indice), campo=campo,
             titulo=_nombre_registro(registro, _texto(titular) if titular else f"Registro reportado en {fuente.nombre}"),
-            identificador_origen=_uid(registro), categoria=categoria, detalle=detalle, detalle_recortado=recortado))
+            identificador_origen=_uid(registro), detalle=detalle, detalle_recortado=recortado,
+            categoria=_texto_original(registro, "CATEGORIA") if es_pep else None,
+            lista=_texto_original(registro, "NOMBRE_LISTA") if es_pep else None))
     for indice, texto in enumerate(textos):
         if fuente.codigo == "policia" and _POLICIA_SIN_ANTECEDENTES.search(texto):
             continue
@@ -263,19 +279,59 @@ def _registros_de_campo(consulta_id, campo: str, valor, fuente: FuenteSagrilaft,
     return registros
 
 
+def _sin_marcas_redundantes(registros: list[RegistroTusdatos]) -> list[RegistroTusdatos]:
+    """Una marca «hay registro, sin detalle» solo dice que existe un registro.
+
+    Si otro campo de la misma fuente ya trae el registro con detalle, la marca sobra; si varios campos
+    solo marcan (Contraloría envía `contraloria` y `contraloria2`), basta una. Así un único hallazgo
+    no se cuenta dos veces."""
+    con_detalle = [r for r in registros if not r.sin_detalle]
+    return con_detalle or registros[:1]
+
+
+def _titular(reporte: dict) -> str | None:
+    """Nombre del consultado: `nombre` en personas; en el reporte de empresas Tusdatos lo envía como `razon_social`."""
+    for clave in ("nombre", "razon_social"):
+        valor = reporte.get(clave)
+        if isinstance(valor, str) and valor.strip():
+            return valor
+    return None
+
+
+def _errores(reporte: dict, errores_estado=()) -> set[str]:
+    """Códigos de fuente con error: los de `/api/results` y los del propio reporte (Tusdatos usa ambos)."""
+    return set(errores_estado) | {e for e in (reporte.get("errores") or []) if isinstance(e, str)}
+
+
+def _con_error(fuente: FuenteSagrilaft, errores: set[str], valores) -> bool:
+    return bool(errores & set(fuente.errores)) or any(isinstance(v, str) and v.strip().casefold() == "error" for _, v in valores)
+
+
+def fuentes_con_error(reporte: dict, codigos, errores_estado=()) -> frozenset[str]:
+    """De esas fuentes, las que el reporte todavía informa con error (pendientes de recarga)."""
+    errores = _errores(reporte, errores_estado)
+    return frozenset(c for c in codigos if c in FUENTES_POR_CODIGO and _con_error(
+        FUENTES_POR_CODIGO[c], errores, [(campo, reporte[campo]) for campo in FUENTES_POR_CODIGO[c].campos if campo in reporte]))
+
+
 def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: SolicitudTusdatos, criterio: Criterio,
                         errores_estado=(), fecha_inicio: datetime, fecha_fin: datetime,
                         fuentes: tuple[str, ...] | None = None, validado: bool | None = None,
                         fuentes_caidas: frozenset[str] = frozenset(),
                         recuperacion: str | None = None, reporte_id: str | None = None,
-                        huella_respuesta: str | None = None) -> Interpretacion:
+                        huella_respuesta: str | None = None, seguimiento: str | None = None,
+                        fuentes_recuperadas: frozenset[str] = frozenset()) -> Interpretacion:
     """`fuentes`: las fijadas al admitir (manifiesto); por defecto, las aprobadas para el sujeto.
     `validado`: lo que Tusdatos informa al terminar (False = no pudo validar el documento).
     `fuentes_caidas`: códigos que Tusdatos reportaba caídos o en mantenimiento al cerrar.
     `recuperacion`: texto que explica que es la recarga automática de una consulta anterior.
-    `reporte_id` y `huella_respuesta`: id del reporte en Tusdatos y SHA-256 del JSON completo recibido."""
-    errores = set(errores_estado) | {e for e in (reporte.get("errores") or []) if isinstance(e, str)}
-    titular = reporte.get("nombre") if isinstance(reporte.get("nombre"), str) and reporte["nombre"].strip() else None
+    `reporte_id` y `huella_respuesta`: id del reporte en Tusdatos y SHA-256 del JSON completo recibido.
+    `seguimiento`: si hay fuentes pendientes, qué hará el sistema con ellas (lo redacta quien fija las
+    reglas del seguimiento); None si no habrá seguimiento, y entonces no se anuncia nada.
+    `fuentes_recuperadas`: en una recarga, las fuentes que estaban pendientes en la consulta anterior;
+    si alguna trae registros ahora, es un hallazgo nuevo que exige revisión."""
+    errores = _errores(reporte, errores_estado)
+    titular = _titular(reporte)
     codigos = tuple(fuentes or fuentes_para(solicitud.sujeto))
     if any(codigo not in FUENTES_POR_CODIGO for codigo in codigos):
         raise ValueError("Fuente fijada desconocida por este adaptador")
@@ -293,7 +349,7 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
         if codigo in {"peps", "peps_denom"}:
             base.update(version_base=_texto(version_peps, 64) if version_peps and version_peps.strip() else None,
                         resumen=consolidado if codigo == "peps" else ())
-        if errores & set(fuente.errores) or any(isinstance(v, str) and v.strip().casefold() == "error" for _, v in valores):
+        if _con_error(fuente, errores, valores):
             motivo = ("Tusdatos informa la fuente caída o en mantenimiento; no se pudo consultar" if codigo in fuentes_caidas
                       else "Tusdatos informó error al consultar la fuente")
             resultado_fuentes.append(FuenteTusdatos(**base, estado="NO_CONSULTADA", motivo=motivo))
@@ -303,7 +359,8 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
                 motivo="La fuente no vino en el reporte" + ("" if fuente.ausencia_bloquea
                        else "; Tusdatos solo la incluye cuando hay registro")))
             continue
-        registros = [r for campo, valor in valores for r in _registros_de_campo(consulta_id, campo, valor, fuente, titular)]
+        registros = _sin_marcas_redundantes(
+            [r for campo, valor in valores for r in _registros_de_campo(consulta_id, campo, valor, fuente, titular)])
         resultado_fuentes.append(FuenteTusdatos(**base, estado="CON_REGISTRO" if registros else "SIN_REGISTRO",
                                                 registros=tuple(registros)))
     avisos = []
@@ -313,6 +370,15 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
             "pueden no corresponder al titular: confirme el número y el tipo antes de dar por buena la ausencia de registros")))
     if recuperacion:
         avisos.append(AvisoTusdatos(codigo="RECUPERACION_AUTOMATICA", descripcion=_texto(recuperacion, 2000)))
+    nuevas = [f.nombre for f in resultado_fuentes if f.codigo in fuentes_recuperadas and f.registros]
+    if nuevas:
+        avisos.append(AvisoTusdatos(codigo="HALLAZGO_NUEVO_POR_RECARGA", descripcion=_texto(
+            "Fuentes que estaban pendientes llegaron ahora con registros: " + ", ".join(nuevas)
+            + ". Es información nueva respecto de la consulta anterior y requiere revisión, aunque esa consulta ya se haya revisado", 2000)))
+    pendientes = [f.nombre for f in resultado_fuentes if f.estado == "NO_CONSULTADA"]
+    if pendientes and seguimiento:
+        avisos.append(AvisoTusdatos(codigo="FUENTES_PENDIENTES_RECARGA", descripcion=_texto(
+            "Fuentes pendientes porque Tusdatos no pudo consultarlas: " + ", ".join(pendientes) + ". " + seguimiento, 2000)))
     requeridas = [f for f in resultado_fuentes if f.requerida]
     con_registro = any(f.registros for f in resultado_fuentes)
     if all(f.estado in {"CON_REGISTRO", "SIN_REGISTRO"} for f in requeridas):
@@ -331,21 +397,26 @@ def interpretar_reporte(reporte: dict, *, consulta_id: uuid.UUID, solicitud: Sol
         nivel_informado_proveedor=_texto(nivel, 64) if isinstance(nivel, str) and nivel.strip() else None,
         fuentes=tuple(resultado_fuentes), avisos=tuple(avisos), reporte_proveedor_id=reporte_id,
         huella_respuesta=huella_respuesta, fecha_inicio=fecha_inicio, fecha_fin=max(fecha_fin, fecha_inicio), error=error)
-    return Interpretacion(resultado=resultado, respuesta_filtrada=filtrar_reporte(reporte))
+    return Interpretacion(resultado=resultado, respuesta_filtrada=filtrar_reporte(reporte, codigos))
 
 
-def filtrar_reporte(reporte: dict) -> dict:
-    """Subconjunto que se guarda en PostgreSQL: solo fuentes aprobadas y metadatos del reporte."""
+def filtrar_reporte(reporte: dict, fuentes: tuple[str, ...] | None = None) -> dict:
+    """Subconjunto que se guarda en PostgreSQL: solo las fuentes de la consulta y metadatos del reporte.
+
+    `fuentes`: las del manifiesto; por defecto, las vigentes."""
+    seleccion = [FUENTES_POR_CODIGO[c] for c in fuentes] if fuentes is not None else FUENTES
+    campos = {c for f in seleccion for c in f.campos}
+    errores = {c for f in seleccion for c in f.errores}
     hallazgos = {}
     for nivel, lista in (reporte.get("dict_hallazgos") or {}).items():
         if isinstance(lista, list):
             hallazgos[nivel] = [h for h in lista if isinstance(h, dict)
-                                and (h.get("codigo") in CODIGOS_HALLAZGO_APROBADOS or h.get("fuente") in CAMPOS_APROBADOS)]
+                                and (h.get("codigo") in campos | CODIGOS_HALLAZGO_PEP or h.get("fuente") in campos)]
     return {"id": reporte.get("id"), "typedoc": reporte.get("typedoc"), "fecha": reporte.get("fecha"),
-            "nombre": reporte.get("nombre"), "nivel": reporte.get("hallazgos"),
+            "nombre": _titular(reporte), "nivel": reporte.get("hallazgos"),
             "dest": reporte.get("dest") if isinstance(reporte.get("dest"), str) else None,  # ruta de las capturas
-            "errores": sorted(e for e in (reporte.get("errores") or []) if e in {c for f in FUENTES for c in f.errores}),
-            "fuentes": {campo: reporte[campo] for campo in sorted(CAMPOS_APROBADOS) if campo in reporte},
+            "errores": sorted(e for e in (reporte.get("errores") or []) if e in errores),
+            "fuentes": {campo: reporte[campo] for campo in sorted(campos) if campo in reporte},
             "dict_hallazgos": hallazgos}
 
 

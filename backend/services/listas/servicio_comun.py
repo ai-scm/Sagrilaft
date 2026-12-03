@@ -11,16 +11,63 @@ from infrastructure.persistencia.modelos_grupos_listas import GrupoConsultaLista
 from infrastructure.persistencia.repositorios.consultas_listas import RepositorioConsultasListas
 from services.listas.informes import calcular_huella
 from services.listas.modalidad_base import Admision
-from services.listas.modalidades import modalidad_vigente, reintento_admitido
+from services.listas.modalidades import modalidad_disponible, modalidad_vigente, reintento_admitido
 from services.listas.politica_v2 import PoliticaListasV2
+from services.listas.presentacion_eventos import historial_eventos
+
+# Mensaje para la persona que revisa cuando una consulta termina sin resultado. El código técnico
+# se sigue mostrando aparte; los que no están aquí usan el mensaje genérico.
+MENSAJES_FALLO = {
+    "REPORTE_NO_ENTREGADO": "Tusdatos no entregó el reporte de esta consulta, así que no hay resultados por fuente. "
+                            "Puede repetirla con «Forzar actualización»",
+    "CONSULTA_FALLIDA_PROVEEDOR": "Tusdatos informó que la consulta falló de su lado. Puede repetirla con «Forzar actualización»",
+    "TRABAJO_PROVEEDOR_VENCIDO": "La consulta venció en Tusdatos antes de que el sistema pudiera leer su resultado",
+    "SOLICITUD_RECHAZADA": "Tusdatos rechazó la solicitud. Revise el tipo y el número de documento",
+    "CREDENCIALES_RECHAZADAS": "Tusdatos rechazó las credenciales del sistema. Avise al equipo técnico",
+    "ACCESO_DENEGADO_PROVEEDOR": "Tusdatos negó el acceso: revise el plan, los créditos o los permisos de la cuenta",
+    "EFECTO_EXTERNO_DESCONOCIDO": "No se sabe si la consulta llegó a Tusdatos y gastó un crédito. "
+                                  "Revísela antes de repetirla",
+    "RECARGA_NO_ADMITIDA_PROVEEDOR": "Tusdatos no admitió la recarga de las fuentes pendientes. Puede volver a "
+                                     "pedirla con «Reintentar fuentes pendientes» cuando se habilite el botón",
+    "AMBIENTE_PROVEEDOR_CAMBIADO": "La consulta se pidió con Tusdatos en otro ambiente (pruebas o servicio real) "
+                                   "y el sistema cambió de ambiente antes de terminarla. No se mezclan resultados: "
+                                   "repita la consulta",
+}
 
 
+def _ambiente_proveedor(consulta) -> str | None:
+    """Ambiente de Tusdatos de una consulta externa, tal como quedó al admitirla; None en las demás."""
+    if consulta.implementacion != "externo":
+        return None
+    from services.listas.admision_externa import ambiente_de
+    ambiente = ambiente_de(consulta.manifiesto)
+    return ambiente if ambiente in {"sandbox", "produccion", "pruebas"} else None
 
-def _documento_consultado(criterio: dict | None) -> str | None:
-    """«TIPO número» del primer documento del criterio admitido, para el historial."""
-    for identificador in (criterio or {}).get("identificadores") or ():
+
+def _modo_actualizacion(consulta) -> str | None:
+    """Cómo completa una consulta externa a la anterior: «relectura» o «recarga» (las previas al 2026-11-30, recarga)."""
+    if consulta.implementacion != "externo" or not consulta.consulta_previa_id:
+        return None
+    recupera = (consulta.manifiesto or {}).get("recupera") or {}
+    return "relectura" if recupera.get("modo") == "relectura" else "recarga"
+
+
+def _recarga_pedida_en_portal(consulta) -> bool:
+    """Recarga que pidió una persona con «Reintentar fuentes pendientes» (las demás, el seguimiento)."""
+    return (_modo_actualizacion(consulta) == "recarga"
+            and ((consulta.manifiesto or {}).get("recupera") or {}).get("origen") == "portal")
+
+
+def _documento_consultado(consulta) -> str | None:
+    """«TIPO número» del primer documento del criterio admitido, para el historial. En Tusdatos, el
+    número como se le envió (sin puntos ni dígito de verificación): así se ve igual que se compara."""
+    for identificador in (consulta.criterio_original or {}).get("identificadores") or ():
         tipo, valor = identificador.get("tipo"), identificador.get("valor")
         if tipo and valor:
+            if consulta.implementacion == "externo":
+                from infrastructure.listas.tusdatos.adaptador import TIPOS_DOCUMENTO, numero_para_tusdatos
+                tipo_tusdatos = TIPOS_DOCUMENTO.get(str(tipo).upper())
+                valor = numero_para_tusdatos(tipo_tusdatos, valor) if tipo_tusdatos else valor
             return f"{tipo} {valor}"[:140]
     return None
 
@@ -77,6 +124,21 @@ class ServicioComunListas:
         resultado = modalidad.crear(self, solicitud, clave, **({"forzar": True} if forzar else {}))
         return resultado if isinstance(resultado, Admision) else Admision(resultado)
 
+    def reintentar_fuentes(self, consulta_id, clave) -> Admision:
+        """Pide al proveedor que vuelva a consultar, sin costo, las fuentes pendientes de la consulta."""
+        self.actor.exigir("listas.reintentar_fuentes")
+        self.exigir_consulta(consulta_id)
+        modalidad = modalidad_vigente(self.politica.config)
+        if not modalidad.admite_reintento_fuentes:
+            raise ListasNoDisponibles("Reintentar fuentes pendientes solo aplica a la modalidad externa")
+        return modalidad.reintentar_fuentes(self, consulta_id, clave)
+
+    def _estado_reintento_fuentes(self, consulta) -> dict | None:
+        modalidad = modalidad_disponible(self.politica.config, self.entorno)
+        if consulta.implementacion != "externo" or not getattr(modalidad, "admite_reintento_fuentes", False):
+            return None
+        return modalidad.estado_reintento_fuentes(self, consulta.id)
+
     def crear_grupo(self, expediente_id, clave):
         self.exigir_expediente(expediente_id)
         self.actor.exigir("listas.consultar")
@@ -106,7 +168,8 @@ class ServicioComunListas:
                 **({"fuentes": []} if tusdatos else {"cobertura": [], "advertencias": [
                     {"codigo": "SIMULADO", "descripcion": "Datos ficticios"}] if consulta.implementacion == "simulado" else []})}
             if not consulta.resultado and trabajo.error:
-                resultado["error"] = {"codigo": trabajo.error, "mensaje": "La consulta no pudo completarse",
+                resultado["error"] = {"codigo": trabajo.error,
+                                      "mensaje": MENSAJES_FALLO.get(trabajo.error, "La consulta no pudo completarse"),
                                       "correlacion_id": consulta.id, "reintentable": False}
             modelo = {"2.1": ConsultaBusquedaF6, VERSION_CONTRATO_TUSDATOS: ConsultaTusdatos}.get(
                 consulta.version_contrato, ConsultaV2)
@@ -114,12 +177,18 @@ class ServicioComunListas:
                 "sujeto_rol": consulta.sujeto_rol, "motivo": consulta.motivo}, criterio=consulta.criterio_original,
                 grupo_id=consulta.grupo_id, fase=trabajo.fase,
                 **({"trazabilidad": consulta.manifiesto.get("busqueda")} if consulta.version_contrato == "2.1" else {}),
+                **({"ambiente_proveedor": _ambiente_proveedor(consulta)} if tusdatos else {}),
                 evidencias=[{"id": e.id, "tipo": e.tipo, "estado": "DISPONIBLE", "sha256": e.huella,
                     "creada_en": e.creado_en, "generador_version": e.version_generador,
                     "fuente_codigo": e.fuente_codigo} for e in evidencias])
             revisiones = list(sesion.scalars(select(RevisionCumplimiento).where(RevisionCumplimiento.consulta_id == consulta_id)
                                             .order_by(RevisionCumplimiento.creado_en, RevisionCumplimiento.id)))
-            return {"consulta": datos.model_dump(mode="json"), "revisiones": [{"id": str(r.id), "resultado": r.resultado,
+            reintento = self._estado_reintento_fuentes(consulta) if tusdatos else None
+            # Una consulta indeterminada no tiene resultado ni constancia: su historial de eventos es lo que
+            # cuenta qué pasó (por ejemplo, si alcanzó a enviarse al proveedor y gastó un crédito).
+            eventos = historial_eventos(sesion, consulta_id) if consulta.estado == "INDETERMINADA" else None
+            return {"consulta": datos.model_dump(mode="json"), "reintento_fuentes": reintento, "eventos": eventos,
+                    "revisiones": [{"id": str(r.id), "resultado": r.resultado,
                 "justificacion": r.justificacion, "coincidencia_id": str(r.coincidencia_id) if r.coincidencia_id else None,
                 "revision_previa_id": str(r.revision_previa_id) if r.revision_previa_id else None,
                 "creado_en": r.creado_en.isoformat(), "actor_sujeto": r.actor_sujeto, "actor_emisor": r.actor_emisor} for r in revisiones]}
@@ -141,7 +210,14 @@ class ServicioComunListas:
                     "sujeto_rol": c.sujeto_rol, "creado_en": c.creado_en.isoformat(),
                     # Recarga automática: la consulta anterior que completa.
                     "recupera": str(c.consulta_previa_id) if c.consulta_previa_id else None,
-                    "documento": _documento_consultado(c.criterio_original)} for c in filas[:limite]],
+                    # «relectura»: Tusdatos completó fuentes pendientes en su reporte; «recarga»: se le pidió /api/retry.
+                    "actualizacion": _modo_actualizacion(c),
+                    "recarga_pedida_en_portal": _recarga_pedida_en_portal(c),
+                    # Una fuente que estaba pendiente llegó con registros: hay que revisarla aunque la anterior ya se revisó.
+                    "hallazgo_nuevo": any(a.get("codigo") == "HALLAZGO_NUEVO_POR_RECARGA"
+                                          for a in (c.resultado or {}).get("avisos") or () if isinstance(a, dict)),
+                    "documento": _documento_consultado(c),
+                    "ambiente_proveedor": _ambiente_proveedor(c)} for c in filas[:limite]],
                 "siguiente": str(filas[limite-1].id) if len(filas) > limite else None,
                 "legado": {"validaciones": [{"campo": r.campo, "resultado_original": r.resultado, "detalle": r.detalle}
                     for r in sesion.scalars(select(ResultadoValidacion).where(ResultadoValidacion.formulario_id == expediente_id,

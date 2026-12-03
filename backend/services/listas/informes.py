@@ -8,7 +8,8 @@ VERSION_GENERADOR_F6 = "informe-listas-f6-v2"
 # Tusdatos (contrato `tusdatos-1`): constancia técnica de auditoría interna. El informe para leer es
 # el PDF oficial de Tusdatos (evidencia PDF_PROVEEDOR); esta constancia no lo reemplaza.
 # v2 (2026-11-27): dos tablas legibles, sin el registro en JSON. Las constancias v1 ya custodiadas no se regeneran.
-VERSION_CONSTANCIA_TUSDATOS = "constancia-tusdatos-v2"
+# v3 (2026-11-30): dice en qué ambiente de Tusdatos se hizo y, si fue el sandbox, lo advierte arriba.
+VERSION_CONSTANCIA_TUSDATOS = "constancia-tusdatos-v3"
 
 
 def version_informe(resultado):

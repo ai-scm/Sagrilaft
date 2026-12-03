@@ -7,7 +7,7 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 - Cómo se hace algo: [guía de despliegue](despliegue/GUIA_DESPLIEGUE_LOCAL.md) o [runbook](../operacion/RUNBOOK_OPERATIVO.md).
 - Valores de configuración: [Configuración en AWS](configuracion/MATRIZ_AWS_CONFIG.md).
 
-Revisado el 2026-11-24. Los datos de AWS son los verificados el 2026-11-23.
+Revisado el 2026-11-30, con los datos de AWS verificados ese mismo día.
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.
@@ -21,7 +21,7 @@ Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 **Estado:** 🟡 Parcial.
 
 Las releases se hacen y se verifican con `deploy_release.py`. Falta crear el tag
-(`vX.Y.Z`) sobre el SHA que se apruebe en el Go (hoy `972f993`) y escribir sus notas en
+(`vX.Y.Z`) sobre el SHA que se apruebe en el Go (hoy en producción: `ea5c1dc`) y escribir sus notas en
 un `CHANGELOG.md`, que todavía no existe ([guía](despliegue/GUIA_DESPLIEGUE_LOCAL.md#release)).
 El repositorio no tiene ningún tag.
 
@@ -40,6 +40,11 @@ criterio. El Go del 2026-10-06 solo autorizó empezar el corte, no abrir a usuar
 
 **Estado:** 🔴 Bloqueado: la cuenta de Zoho Sign no tiene créditos de API.
 
+Desde el 2026-11-25 producción firma en **modo de pruebas** (`ZOHO_SIGN_TESTING=true`): los
+documentos salen con marca de agua, sin validez legal y sin gastar créditos. Para cerrar esta
+tarea también hay que volver a `false` (`-c zohoSignTesting=false` en los scripts y planes de
+producción).
+
 El único intento en producción (2026-11-03, 17:09 UTC) lo rechazó Zoho con `code 12000`
 («Compre créditos de Zoho Sign para enviar documentos a través de la API»). Desde
 entonces no hubo más intentos ni llamadas al webhook. Ese intento probablemente dejó un
@@ -55,8 +60,9 @@ En staging ya funciona ([runbook](../operacion/RUNBOOK_OPERATIVO.md#zoho)).
 
 **Estado:** 🟡 Parcial.
 
-Producción tiene 16 alarmas, todas en `OK` el 2026-11-23, que avisan por SNS a un solo
-correo confirmado. La ruta CloudWatch → SNS → correo se probó el 2026-10-07 forzando el
+Producción tiene 16 alarmas, todas en `OK` el 2026-11-30, que avisan por SNS a un solo
+correo confirmado. Ninguna vigila el trabajador de listas ni los créditos de Tusdatos
+([P15](#p15)). La ruta CloudWatch → SNS → correo se probó el 2026-10-07 forzando el
 estado de una alarma. Falta:
 
 1. Decidir si se agregan más destinatarios. Los once de la lista original se retiraron
@@ -152,7 +158,7 @@ quiere publicar en staging desde GitHub, hay un rol propio preparado, limitado a
 <a id="p12"></a>
 ### P12 — Proteger las ramas `dev` y `main`
 
-**Estado:** 🔴 Sin protección (verificado el 2026-11-23: `branches/main/protection` responde 404 y no hay rulesets). `dev` existe desde el 2026-11-24.
+**Estado:** 🔴 Sin protección (verificado el 2026-11-30: `branches/main/protection` responde 404, no hay rulesets, la rama por defecto sigue siendo `main` y el borrado automático de ramas está apagado). `dev` existe desde el 2026-11-24.
 
 Un administrador del repositorio debe proteger las dos ramas del
 [flujo](despliegue/GUIA_DESPLIEGUE_LOCAL.md#ramas): exigir PR, al menos una revisión y las
@@ -193,15 +199,27 @@ actualice y guardar la confirmación.
 <a id="p15"></a>
 ### P15 — Activar la consulta de listas
 
-**Estado:** 🔴 Diferido; no bloquea la apertura si Cumplimiento lo acepta.
+**Estado:** 🟡 En pruebas: producción consulta el **sandbox** de Tusdatos desde el 2026-11-30.
+No hay ninguna consulta todavía. No bloquea la apertura si Cumplimiento lo acepta.
 
-El adaptador de Tusdatos existe y está desplegado desde `d4cdb84`. Para activarlo en
-producción falta:
+El código ya admite Tusdatos en producción (desde el 2026-11-27). Para pasar al servicio real
+falta:
 
-1. El contrato con Tusdatos (la propuesta comercial venció el 2026-07-22).
-2. Credenciales reales en `sagrilaft/prod/tusdatos_credentials`, hoy vacío.
-3. Un cambio de código: `configuracion.py` rechaza en producción cualquier modalidad
-   distinta de `deshabilitado`.
+1. El contrato con Tusdatos (la propuesta comercial venció el 2026-07-22) y que habiliten el
+   API Token. Con la cuenta de cortesía crearlo dio 403.
+2. Credenciales reales en `sagrilaft/prod/tusdatos_credentials` (hoy, las de prueba del sandbox).
+3. Desplegar la separación entre consultas del sandbox y reales (rama
+   `feature/tusdatos-separar-sandbox`, sin commit). Sin ella, al pasar al servicio real una
+   consulta de prueba de las últimas 6 h se reutilizaría como real
+   ([detalle](../listas/TUSDATOS.md#sandbox-y-servicio-real)).
+4. Corregir los scripts `deploy:prod`/`diff:prod`, que todavía pasan
+   `proveedorListasCautela=deshabilitado` y apagarían Tusdatos en el siguiente `cdk deploy`.
+5. Alarmas sobre los créditos (`TusdatosCreditosRestantes`) y sobre el trabajador de listas.
+6. La prueba de punta a punta en producción, que no se ha ejecutado
+   ([plan](../listas/PRUEBAS_E2E_TUSDATOS.md#produccion)).
+
+Los pasos del día de la compra están en
+[TUSDATOS.md, «Activar en producción»](../listas/TUSDATOS.md#activar-en-producción).
 
 **Sin confirmar:** si Cumplimiento aprobó por escrito operar sin consulta de listas
 mientras tanto. Es un riesgo de cumplimiento, no técnico. Lo pendiente del módulo está

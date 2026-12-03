@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { etiquetaLista } from './presentacionListas';
+import { AVISO_CONSULTA_SANDBOX, ambientesTusdatos, etiquetaLista, numeroParaTusdatos } from './presentacionListas';
 import './ResultadoConsultaListas.css';
 import './ResultadoTusdatos.css';
 
@@ -22,10 +22,15 @@ const ESTADOS_FUENTE = {
 const FAMILIAS = { ofac: 'ofac', ofac_nombre: 'ofac', peps: 'peps', peps_denom: 'peps' };
 const NOMBRES_FAMILIA = { ofac: 'OFAC (Lista Clinton)', peps: 'Listas y PEP' };
 const VARIANTE = { ofac: 'Por documento', ofac_nombre: 'Por nombre', peps: 'Por documento', peps_denom: 'Por nombre' };
-const CATEGORIAS = {
+// Solo para consultas anteriores, que guardaban un código propio en vez de la categoría de Tusdatos.
+const CATEGORIAS_ANTERIORES = {
   listas_restrictivas: 'Lista restrictiva', listas_vinculantes: 'Lista vinculante', peps_internacionales: 'PEP internacional',
 };
-const AVISOS_DESTACADOS = new Set(['DOCUMENTO_NO_VALIDADO']);
+// Avisos que exigen atención del revisor: se muestran como alerta, con su título.
+const AVISOS_DESTACADOS = {
+  DOCUMENTO_NO_VALIDADO: 'Documento no validado',
+  HALLAZGO_NUEVO_POR_RECARGA: 'Hallazgo nuevo por recarga de Tusdatos',
+};
 
 // Nombres legibles de campos documentados por Tusdatos («Listas y PEPS»); el resto se muestra limpio.
 const CAMPOS = {
@@ -78,10 +83,32 @@ function Detalle({ datos, nivel = 0 }) {
   return <Valor valor={datos} />;
 }
 
-const Registro = memo(function Registro({ registro }) {
+const normalizarDocumento = valor => String(valor ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/^0+/, '');
+
+// Documento del registro (campo ID de «Listas y PEP») si no es el consultado. Una búsqueda por nombre
+// puede traer a otra persona con el mismo nombre: el revisor debe verlo sin tener que compararlo a mano.
+// Se compara con el número enviado a Tusdatos (sin dígito de verificación aunque se haya escrito con él);
+// en NIT se admite que el registro traiga el dígito al final.
+function documentoDistinto(registro, consultado) {
+  const propio = registro.detalle?.ID;
+  if (!consultado || propio === undefined || propio === null || !String(propio).trim()) return null;
+  const a = normalizarDocumento(propio), b = normalizarDocumento(numeroParaTusdatos(consultado.tipo, consultado.valor));
+  if (!a || !b || a === b) return null;
+  if (consultado.tipo === 'NIT' && a.length === b.length + 1 && a.startsWith(b)) return null;
+  return String(propio).trim();
+}
+
+const Registro = memo(function Registro({ registro, consultado }) {
+  const distinto = documentoDistinto(registro, consultado);
   return <section className="tusdatos-registro" aria-label={`Registro ${registro.titulo}`}>
     <h6>{registro.titulo}</h6>
-    {registro.categoria && <p className="tusdatos-etiqueta">{CATEGORIAS[registro.categoria] ?? etiquetaCampo(registro.categoria)}</p>}
+    {distinto && <p role="alert" className="listas-error">
+      <strong>El documento no coincide:</strong> este registro es del documento {distinto} y el consultado es
+      {' '}{consultado.tipo} {consultado.valor}. Confirme que se trata de la misma persona antes de darlo por coincidencia.
+    </p>}
+    {(registro.lista || registro.categoria) && <p className="tusdatos-etiqueta">
+      {[registro.lista, CATEGORIAS_ANTERIORES[registro.categoria] ?? registro.categoria].filter(Boolean).join(' · ')}
+    </p>}
     {registro.sin_detalle
       ? <p>La fuente informa que hay un registro, pero Tusdatos no entrega el detalle. Revise la captura de la fuente o el PDF del proveedor.</p>
       : <Detalle datos={registro.detalle} />}
@@ -95,7 +122,7 @@ function Captura({ evidencia, descargar, puedeVer }) {
     onClick={() => descargar(evidencia.id, evidencia.tipo, evidencia.fuente_codigo)}>Ver captura de la fuente</button>;
 }
 
-const Fuente = memo(function Fuente({ fuente, conVariante, captura, descargar, puedeVerEvidencias }) {
+const Fuente = memo(function Fuente({ fuente, conVariante, captura, descargar, puedeVerEvidencias, consultado }) {
   const [abierta, setAbierta] = useState(fuente.estado === 'CON_REGISTRO');
   return <details className="tusdatos-fuente" data-estado={fuente.estado} open={abierta} onToggle={e => setAbierta(e.target.open)}>
     <summary>
@@ -118,7 +145,7 @@ const Fuente = memo(function Fuente({ fuente, conVariante, captura, descargar, p
       {!fuente.estructura_documentada && !!fuente.registros.length && <p className="listas-nota">
         Tusdatos no publica el modelo de esta fuente: el detalle se muestra tal como llega.
       </p>}
-      {fuente.registros.map(r => <Registro key={r.id} registro={r} />)}
+      {fuente.registros.map(r => <Registro key={r.id} registro={r} consultado={consultado} />)}
       <Captura evidencia={captura} descargar={descargar} puedeVer={puedeVerEvidencias} />
     </div>}
   </details>;
@@ -135,13 +162,18 @@ function agrupar(fuentes) {
   return grupos;
 }
 
+// El número como se envió a Tusdatos y, si se escribió distinto (con puntos o dígito de verificación), cómo se escribió.
 function documentoConsultado(criterio) {
   const documento = criterio?.identificadores?.[0];
-  return documento ? `${documento.tipo} ${documento.valor}` : null;
+  if (!documento) return null;
+  const enviado = numeroParaTusdatos(documento.tipo, documento.valor);
+  const escrito = String(documento.valor ?? '').trim();
+  return `${documento.tipo} ${enviado}${enviado !== escrito ? ` (escrito como ${escrito})` : ''}`;
 }
 
 function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }) {
   const grupos = useMemo(() => agrupar(consulta.fuentes), [consulta.fuentes]);
+  const consultado = consulta.criterio?.identificadores?.[0];
   const capturas = useMemo(() => new Map(consulta.evidencias.filter(e => e.tipo === 'CAPTURA_PROVEEDOR')
     .map(e => [e.fuente_codigo, e])), [consulta.evidencias]);
   const conRegistro = consulta.fuentes.filter(f => f.estado === 'CON_REGISTRO').length;
@@ -150,25 +182,33 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
   const constancias = consulta.evidencias.filter(e => e.tipo === 'INFORME_INTERNO');
   const pendiente = ['PENDIENTE', 'EN_CURSO'].includes(consulta.estado_ejecucion);
   const validado = consulta.documento_validado;
+  // Terminó con error y sin fuentes: Tusdatos no entregó reporte y el PDF nunca llegará.
+  const sinReporte = !!consulta.error && !consulta.fuentes.length;
   return <div className="listas-resultado tusdatos-resultado">
     <h4>{etiquetaLista(consulta.estado_ejecucion)}</h4>
+    {consulta.ambiente_proveedor === 'sandbox'
+      && <p role="alert" className="listas-simulado tusdatos-sandbox"><strong>CONSULTA DE PRUEBA.</strong> {AVISO_CONSULTA_SANDBOX}</p>}
     <p>{consulta.conclusion_busqueda === 'CON_CANDIDATOS'
       ? `Tusdatos informa registros en ${conRegistro} ${conRegistro === 1 ? 'fuente' : 'fuentes'}. Cada registro requiere revisión humana.`
       : etiquetaLista(consulta.conclusion_busqueda)}</p>
-    <p className="listas-nota">Un registro indica que la fuente reporta algo sobre el documento consultado. No es un nivel de riesgo ni una decisión de cumplimiento.</p>
+    {!!grupos.length && <p className="listas-nota">Un registro indica que la fuente reporta algo sobre el documento consultado. No es un nivel de riesgo ni una decisión de cumplimiento.</p>}
     <dl className="listas-datos">
       {[['Documento consultado', documentoConsultado(consulta.criterio)],
         ['Nombre según Tusdatos', consulta.titular_nombre],
         ['Documento validado', validado === null || validado === undefined ? 'No aplica' : (validado ? 'Sí' : 'No')],
         ['Sujeto consultado', etiquetaLista(consulta.contexto.sujeto_rol)],
+        ['Ambiente de Tusdatos', ambientesTusdatos[consulta.ambiente_proveedor]],
         ['Fecha de consulta', consulta.fecha_inicio && new Date(consulta.fecha_inicio).toLocaleString()],
         ['Nivel informado por Tusdatos', consulta.nivel_informado_proveedor && `${consulta.nivel_informado_proveedor} (lo configura la cuenta; solo referencia)`],
         ['Consulta', consulta.consulta_id],
       ].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
     </dl>
-    {consulta.error && <p role="alert" className="listas-error">{consulta.error.mensaje} ({consulta.error.codigo})</p>}
-    {consulta.avisos.map((a, i) => AVISOS_DESTACADOS.has(a.codigo)
-      ? <p key={`${a.codigo}-${i}`} role="alert" className="listas-error"><strong>Documento no validado:</strong> {a.descripcion}</p>
+    {consulta.error && <>
+      <p role="alert" className="listas-error">{consulta.error.mensaje}</p>
+      <p className="listas-nota">Código técnico: {consulta.error.codigo}</p>
+    </>}
+    {consulta.avisos.map((a, i) => AVISOS_DESTACADOS[a.codigo]
+      ? <p key={`${a.codigo}-${i}`} role="alert" className="listas-error"><strong>{AVISOS_DESTACADOS[a.codigo]}:</strong> {a.descripcion}</p>
       : <p key={`${a.codigo}-${i}`} className="listas-nota">{a.descripcion}</p>)}
     {!!grupos.length && <>
       <h5>Fuentes consultadas</h5>
@@ -176,10 +216,10 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
         ? <section key={g.familia} className="tusdatos-familia" aria-label={g.nombre}>
             <h6>{g.nombre}</h6>
             {g.fuentes.map(f => <Fuente key={f.id} fuente={f} conVariante captura={capturas.get(f.codigo)}
-              descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} />)}
+              descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} consultado={consultado} />)}
           </section>
         : <Fuente key={g.fuentes[0].id} fuente={g.fuentes[0]} captura={capturas.get(g.fuentes[0].codigo)}
-            descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} />)}
+            descargar={descargar} puedeVerEvidencias={puedeVerPdfProveedor} consultado={consultado} />)}
     </>}
     <h5>Reporte oficial de Tusdatos</h5>
     {pdfOficial
@@ -190,6 +230,7 @@ function ResultadoTusdatos({ consulta, descargar, puedeVerPdfProveedor = false }
         </div>
       : <p className="listas-nota">{pendiente
           ? 'El PDF oficial estará disponible cuando termine la consulta.'
+          : sinReporte ? 'Esta consulta no tiene reporte de Tusdatos, así que tampoco hay PDF oficial.'
           : 'Tusdatos todavía no ha entregado el PDF oficial de esta consulta. El sistema lo vuelve a pedir solo durante 24 horas y, si llega, aparece aquí. (El ambiente de pruebas de Tusdatos no entrega PDF.)'}</p>}
     {(pdfOficial || capturas.size > 0) && <p className="listas-nota">
       El PDF y las capturas del proveedor contienen datos de la fuente; su acceso queda registrado.

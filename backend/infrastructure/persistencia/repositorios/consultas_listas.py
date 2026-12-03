@@ -302,50 +302,60 @@ class RepositorioConsultasListas:
                              {"tipo": tipo, **({"fuente": fuente_codigo} if fuente_codigo else {})})
             return identificador
 
-    def reclamar_reintento_evidencia(self, consulta_id: UUID, esperas: tuple[timedelta, ...]) -> int | None:
-        """Turno para volver a pedir la evidencia de una consulta cerrada; None si aún no toca o ya se agotó.
+    def reclamar_reintento_evidencia(self, consulta_id: UUID, esperas: tuple[timedelta, ...],
+                                     evento: str = "EVIDENCIA_PROVEEDOR_REINTENTADA") -> int | None:
+        """Turno para volver a pedir algo al proveedor sobre una consulta cerrada; None si aún no toca o ya se agotó.
 
+        `esperas[n]` es lo que se espera desde el turno anterior (o desde el cierre) para el turno n+1.
         El evento que deja es a la vez el contador de intentos y el candado entre trabajadores:
-        quien llegue después ya lo ve y espera al siguiente turno.
+        quien llegue después ya lo ve y espera al siguiente turno. Cada `evento` lleva su propia cuenta
+        (p. ej. evidencia tardía y seguimiento de fuentes pendientes).
         """
         with self.sesiones.begin() as sesion:
             from sqlalchemy import text
-            bloqueo = calcular_huella(["reintento-evidencia", str(consulta_id)])
+            bloqueo = calcular_huella(["reintento-evidencia" if evento == "EVIDENCIA_PROVEEDOR_REINTENTADA" else evento,
+                                       str(consulta_id)])
             sesion.execute(text("SELECT pg_advisory_xact_lock(:clave)"), {"clave": int(bloqueo[:15], 16)})
             consulta = sesion.get(ConsultaLista, consulta_id)
             if consulta is None or consulta.finalizada_en is None:
                 return None
             previos = [e.detalle.get("en") for e in sesion.scalars(select(EventoConsulta).where(
-                EventoConsulta.consulta_id == consulta_id, EventoConsulta.tipo == "EVIDENCIA_PROVEEDOR_REINTENTADA"))]
+                EventoConsulta.consulta_id == consulta_id, EventoConsulta.tipo == evento))]
             if len(previos) >= len(esperas):
                 return None
             ultimo = max([datetime.fromisoformat(p) for p in previos if p] or [consulta.finalizada_en])
             ahora = self.reloj()
             if ultimo + esperas[len(previos)] > ahora:
                 return None
-            self._evento(sesion, consulta_id, "EVIDENCIA_PROVEEDOR_REINTENTADA", self._actor_de(consulta),
+            self._evento(sesion, consulta_id, evento, self._actor_de(consulta),
                          {"intento": len(previos) + 1, "en": ahora.isoformat()})
             return len(previos) + 1
 
     def admitir_recuperacion(self, previa_id: UUID, manifiesto: dict, sesion_actual=None,
-                             version_resultado: str | None = None) -> UUID | None:
-        """Admite la recarga automática de una consulta cerrada como consulta nueva enlazada.
+                             version_resultado: str | None = None, turno: int | None = None,
+                             solicitante: ActorListas | None = None, clave: str | None = None) -> UUID | None:
+        """Admite como consulta nueva enlazada la recuperación de una consulta cerrada.
 
-        Conserva el expediente, el rol, el criterio y la identidad de quien pidió la original
-        (es la misma consulta, completada después). La clave de idempotencia la deriva de la
-        consulta previa: dos trabajadores no pueden admitir dos recargas de la misma consulta.
-        Devuelve None si ya existía.
+        Conserva el expediente, el rol y el criterio de la original (es la misma consulta, completada
+        después). Si la pide el sistema, también la identidad de quien pidió la original, y la clave de
+        idempotencia se deriva de la consulta previa: dos trabajadores no pueden admitir dos
+        recuperaciones de la misma consulta. Con `turno` (el del seguimiento, único por consulta) la
+        clave lo incluye: una previa puede tener otra recuperación en un turno posterior si la anterior
+        falló sin resultado. Si la pide una persona desde el portal, queda a nombre de `solicitante`
+        con la `clave` que trae su petición. Devuelve None si ya existía.
         """
         with (nullcontext(sesion_actual) if sesion_actual is not None else self.sesiones.begin()) as sesion:
             previa = sesion.get(ConsultaLista, previa_id)
             if previa is None or previa.estado in {"PENDIENTE", "EN_CURSO"}:
                 raise ConflictoListas("Solo se recupera una consulta cerrada")
             identificador = uuid4()
+            actor = solicitante or self._actor_de(previa)
             creado = sesion.execute(insert(ConsultaLista).values(
                 id=identificador, grupo_id=None, consulta_previa_id=previa.id, creado_en=self.reloj(),
-                actor_emisor=previa.actor_emisor, actor_sujeto=previa.actor_sujeto, expediente_id=previa.expediente_id,
+                actor_emisor=actor.issuer, actor_sujeto=actor.sub, expediente_id=previa.expediente_id,
                 sujeto_rol=previa.sujeto_rol, motivo=previa.motivo, ambito_idempotencia=previa.ambito_idempotencia,
-                clave_idempotencia=f"recuperacion:{previa.id}", huella_peticion=previa.huella_peticion,
+                clave_idempotencia=clave or f"recuperacion:{previa.id}" + (f":{turno}" if turno else ""),
+                huella_peticion=previa.huella_peticion,
                 implementacion=previa.implementacion, proveedor=previa.proveedor,
                 version_contrato=version_resultado or previa.version_contrato,
                 criterio_original=previa.criterio_original, manifiesto=manifiesto, politica_id=previa.politica_id,
@@ -354,7 +364,6 @@ class RepositorioConsultasListas:
             if creado is None:
                 return None
             sesion.add(TrabajoConsulta(consulta_id=identificador, fase="ADMISION", numero_control=0))
-            actor = self._actor_de(previa)
             self._evento(sesion, identificador, "ADMITIDA", actor, {"recupera": str(previa.id)})
             self._evento(sesion, previa.id, "RECUPERACION_PROGRAMADA", actor, {"consulta_id": str(identificador)})
             return identificador
