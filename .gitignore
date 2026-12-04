@@ -108,3 +108,5 @@ PLAN.md
 frontend/apps/formulario-publico/coverage/
 frontend/apps/formulario-publico/playwright-report/
 frontend/apps/formulario-publico/test-results/
+# Configuración local de Claude Code (skills y permisos personales). No se versiona.
+.claude/
