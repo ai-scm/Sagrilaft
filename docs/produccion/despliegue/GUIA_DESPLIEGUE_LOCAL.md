@@ -20,6 +20,10 @@ las otras tres, el despliegue falla con `CannotPullContainerError` y se revierte
 
 Todo se ejecuta desde la raíz del repositorio, con una sesión de AWS activa.
 
+**Permisos.** Desde el 2026-12-04 el rol de AWS del equipo no puede publicar imágenes,
+desplegar ni tomar copias de la base. Estos pasos los hace el administrador de la cuenta o
+alguien con esos permisos ([qué puede hacer hoy el rol](../configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+
 <a id="ci"></a>
 ## Qué hace el CI y qué no
 
@@ -66,6 +70,17 @@ Requisitos: Python 3.12 o posterior, Docker, un checkout limpio y el SHA complet
 (40 caracteres) igual a `HEAD`. El script construye desde `git archive`, así que solo
 entran los archivos del commit. Las imágenes se construyen para `linux/amd64`.
 
+«Limpio» incluye no tener cambios sin commit ni archivos nuevos sin versionar (los que
+ignora `.gitignore` no cuentan). Para no depender del estado de la carpeta de trabajo, las
+releases recientes publicaron las imágenes desde una copia de trabajo aparte:
+
+```bash
+git worktree add /ruta/temporal/sagrilaft-<sha-corto> <SHA_COMPLETO>
+cd /ruta/temporal/sagrilaft-<sha-corto>
+# aquí el comando de abajo, con --from-ssm en vez de --env-file
+cd - && git worktree remove /ruta/temporal/sagrilaft-<sha-corto>
+```
+
 ```bash
 export SHA_ACTUAL='<SHA_COMPLETO>'
 export CUENTA_AWS='<CUENTA_AWS>'
@@ -110,8 +125,11 @@ lock en S3, migra la base con la imagen nueva mientras siguen activos los servic
 viejos, comprueba la revisión de Alembic, activa los servicios, verifica tareas y
 digests, y corre la prueba de humo. No construye imágenes ni crea el stack.
 
-1. Preparar un plan privado a partir del
-   [ejemplo](../../../scripts/despliegue/deploy_release.example.json): cuenta, ambiente,
+1. Preparar un plan privado a partir del **último plan ejecutado en ese ambiente** (en
+   `tmp/despliegue-prod-*` o `tmp/release-staging-*`), no del
+   [ejemplo](../../../scripts/despliegue/deploy_release.example.json): el ejemplo todavía
+   dice `proveedorListasCautela: deshabilitado` y apagaría Tusdatos ([P15](../PENDIENTES_PRODUCCION.md#p15)).
+   El plan lleva cuenta, ambiente,
    contexto completo de CDK, capacidad, tag anterior y candidato, revisiones de Alembic
    previa y objetivo, los cuatro digests y la prueba de humo.
    - `mode: compatible` exige que el código anterior siga funcionando con la base ya
@@ -221,8 +239,7 @@ git push origin vX.Y.Z
 ## Cambios de infraestructura (`cdk deploy`)
 
 Un `cdk deploy` no ejecuta migraciones. Si solo cambian alarmas, parámetros o atributos
-del balanceador, no reinicia los servicios. Así se desplegaron las alarmas y la IP real
-del cliente el 2026-11-23 (registro en `tmp/despliegue-prod-20261123/`, fuera de git).
+del balanceador, no reinicia los servicios.
 
 1. **Partir del último plan de release ejecutado en ese ambiente**, que trae el contexto
    completo (dominios, certificado, zona, modelo de IA, proveedor de listas, NAT,
