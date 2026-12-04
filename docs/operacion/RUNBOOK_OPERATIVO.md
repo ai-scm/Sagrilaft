@@ -8,6 +8,11 @@ Qué revisar y qué hacer cuando algo falla. Las tareas abiertas están en
 Registros de cada servicio en CloudWatch: `/sagrilaft/<ambiente>/ecs/<servicio>`
 (`backend`, `frontend`, `portal`, `keycloak`, `listas-worker`, `migration`).
 
+**Permisos.** Desde el 2026-12-04 el rol de AWS del equipo no puede leer CloudWatch, ECS,
+RDS, SSM ni SES: la mayoría de los comandos de este runbook los ejecuta el administrador de
+la cuenta o alguien con esos permisos. Sí puede listar S3 y entrar a los contenedores con ECS
+Exec ([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+
 <a id="alarmas"></a>
 ## 1. Alarmas
 
@@ -181,18 +186,20 @@ comprobar en S3 si el lock sigue antes de reintentar.
 - **Antes de cada despliegue con migración:** una copia manual. Se borra cuando el
   siguiente despliegue con migración esté verificado. No debería haber más de una o dos
   de este tipo.
-- **Antes de abrir a usuarios:** limpiar los datos de prueba ([P21](../produccion/PENDIENTES_PRODUCCION.md#p21)),
-  tomar `sagrilaft-prod-pre-salida-produccion-<AAAAMMDD>` y conservarla de 30 a 90 días.
+- **Antes de abrir a usuarios:** tomar `sagrilaft-prod-pre-salida-produccion-<AAAAMMDD>` y
+  conservarla de 30 a 90 días. Los datos de prueba ya se borraron el 2026-12-04
+  ([sección 7](#limpieza)); falta la copia, y la tiene que tomar alguien con permisos de RDS.
 - **Staging:** sin copias manuales; no tiene datos que importen.
 - Cuando haya datos reales, confirmar con Cumplimiento cuánto tiempo hay que conservar la
   información antes de definir cualquier purga.
 
-Copias manuales de producción hoy:
+Copias manuales de producción (última lectura en AWS: 2026-11-30). Las tres tienen datos de
+prueba, porque son anteriores a la limpieza del 2026-12-04:
 
-- `sagrilaft-prod-base-pre-pruebas-20261123`: se tomó **después** de las pruebas hechas
-  en producción, así que contiene esos datos ([P21](../produccion/PENDIENTES_PRODUCCION.md#p21)).
-  No sirve como base limpia. Se borra cuando exista la copia de salida a producción.
+- `sagrilaft-prod-base-pre-pruebas-20261123`: se tomó **después** de las primeras pruebas en
+  producción. No sirve como base limpia. Se borra cuando exista la copia de salida a producción.
 - `sagrilaft-prod-pre-ip-cliente-20261123`: tomada antes del despliegue del 2026-11-23.
+- `sagrilaft-prod-pre-tusdatos-sandbox-20261130`: tomada antes de la release del 2026-11-30.
 
 Una copia manual lleva las cuatro etiquetas y `ManagedBy=manual`, para no confundirla
 con las automáticas ([comando](../produccion/configuracion/ETIQUETADO_AWS.md#snapshots-de-rds)).
@@ -245,8 +252,59 @@ En producción no se ha ensayado ([P10](../produccion/PENDIENTES_PRODUCCION.md#p
 Keycloak usa la misma base: restaurar también devuelve usuarios y sesiones al momento de
 la copia.
 
+<a id="limpieza"></a>
+## 7. Borrar datos de prueba
+
+Deja un ambiente sin expedientes, accesos, historial ni consultas de listas, en la base y en
+S3, sin tocar los usuarios de Keycloak. Se usó el 2026-12-04 en staging y producción.
+**No tiene vuelta atrás**: hace falta una autorización explícita para cada ambiente.
+Scripts y qué hace cada uno: [`scripts/aws/limpieza_datos_prueba/`](../../scripts/aws/limpieza_datos_prueba/README.md).
+
+Por qué se hace así:
+
+- El rol del equipo no puede leer RDS ni Secrets Manager. Por eso los scripts corren **dentro
+  del contenedor del backend**, con ECS Exec, y toman la conexión a la base y el bucket de las
+  variables del contenedor.
+- Keycloak vive en la misma base y el mismo esquema. Por eso se vacía una **lista cerrada** de
+  27 tablas con `TRUNCATE` (sin `CASCADE`), y el script aborta si cambian las tablas de Keycloak
+  o del catálogo de listas. `TRUNCATE` no dispara los triggers de auditoría por fila.
+- En S3 se borran todas las versiones bajo `CLIENTES/`, `PROVEEDORES/`, `listas/custodia/` y
+  `tmp/`. **Nunca `_deployment/`**, que guarda el estado del orquestador de releases.
+
+Pasos, con la sesión SSO activa (`AWS_PROFILE`) y `session-manager-plugin` instalado. Es la
+forma exacta en que se corrió el 2026-12-04: el script viaja en base64 dentro del comando, se
+escribe en `/tmp` del contenedor, se ejecuta y se borra.
+
+1. Inventario (solo lectura), para ver qué hay:
+
+   ```bash
+   cd scripts/aws/limpieza_datos_prueba
+   PY=../../../venv/bin/python
+   AMB=staging   # o prod
+   B64=$(base64 -w0 inventario.py)
+   script -qec "$PY ecs_exec.py sagrilaft-$AMB BackendService backend 'sh -c \"echo $B64 | base64 -d > /tmp/inv.py && python /tmp/inv.py; rm -f /tmp/inv.py\"'" /dev/null
+   ```
+
+2. Ensayo: cuenta lo que borraría y deshace todo.
+
+   ```bash
+   B64=$(base64 -w0 limpieza.py)
+   script -qec "$PY ecs_exec.py sagrilaft-$AMB BackendService backend 'sh -c \"echo $B64 | base64 -d > /tmp/lp.py && python /tmp/lp.py ensayo; rm -f /tmp/lp.py\"'" /dev/null
+   ```
+
+3. Con la autorización, el mismo comando con `ejecutar` en vez de `ensayo`. Primero staging;
+   revisar el portal; después producción.
+4. Repetir el inventario: las tablas limpiadas deben quedar en 0, los usuarios de Keycloak
+   igual que antes y en S3 solo `_deployment/`.
+
+Si la base se borra pero S3 falla, quedan archivos huérfanos sin efecto en la aplicación y se
+puede repetir el paso 3.
+
+Antes de borrar, lo ideal es una copia manual de la base ([sección 6](#restauracion)); con el
+rol actual no se puede tomar.
+
 <a id="ip-real"></a>
-## 7. Desde qué IP se hizo una petición
+## 8. Desde qué IP se hizo una petición
 
 Hay dos fuentes:
 
@@ -267,7 +325,7 @@ persona: esperar un minuto y repetir. Si le pasa a mucha gente a la vez y todos 
 avisos traen la misma IP `10.0.x.x`, se perdió la IP real.
 
 <a id="ses"></a>
-## 8. Correo
+## 9. Correo
 
 Los correos salen por SES desde `no-reply-sagrilaft@ia.blend360.com`, con respuesta a
 `legal@blend360.com`. El dominio `ia.blend360.com` está verificado en SES con DKIM; la
@@ -288,7 +346,7 @@ Si una contraparte no recibe el correo:
 4. Reenviar las credenciales desde el portal (una vez cada 2 minutos como máximo).
 
 <a id="herramientas"></a>
-## 9. Problemas conocidos de las herramientas
+## 10. Problemas conocidos de las herramientas
 
 - **AWS CLI del sistema con Python 3.14:** algunos comandos, como `aws sns publish`,
   fallan con `ValueError: badly formed help string`. Hacer la misma llamada con `boto3`
@@ -312,12 +370,13 @@ en el historial de git de este archivo.
 | 2026-09-21 | Despliegues de staging revertidos por el circuit breaker | Formulario y portal no tenían tiempo de gracia. Se fijó 180 s en el backend y 300 s en los demás (commit `7760859` y siguiente) |
 | 2026-09-21/22 | Prueba de carga contra la subida de documentos (hasta 20 usuarios simultáneos) | Primero 1.355 de 1.403 peticiones fallaron por dos subidas con la misma clave en S3. Tras el arreglo (`164d7fe`): 0 errores en 2.207 peticiones, p95 de 3,3 s, CPU máxima del 47,6 %. El autoescalado no actuó porque el límite por IP frenó el tráfico ([P09](../produccion/PENDIENTES_PRODUCCION.md#p09)) |
 | 2026-09-22 | Errores de Zoho llegaban como un 500 genérico | Ahora responden 502 con una pista de qué hacer ([sección 2](#reintentos)) |
-| 2026-09-23 | Salida de SES del sandbox y cambio de remitente al dominio `ia.blend360.com` | Gmail y Yahoo a bandeja de entrada; Outlook a spam ([sección 8](#ses)) |
+| 2026-09-23 | Salida de SES del sandbox y cambio de remitente al dominio `ia.blend360.com` | Gmail y Yahoo a bandeja de entrada; Outlook a spam ([sección 9](#ses)) |
 | 2026-09-24 | Primera firma real con la cuenta oficial de Zoho en staging | Se encontraron y corrigieron dos errores del webhook: la firma HMAC en base64 se recortaba (`tests/unit/test_webhooks_hmac.py`) y el estado `completed` llegaba en minúscula (`tests/unit/test_webhook_status_casing.py`) |
 | 2026-10-07 | Prueba de la alarma 5xx de producción forzando su estado | Llegaron los correos de alarma y de recuperación |
 | 2026-10-20 | Los webhooks de Zoho se habían borrado; se recrearon. Firma real en staging (`SAG-9C58BEF6`) | El webhook pasó el expediente a `FIRMADO`. Se corrigió que el portal no mostraba la firma sin recargar (release `767b3ac`) |
 | 2026-10-21 | Primer corte de producción: el cliente de `cdk deploy` falló por red (`ECONNRESET`) después de que CloudFormation terminara | Producción quedó sana (verificación manual 12/12); el lock se liberó el 2026-10-24 ([evidencia](../evidencia/primer-corte-prod-20261021/README.md)) |
 | 2026-11-03 | Primer intento de firma en producción | Zoho lo rechazó por falta de créditos de API ([P05](../produccion/PENDIENTES_PRODUCCION.md#p05)) |
+| 2026-12-04 | Limpieza de datos de prueba en staging y producción ([sección 7](#limpieza)) | Staging: 1102 filas y 246 archivos. Producción: 97 filas y 79 versiones de archivos. Keycloak intacto. Sin copia previa de la base, porque el rol ya no tenía permisos de RDS |
 
 Lección que sigue valiendo: los dos errores del webhook pasaron las pruebas porque las
 pruebas usaban el mismo formato que esperaba el código, no el que manda Zoho. Toda

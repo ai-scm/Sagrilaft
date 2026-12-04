@@ -5,9 +5,13 @@ tiene cada parte. Cómo funciona la aplicación por dentro (estados del expedien
 firma, auditoría) está en [Arquitectura de la aplicación](ARQUITECTURA_CORE.md). Qué
 versión corre hoy en cada ambiente está en [Estado](../estado/ESTADO_DESPLIEGUE_STAGING_PROD.md).
 
-Revisado el 2026-11-23 contra el código de infraestructura (`infra/sagrilaft/lib`) y,
-en lo que se indica, contra AWS. Las razones de diseño vienen de la documentación
-anterior. Si este documento y el código no coinciden, manda el código.
+Revisado el 2026-12-04 contra el código de infraestructura (`infra/sagrilaft/lib`); lo
+comprobado en AWS lleva su fecha. Las razones de diseño vienen de la documentación anterior.
+Si este documento y el código no coinciden, manda el código.
+
+Operar estas piezas (desplegar, leer registros, tomar copias de la base) requiere permisos
+que el rol del equipo ya no tiene desde el 2026-12-04
+([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 
 ## En una frase
 
@@ -28,7 +32,7 @@ Hay cinco servicios. AWS los arranca, los vigila y reemplaza el que falle.
 | Formulario público | La página que llena la contraparte | 1 |
 | Portal interno | La aplicación del equipo interno | 1 |
 | Keycloak | Inicio de sesión del equipo interno | 1. No escala: tener varias copias exigiría configurar que compartan sesiones |
-| Trabajador de listas | Procesa las consultas a listas cautelares | 1 tarea en staging y producción (Tusdatos contra el sandbox, 2026-11-30); 0 si las listas están deshabilitadas |
+| Trabajador de listas | Procesa las consultas a listas cautelares | 1 tarea en staging y producción (Tusdatos contra el sandbox); 0 si las listas están deshabilitadas |
 
 Hay además una tarea de **migración**, que no es un servicio: se lanza en cada
 release para actualizar la base de datos y termina.
@@ -178,4 +182,4 @@ cautelares son opcionales (hoy, Tusdatos contra su sandbox en staging y producci
 habla en los dos sentidos (el backend lo llama y Zoho avisa al webhook
 `/api/webhooks/zoho-sign`, protegido con firma HMAC). No hay guía de presentación
 ([detalle](../evidencia/README.md#guia-presentacion)). Si un diagrama no coincide con el
-código, se corrige el diagrama. Los tres se revisaron contra el código el 2026-11-24.
+código, se corrige el diagrama. Se revisaron contra el código el 2026-12-04.
