@@ -15,6 +15,10 @@ con otros proyectos: estas etiquetas son la forma de separar lo nuestro.
 
 Claves en inglés con mayúscula inicial; valores en minúscula con guiones.
 
+Desde el 2026-12-04 el rol de AWS del equipo no puede etiquetar recursos ni crear copias
+de la base: los comandos de este documento los ejecuta el administrador de la cuenta o
+alguien con esos permisos ([detalle](MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+
 `ManagedBy=cdk` significa que el recurso está en el código: un cambio manual se pierde
 en el siguiente despliegue. `manual` y `autoescalado` marcan lo que vive fuera del
 código y nadie mantiene automáticamente.

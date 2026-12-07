@@ -1,6 +1,6 @@
 # Módulo de listas cautelares: operación, pruebas y pendientes
 
-Estado verificado contra el código el 2026-11-24 y contra AWS el 2026-11-30. Las secciones
+Revisado contra el código el 2026-12-04; los datos de AWS son del 2026-11-30. Las secciones
 1 a 6 describen el trabajo en local (`development`/`test`). En AWS, staging y producción usan la
 modalidad externa (Tusdatos) contra el sandbox (ver [En AWS](#en-aws)).
 
@@ -17,8 +17,7 @@ El `docker-compose.dev.yml` levanta el backend y un servicio **`trabajador-lista
 base y custodia (`backend/uploads/listas`, montada en `/app/uploads/listas`). No expone
 rutas: solo procesa trabajos ya admitidos y nunca aprueba ni activa versiones.
 
-El trabajador necesita `SECRET_KEY` igual que el backend: su primer arranque falló por no
-tenerla, y el Compose ahora la exige. El trabajador se niega a arrancar si `APP_ENV` no es `development`, si la base no está en
+El trabajador necesita `SECRET_KEY`, igual que el backend; el Compose la exige. Se niega a arrancar si `APP_ENV` no es `development`, si la base no está en
 el host `postgres` del Compose o si `LISTAS_BASE_LOCAL` no coincide con el nombre de la
 base. Ejecuta siempre las consultas y, con `LISTAS_ADMIN_HABILITADA=true`, también la
 validación, la importación, la comparación y la preparación de búsqueda.
@@ -43,7 +42,7 @@ Variables del Compose (todas con valor seguro por defecto):
 Roles necesarios en el Keycloak local (ver
 [permisos](ARQUITECTURA_LISTAS.md#8-seguridad-y-permisos)): `listas_cargador` y
 `listas_aprobador` para administrar (pueden estar en la misma cuenta). Para consultar
-basta `acceso_clientes`/`acceso_proveedores` (desde el 2026-11-27). Su existencia en Keycloak no se ha verificado: hay que crearlos y
+basta `acceso_clientes`/`acceso_proveedores`. La existencia de los roles `listas_*` en Keycloak no se ha verificado: hay que crearlos y
 asignarlos desde la consola.
 
 ## 2. Perfiles y límites
@@ -190,22 +189,6 @@ Cómo se recupera cada paso tras una caída:
 - **Comparación y ejecución.** Si el proceso muere antes del commit, el trabajo sigue
   pendiente; si muere después, no se repite.
 
-### 3.4 Estado conocido del entorno local
-
-Según el registro del 2026-11-08, no verificado de nuevo:
-
-- La base PostgreSQL del Compose de desarrollo se migró hasta `k21f34a567b8`, después de
-  un respaldo en `tmp/respaldo-local-f6/aprobacion-20261108-211655/` (carpeta ignorada
-  por Git). No se crearon activaciones ni aprobaciones en ese paso.
-- Keycloak local rechazó con HTTP 401 las credenciales de administración configuradas,
-  así que los roles `listas_*` no se asignaron a ninguna cuenta. Hay que hacerlo desde la
-  consola de Keycloak sin crear cuentas nuevas.
-- La copia OFAC del 2026-11-06 no tiene acreditada su fecha real de descarga; en los
-  ensayos se registró como copia local. Para una carga real hay que declarar la fecha
-  verdadera.
-- La custodia local (`backend/uploads/listas/`) contiene esa copia (ver sección 4) y
-  archivos de otras pruebas locales.
-
 ## 4. Cómo se prueba
 
 | Qué | Comando | Necesita |
@@ -289,7 +272,9 @@ pero se conservan en la custodia del entorno local, ignorada por Git:
 `backend/uploads/listas/5b3a008cf8311f88f26c0b6da888a1271919fd30d5dc712f24073eb77791726c` (ZIP)
 y `backend/uploads/listas/60698e6e3edd49ac9398576aae7e98e06f2c0bf44cc41e485bca4732ac56805f` (XML).
 No se deben borrar esos archivos si se quiere reproducir estos ensayos. Una publicación
-nueva de OFAC no pasará estas pruebas sin actualizar los hashes esperados.
+nueva de OFAC no pasará estas pruebas sin actualizar los hashes esperados. Esa copia no tiene
+acreditada su fecha real de descarga (en los ensayos se registró como copia local): para una
+carga real hay que declarar la fecha verdadera.
 
 **En CI.** `ci.yml` ejecuta `python -m pytest -q` sin filtros. Los contratos sí corren;
 las pruebas de `tests/persistencia_listas/` se **saltan** porque faltan
@@ -431,15 +416,10 @@ Sirven como aviso para quien mantenga el módulo:
 | Una fuente que no venía en el reporte pero sí en `errores` quedaba como «no disponible» | Ahora queda como fallida |
 | Un NIT inexistente (400 «Nit no encontrado») cerraba la consulta con el código técnico `SOLICITUD_RECHAZADA` | Se cierra con `DOCUMENTO_NO_ENCONTRADO` y un mensaje claro; lo mismo para la CE que no está en Migración |
 | Un NIT escrito con dígito de verificación («900123456-7») se enviaba como «9001234567» | Se quita el dígito antes de enviarlo |
-| Se gastaba un crédito aunque una fuente obligatoria estuviera caída en Tusdatos | Se revisa el estado de las fuentes antes de lanzar; la consulta se cierra sin gastar crédito, salvo con «Forzar actualización» |
-| La recarga gratuita se gastaba de inmediato aunque la fuente con error estuviera caída; Tusdatos indica que así no sirve | Antes de recargar se revisa el estado: se espera a que la fuente vuelva y, si no vuelve a tiempo, se cierra sin gastar la recarga y diciendo que estaba caída |
 | No se guardaban las capturas de pantalla que Tusdatos publica por fuente | Se custodian como evidencia `CAPTURA_PROVEEDOR` (OFAC, ONU, INTERPOL, EUROPOL, CIDOB, Procuraduría, Policía), sin credenciales hacia el host de estáticos y con el mismo permiso del PDF |
-| Un NIT inexistente gastaba una consulta de listas completa antes de saberse que no existía | Se verificaba antes con `verify/nit` y `verify/ce`. Retirado el 2026-11-25: el documento inexistente lo informa la propia consulta (400) |
 | Una CC en la caché de Tusdatos (`jobid: null`) se cerraba sin resultado | Se busca el reporte en el historial de la cuenta (`/api/v1/checks`); si no aparece, se cierra como antes |
-| Una consulta que cerraba con fuentes fallidas, o sin PDF, quedaba así: nadie volvía a intentarlo aunque recargar es gratis | El trabajador revisa cada minuto las consultas cerradas de las últimas 24 h. Recarga las fuentes fallidas cuando están operativas (10 min, 1 h y 4 h; cada recarga es una consulta nueva enlazada) y vuelve a pedir el PDF y las capturas que faltaron. Nada de esto gasta crédito |
 | El mismo NIT escrito con dígito de verificación («900000152-1») y sin él («900000152») en el mismo expediente lanzaba dos consultas (con el servicio real, dos créditos): el envío quitaba el dígito, pero la comparación no | Una sola forma del número (`numero_para_tusdatos`) para enviar y comparar; visto en staging el 2026-12-01 |
 | La lectura del último día del seguimiento de fuentes pendientes (día 7) nunca se hacía: caía justo en el borde de la ventana y el trabajador siempre llega unos minutos tarde | La ventana tiene una hora de margen (`MARGEN_ULTIMA_LECTURA`, 2026-12-01) |
-| La recarga inmediata durante la consulta y las recargas del seguimiento desde la primera hora repetían lo que Tusdatos ya hace solo los primeros 3 días, y gastaban las 3 recargas antes de que hicieran falta | Desde el 2026-12-01 no se recarga durante la consulta; desde el 2026-12-02 el sistema no recarga solo (Tusdatos reintenta cada 15 minutos las primeras 72 horas) y el equipo pide las recargas con «Reintentar fuentes pendientes» desde la hora 72, sin máximo y con 30 minutos entre recargas de la misma persona |
 | `validate_envs.py` rechazaba `.env.dev.example` tras agregar las variables `LISTAS_*` (CI en rojo) | El validador y las tres plantillas declaran las variables nuevas |
 
 ## 7. Pendientes
@@ -457,7 +437,7 @@ Sirven como aviso para quien mantenga el módulo:
 <a id="en-aws"></a>
 ### En AWS
 
-**Desplegado** (staging el 2026-11-17, producción el 2026-11-18; estado del 2026-11-30):
+**Desplegado** en staging y producción (estado del 2026-11-30):
 
 - Custodia en S3 (`LISTAS_CUSTODIA_BACKEND=s3`): informes y PDF del proveedor en el bucket
   de la aplicación, bajo `listas/custodia/<sha256>`. Solo el backend los entrega, después
@@ -467,25 +447,22 @@ Sirven como aviso para quien mantenga el módulo:
   `listas/custodia/*` y registros en `/sagrilaft/<ambiente>/ecs/listas-worker`. Corre con
   una tarea si las listas están activas y con 0 si están deshabilitadas
   (`-c listasWorkerCount` lo cambia). Hoy corre con 1 tarea en los dos ambientes.
-- Parámetros `LISTAS_CUSTODIA_BACKEND`, `LISTAS_CUSTODIA_S3_PREFIJO` y `LISTAS_TUSDATOS_URL`
-  (`http://docs.tusdatos.co` en los dos ambientes), y el secreto
-  `sagrilaft/<ambiente>/tusdatos_credentials` con el usuario y la clave de pruebas del sandbox
-  (staging desde el 2026-11-25, producción desde el 2026-11-30).
+- Parámetros `LISTAS_CUSTODIA_BACKEND`, `LISTAS_CUSTODIA_S3_PREFIJO` y `LISTAS_TUSDATOS_URL`, y
+  el secreto `sagrilaft/<ambiente>/tusdatos_credentials` con el usuario y la clave de pruebas del
+  sandbox. Valores en [Configuración en AWS](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#listas-cautelares).
 - CDK: `-c proveedorListasCautela` acepta `simulado`/`dummy`, `externo`/`sagrilaft` y
   `deshabilitado` (sin contexto: `dummy` en staging y `deshabilitado` en producción).
-  Externo exige `-c habilitarNatEgress=true`. Producción admite externo desde el 2026-11-27 y
-  el sandbox desde el 2026-11-30; sigue rechazando el simulador. `-c tusdatosUrl` elige el
-  sandbox; sin él, el servicio real.
-- Roles `listas_operador` y `listas_revisor`: heredados; desde el 2026-11-27 no hacen
-  falta, porque `acceso_clientes`/`acceso_proveedores` dan las funciones de listas.
+  Externo exige `-c habilitarNatEgress=true`. Producción admite externo, también contra el
+  sandbox, y rechaza el simulador. `-c tusdatosUrl` elige el sandbox; sin él, el servicio real.
+- Roles `listas_operador` y `listas_revisor`: heredados; no hacen falta, porque
+  `acceso_clientes`/`acceso_proveedores` dan las funciones de listas.
 
 En staging, la consulta simulada con informe en S3 y revisión humana pasó el 2026-11-17
 ([pruebas de esa fecha](../produccion/ESTIMACION_COSTOS_AWS.md#staging-hecho-el-17-nov-2026)).
-Desde el 2026-11-25 staging consulta el sandbox de Tusdatos: 14 consultas hasta el 2026-11-30
-([detalle](PRUEBAS_E2E_TUSDATOS.md#staging)). Se eligió el sandbox público porque la cuenta demo
-de Tusdatos no permite consultas por API. Los scripts `*:staging` ya pasan
-`-c proveedorListasCautela=externo -c tusdatosUrl=http://docs.tusdatos.co`. Con `externo` y el
-secreto vacío, el backend no arranca.
+Staging y producción consultan el sandbox de Tusdatos ([pruebas](PRUEBAS_E2E_TUSDATOS.md#staging)).
+Se eligió el sandbox público porque la cuenta de cortesía de Tusdatos no permite consultas por
+API. Los scripts `*:staging` pasan `-c proveedorListasCautela=externo -c tusdatosUrl=https://docs.tusdatos.co`.
+Con `externo` y el secreto vacío, el backend no arranca.
 
 **Sigue pendiente:**
 
@@ -503,15 +480,14 @@ secreto vacío, el backend no arranca.
      sin resultado no se repiten automáticamente. Reanudar solo después de conciliar.
 - Retención del PDF del proveedor en S3 (hoy sin regla de ciclo de vida) y cifrado con
   KMS propio si Cumplimiento lo exige (hoy SSE-S3, el cifrado del bucket).
-- Alarma si el trabajador se detiene o acumula consultas pendientes.
+- Alarma si el trabajador se detiene o acumula consultas pendientes ([P15](../produccion/PENDIENTES_PRODUCCION.md#p15)).
 - Rol de aplicación sin propiedad de tablas, DDL, `TRUNCATE` ni control de triggers.
 - Inventario de consumidores externos de las rutas antiguas, que responden 410.
-- Pruebas de persistencia del módulo integradas en CI (hoy se saltan).
+- Pruebas de persistencia del módulo integradas en CI (hoy se saltan; [P19](../produccion/PENDIENTES_PRODUCCION.md#p19)).
 
 ### Antes de producción
 
-- ~~Decidir y cambiar `validar_entorno`~~: hecho el 2026-11-27, producción admite Tusdatos
-  (apagado por defecto). Pasos para encenderlo en [TUSDATOS.md](TUSDATOS.md#activar-en-producción).
+- Pasar Tusdatos al servicio real: [TUSDATOS.md, «Activar en producción»](TUSDATOS.md#activar-en-producción).
 - Políticas operativas aprobadas: frecuencia de comprobación y vigencia (P02,
   **propuesto**), umbrales de anomalías (P04, **propuesto**), retención y purga,
   enmascaramiento de datos por rol, responsables (titular y suplente) y auditoría

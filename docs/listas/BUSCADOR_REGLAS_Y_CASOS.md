@@ -1,6 +1,6 @@
 # Buscador por archivos: reglas de clasificación y casos de aceptación
 
-Estado verificado contra el código el 2026-11-24. Reglas funcionales aprobadas
+Estado verificado contra el código el 2026-12-04. Reglas funcionales aprobadas
 como **AF-F6-01** (2026-11-08). Implementación: `services/listas/motor_busqueda.py`
 (reglas `clasificacion-f63-v1`, algoritmo `recuperacion-f63-v1`, catálogo
 `motor-f63-v1`) y los comparadores de `domain/listas/comparacion_*.py`.
@@ -301,7 +301,7 @@ Estado de cada caso:
 | O-05 | Evidencia corrupta o versión bloqueada durante la ejecución | NO_CONCLUYENTE, sin sustituir versión | Esperado (cubierto por pruebas F6.4) |
 | O-06 | Candidatos sobre el límite | PARCIAL / NO_CONCLUYENTE | Esperado (cubierto por pruebas F6.4) |
 | O-07 | Lista propia y OFAC con coincidencias | Registros separados por fuente | No implementado (no hay lista propia) |
-| O-08 | Proveedor que solo devuelve un puntaje | Sin candidato clasificado; limitación de cobertura | No implementado (no hay adaptador externo) |
+| O-08 | Proveedor que solo devuelve un puntaje | Sin candidato clasificado; limitación de cobertura | Sin prueba dedicada: el único proveedor externo, Tusdatos, entrega registros y no un puntaje |
 | O-09 | Criterio opcional o exigido no soportado | Advertencia / NO_CONCLUYENTE | Esperado |
 | O-10 | Reintento con la misma clave / nueva consulta | Misma operación / cobertura propia | Esperado (idempotencia probada) |
 | O-11 | Usuario sin permisos | 403/404 sin fuga de datos | 26P |
