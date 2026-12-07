@@ -20,18 +20,6 @@ const OPCIONES_TIPO_SOLICITUD = [
   { value: 'actualizacion', label: 'Actualización' },
 ];
 
-/**
- * Clasificación de la actividad comercial de la contraparte.
- * Fuente única de verdad — espeja los valores del enum ClasificacionActividad del backend.
- */
-const OPCIONES_CLASIFICACION_ACTIVIDAD = [
-  { value: 'C', label: 'Comercializador (C)'          },
-  { value: 'D', label: 'Distribuidor autorizado (D)'  },
-  { value: 'R', label: 'Representante (R)'            },
-  { value: 'F', label: 'Fabricante (F)'               },
-  { value: 'I', label: 'Importador (I)'               },
-];
-
 const OPCIONES_TIPO_IDENTIFICACION = [
   { value: 'NIT', label: 'NIT'                  },
   { value: 'CC',  label: 'Cédula de Ciudadanía' },
@@ -104,13 +92,6 @@ export default function PasoInfoBasica(props) {
             type: 'select',
             required: true,
             options: OPCIONES_TIPO_SOLICITUD,
-          },
-          {
-            label: 'Clasificación de Actividad',
-            name: 'clasificacion_actividad',
-            type: 'select',
-            required: true,
-            options: OPCIONES_CLASIFICACION_ACTIVIDAD,
           },
         ].map(renderCampo)}
       </div>
