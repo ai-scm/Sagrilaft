@@ -137,7 +137,7 @@ Estas pruebas simulan a un usuario real usando la aplicación en un navegador, d
 - **Paso 1:** Los documentos que ya estaban cargados aparecen correctamente en la lista.
 - **Paso 2:** La información básica de la empresa se muestra con los datos pre-llenados (por ejemplo, el nombre de la empresa aparece en el campo correspondiente).
 - **Paso 3:** Los datos del representante legal aparecen pre-llenados.
-- **Paso 4:** La sección de Junta Directiva, Representantes y Accionistas es visible y accesible (este paso solo existe para Jurídica).
+- **Paso 4:** La sección de Junta Directiva y Accionistas es visible y accesible (este paso solo existe para Jurídica).
 - **Paso 8:** Las Declaraciones y el botón "Radicar Formulario" están visibles en el último paso.
 
 #### 🙍 Flujo Persona Natural (3 pruebas)

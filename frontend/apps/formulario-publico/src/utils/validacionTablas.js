@@ -76,7 +76,7 @@ const mensajeObligatorio = (campo) =>
  */
 export const ESQUEMAS_TABLA = {
   juntaDirectiva: {
-    label:              'Junta Directiva y Representantes',
+    label:              'Junta Directiva',
     errorKey:           'junta_directiva_tabla',
     errorKeyFilas:      'junta_directiva_filas',
     errorKeySuma:       null,

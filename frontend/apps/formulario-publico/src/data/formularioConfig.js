@@ -31,12 +31,11 @@ export function calcularPasosVisibles(formData = {}) {
 }
 
 /**
- * Cargos válidos para la Junta Directiva y Representantes.
+ * Cargos válidos para la Junta Directiva.
  * Fuente única de verdad — agregar nuevas opciones aquí sin tocar el componente.
  */
 export const CARGOS_JUNTA_DIRECTIVA = [
   'Presidente',
-  'Gerente General / Representante Legal',
   'Gerente Suplente',
   'Segundo Suplente del Gerente',
   'Junta Directiva Principal Primer Renglón',

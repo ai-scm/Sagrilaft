@@ -283,7 +283,7 @@ class ValidadorEnvioFormulario:
     def _validar_junta_directiva(self, formulario: FormularioDatos) -> List[ErrorValidacion]:
         filas = self._deserializar_lista(formulario.junta_directiva)
         return self._validar_filas_tabla(
-            filas, "Junta Directiva y Representantes", "junta_directiva", self._CAMPOS_JUNTA,
+            filas, "Junta Directiva", "junta_directiva", self._CAMPOS_JUNTA,
         )
 
     def _validar_accionistas(self, formulario: FormularioDatos) -> List[ErrorValidacion]:
