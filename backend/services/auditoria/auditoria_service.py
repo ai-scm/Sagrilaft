@@ -70,7 +70,7 @@ _ETIQUETAS_DOCUMENTO = {
     "estados_financieros":    "Estados Financieros",
     "declaracion_renta":      "Declaración de Renta",
     "rut":                    "RUT (Registro Único Tributario)",
-    "referencias_bancarias":  "Certificaciones Bancarias",
+    "referencias_bancarias":  "Certificado Bancario",
     "FORMULARIO_PDF":         "Formulario SAGRILAFT (Oficial)",
     "CERTIFICADO_SAGRILAFT":  "Certificado de Firma Electrónica",
     "REPORTE_FINAL":          "Informe Final de Evaluación",

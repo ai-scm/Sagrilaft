@@ -124,7 +124,7 @@ ETIQUETAS_CAMPOS_CORREGIBLES: dict[str, str] = {
     "doc_estados_financieros": "Estados Financieros",
     "doc_declaracion_renta": "Declaración de Renta",
     "doc_rut": "RUT (Registro Único Tributario)",
-    "doc_referencias_bancarias": "Referencias Bancarias",
+    "doc_referencias_bancarias": "Certificado Bancario",
     "tipo_contraparte":        "Tipo de Contraparte",
     "tipo_persona":            "Tipo de Persona",
     "tipo_solicitud":          "Tipo de Solicitud",

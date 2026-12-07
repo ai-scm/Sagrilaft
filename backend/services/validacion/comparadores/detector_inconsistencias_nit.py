@@ -48,7 +48,7 @@ _DOCUMENTOS_MONITOREADOS: Dict[str, Dict[str, str]] = {
     },
     "referencias_bancarias": {
         "campo_nit":          "nit",
-        "nombre_legible":     "Referencias Bancarias",
+        "nombre_legible":     "Certificado Bancario",
         "seccion_referencia": (
             "NIT del titular de la cuenta (si aparece en el documento)"
         ),

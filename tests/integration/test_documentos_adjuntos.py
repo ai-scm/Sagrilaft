@@ -351,7 +351,7 @@ def test_radicacion_rechaza_si_no_hay_documentos_e_indica_los_seis_faltantes(
         "Debe cargar el documento obligatorio: Estados Financieros.",
         "Debe cargar el documento obligatorio: Declaración de Renta.",
         "Debe cargar el documento obligatorio: RUT (Registro Único Tributario).",
-        "Debe cargar el documento obligatorio: Referencias Bancarias.",
+        "Debe cargar el documento obligatorio: Certificado Bancario.",
     ]
 
     sesion_bd.expire_all()
