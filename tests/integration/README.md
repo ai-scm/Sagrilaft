@@ -637,8 +637,9 @@ El ejecutor también incluye `tests/unit/test_migration_guard.py`.
 
 Cobertura:
 
-- Las **28 revisiones**, recorridas individualmente en orden del grafo, merge de
-  ramas, head `f8a9b0c1d2e3` y repetición de `upgrade head`.
+- **Todas las revisiones** de `backend/alembic/versions/`, recorridas individualmente en orden del grafo, merge de
+  ramas, un solo head (el que indiquen los archivos, sin fijarlo en la prueba) y
+  repetición de `upgrade head`.
 - Actualización desde ambas ramas con una fila sintética conservada.
 - Datos de persona natural/jurídica: residencia, clasificación tributaria, fechas
   ISO y meses españoles, bisiestos, vacíos, valores inválidos, redondeo monetario y
