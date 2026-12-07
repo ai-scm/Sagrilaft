@@ -7,7 +7,9 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 - Cómo se hace algo: [guía de despliegue](despliegue/GUIA_DESPLIEGUE_LOCAL.md) o [runbook](../operacion/RUNBOOK_OPERATIVO.md).
 - Valores de configuración: [Configuración en AWS](configuracion/MATRIZ_AWS_CONFIG.md).
 
-Revisado el 2026-11-30, con los datos de AWS verificados ese mismo día.
+Revisado el 2026-12-04. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
+fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
+([Estado](../estado/ESTADO_DESPLIEGUE_STAGING_PROD.md)).
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.
@@ -21,7 +23,7 @@ Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 **Estado:** 🟡 Parcial.
 
 Las releases se hacen y se verifican con `deploy_release.py`. Falta crear el tag
-(`vX.Y.Z`) sobre el SHA que se apruebe en el Go (hoy en producción: `ea5c1dc`) y escribir sus notas en
+(`vX.Y.Z`) sobre el SHA que se apruebe en el Go (hoy en producción: `9ba756e`) y escribir sus notas en
 un `CHANGELOG.md`, que todavía no existe ([guía](despliegue/GUIA_DESPLIEGUE_LOCAL.md#release)).
 El repositorio no tiene ningún tag.
 
@@ -84,27 +86,7 @@ Archivar la evidencia aparte de la de staging. El
 de guía.
 
 Los usuarios internos y sus roles ya están creados en el Keycloak de producción (revisado
-el 2026-10-27 en la consola). Antes de ejecutar esta prueba hay que resolver [P21](#p21).
-
-<a id="p21"></a>
-### P21 — Datos de prueba en producción
-
-**Estado:** 🔴 Requiere decisión antes de abrir (registrado el 2026-11-23).
-
-El bucket de producción tiene 29 objetos de pruebas hechas el 30 y 31 de octubre, el
-3 de noviembre y el 18 de noviembre, en carpetas de clientes y proveedores; una lleva el
-nombre de una empresa. No se revisó el contenido de la base ni de los archivos. La copia
-`sagrilaft-prod-base-pre-pruebas-20261123` se tomó **después** de esas pruebas, así que
-también los contiene: no es una base limpia.
-
-Hay que decidir:
-
-1. Si son datos ficticios o de personas y empresas reales (en ese caso también es un
-   tema de protección de datos).
-2. Si se limpian, con un procedimiento que trate la base y S3 juntos (los triggers de
-   auditoría impiden borrar ciertas filas), o si se conservan marcados como prueba.
-
-No existe procedimiento de limpieza; escribirlo es parte de esta tarea.
+el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P21](#p21)).
 
 ## 2. Operación
 
@@ -127,12 +109,18 @@ el tiempo y borrar solo la temporal ([procedimiento](../operacion/RUNBOOK_OPERAT
 Keycloak usa la misma base, así que una restauración también devuelve usuarios y sesiones
 al momento de la copia.
 
+Hoy nadie del equipo puede hacerlo: el rol de AWS no tiene permisos sobre RDS (ni crear,
+ni listar, ni restaurar copias). Hace falta que el administrador de la cuenta lo haga o
+dé esos permisos. Lo mismo aplica a la copia previa a la apertura
+([P02](despliegue/P02_GO_NO_GO_ROLLBACK.md#datos-go)).
+
 ## 3. Mejoras y verificaciones externas
 
 <a id="p11"></a>
 ### P11 — GitHub sin acceso a AWS
 
-**Estado:** 🟡 Parcial. Solo falta borrar un ambiente vacío, y no bloquea nada.
+**Estado:** 🟡 Parcial. Solo falta borrar un ambiente vacío, y no bloquea nada (sigue ahí
+el 2026-12-04).
 
 El CI ya no entra a AWS: solo corre pruebas ([qué revisa](despliegue/GUIA_DESPLIEGUE_LOCAL.md#ci)).
 Antes publicaba imágenes con el rol compartido `GithubActionsOIDC-DeployRole`, que acepta
@@ -158,7 +146,7 @@ quiere publicar en staging desde GitHub, hay un rol propio preparado, limitado a
 <a id="p12"></a>
 ### P12 — Proteger las ramas `dev` y `main`
 
-**Estado:** 🔴 Sin protección (verificado el 2026-11-30: `branches/main/protection` responde 404, no hay rulesets, la rama por defecto sigue siendo `main` y el borrado automático de ramas está apagado). `dev` existe desde el 2026-11-24.
+**Estado:** 🔴 Sin protección (verificado el 2026-12-04: `branches/main/protection` responde 404, no hay rulesets, la rama por defecto sigue siendo `main` y el borrado automático de ramas está apagado). `dev` existe desde el 2026-11-24.
 
 Un administrador del repositorio debe proteger las dos ramas del
 [flujo](despliegue/GUIA_DESPLIEGUE_LOCAL.md#ramas): exigir PR, al menos una revisión y las
@@ -208,15 +196,15 @@ falta:
 1. El contrato con Tusdatos (la propuesta comercial venció el 2026-07-22) y que habiliten el
    API Token. Con la cuenta de cortesía crearlo dio 403.
 2. Credenciales reales en `sagrilaft/prod/tusdatos_credentials` (hoy, las de prueba del sandbox).
-3. Desplegar la separación entre consultas del sandbox y reales (rama
-   `feature/tusdatos-separar-sandbox`, sin commit). Sin ella, al pasar al servicio real una
-   consulta de prueba de las últimas 6 h se reutilizaría como real
-   ([detalle](../listas/TUSDATOS.md#sandbox-y-servicio-real)).
-4. Corregir los scripts `deploy:prod`/`diff:prod`, que todavía pasan
-   `proveedorListasCautela=deshabilitado` y apagarían Tusdatos en el siguiente `cdk deploy`.
-5. Alarmas sobre los créditos (`TusdatosCreditosRestantes`) y sobre el trabajador de listas.
-6. La prueba de punta a punta en producción, que no se ha ejecutado
+3. Corregir los scripts `deploy:prod`/`diff:prod` de `infra/sagrilaft/package.json` y el
+   ejemplo `scripts/despliegue/deploy_release.example.json`, que todavía dicen
+   `proveedorListasCautela=deshabilitado`. Un `cdk deploy` con esos scripts apagaría Tusdatos.
+4. Alarmas sobre los créditos (`TusdatosCreditosRestantes`) y sobre el trabajador de listas.
+5. La prueba de punta a punta en producción, que no se ha ejecutado
    ([plan](../listas/PRUEBAS_E2E_TUSDATOS.md#produccion)).
+
+La separación entre consultas de prueba y reales, que también era necesaria, está en
+producción desde el 2026-12-03.
 
 Los pasos del día de la compra están en
 [TUSDATOS.md, «Activar en producción»](../listas/TUSDATOS.md#activar-en-producción).
@@ -266,7 +254,7 @@ listas se saltan), pruebas propias del portal interno y las de navegador (Playwr
 <a id="cierres"></a>
 ## 4. Cerrado
 
-<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a>
+<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a>
 
 | Tarea o decisión | Fecha y alcance | Evidencia |
 |---|---|---|
@@ -275,6 +263,7 @@ listas se saltan), pruebas propias del portal interno y las de navegador (Playwr
 | P08 — HSTS y consola de Keycloak | 2026-10-21: HSTS en los tres dominios. 2026-10-24: regla de WAF para `/admin` y `/realms/master`, probada en staging | [Evidencia del primer corte](../evidencia/primer-corte-prod-20261021/README.md); regla en `cortafuegos-web.ts` |
 | P13 — CDK Diff en CI | 2026-11-24: retirado en la rama `ci/ci-basico-sin-aws`, porque necesitaba leer toda la cuenta de AWS. El diff se hace a mano y se pega en el PR | [Guía](despliegue/GUIA_DESPLIEGUE_LOCAL.md#infraestructura) |
 | P20 — Eliminado a pedido del usuario | 2026-11-23 | — |
+| P21 — Datos de prueba | 2026-12-04: se borraron de la base y de S3 en staging (1102 filas, 246 archivos) y producción (97 filas, 79 versiones de archivos). Keycloak no se tocó. Las copias manuales de la base anteriores a esa fecha siguen teniendo datos de prueba | `tmp/limpieza-p21-20261204/RESUMEN.md` (fuera de git); procedimiento en el [runbook](../operacion/RUNBOOK_OPERATIVO.md#limpieza) y scripts en `scripts/aws/limpieza_datos_prueba/` |
 | Flujo completo en staging, con firma, auditoría y cierre | 5 y 6 de octubre | [E2E](../evidencia/e2e-staging/EVIDENCIA_E2E_STAGING_2026-10-01.md) |
 | Migraciones desde cero en PostgreSQL | 1 de octubre | [Validación local](../evidencia/e2e-staging/VALIDACION_STAGING_E2E.md) |
 | Simulacros de staging (carga, restauración, alarmas, Zoho, SES) | Septiembre y octubre | [Runbook, historial](../operacion/RUNBOOK_OPERATIVO.md#historial) |

@@ -7,10 +7,11 @@ los demás documentos enlazan aquí.
 Los archivos `.env` de cada computador se explican aparte, en
 [Variables de entorno](VARIABLES_DE_ENTORNO.md).
 
-Verificado el 2026-11-23 de dos formas: contra el código
+Los nombres de parámetros y secretos se revisaron contra el código el 2026-12-04
 (`infra/sagrilaft/lib/constructs/config-parameters.ts`, `secrets.ts` y
-`sagrilaft-stack.ts`) y leyendo los parámetros reales de SSM en los dos ambientes.
-Todos los valores de las tablas coinciden con lo que hay en AWS.
+`sagrilaft-stack.ts`). Los valores reales se leyeron en AWS por última vez el 2026-11-23
+y el 2026-11-30; desde el 2026-12-04 el rol del equipo ya no puede leerlos
+([permisos](#credenciales-de-aws)).
 
 ## Dos lugares para la configuración
 
@@ -105,13 +106,14 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 
 | Parámetro | Para qué sirve | Staging | Producción |
 |---|---|---|---|
-| `PROVEEDOR_LISTAS_CAUTELA` | Cómo se consultan las listas | `sagrilaft` (Tusdatos) desde el 2026-11-25 | `sagrilaft` (Tusdatos) desde el 2026-11-30. Producción admite `sagrilaft` o `deshabilitado` |
-| `SAGRILAFT_API_URL` | Dirección del proveedor antiguo; sin uso con estos valores | `dummy://listas-cautela` | igual |
-| `LISTAS_TUSDATOS_URL` | Dirección de Tusdatos (proveedor externo) | `http://docs.tusdatos.co` (sandbox) | `http://docs.tusdatos.co` (sandbox) desde el 2026-11-30; `https://dash-board.tusdatos.co` con el servicio real |
+| `PROVEEDOR_LISTAS_CAUTELA` | Cómo se consultan las listas. `sagrilaft` es el nombre antiguo de la modalidad externa (Tusdatos); el backend lo traduce | `sagrilaft` desde el 2026-11-25 | `sagrilaft` desde el 2026-11-30. Producción solo admite `sagrilaft` o `deshabilitado` |
+| `SAGRILAFT_API_URL` | Dirección de un proveedor que se retiró; no se usa | `dummy://listas-cautela` | igual |
+| `LISTAS_TUSDATOS_URL` | Dirección de Tusdatos | `https://docs.tusdatos.co` (sandbox) desde el 2026-11-30 | `http://docs.tusdatos.co` (sandbox) desde el 2026-11-30. Con el servicio real: `https://dash-board.tusdatos.co`, que es el valor por defecto del código |
 | `LISTAS_CUSTODIA_BACKEND` / `LISTAS_CUSTODIA_S3_PREFIJO` | Dónde se guardan los informes de las consultas | `s3` / `listas/custodia/` | igual |
 
-Activar el proveedor externo en producción requiere contrato, credenciales y un cambio
-de código: ver [P15](../PENDIENTES_PRODUCCION.md#p15).
+Estos valores salen del contexto de CDK (`-c proveedorListasCautela` y `-c tusdatosUrl`).
+Pasar producción al servicio real no requiere cambiar código, sino el contrato, las
+credenciales y la configuración: ver [P15](../PENDIENTES_PRODUCCION.md#p15).
 
 ### Parámetro creado a mano
 
@@ -146,8 +148,8 @@ Todos se llaman `sagrilaft/<ambiente>/<nombre>`.
 | `keycloak_admin` | `username`, `password` | CDK lo genera | Usuario administrador de Keycloak (`username` es `admin`). No cambiarlo desde `.env`: se desincroniza con Keycloak |
 | `zoho_credentials` | `client_id`, `client_secret`, `refresh_token`, `webhook_secret` | Se carga a mano (externo) | En producción CDK lo importa: desplegar siempre con `-c zohoSecretYaExiste=true` |
 | `smtp_credentials` | `username`, `password` | Se carga a mano en la consola | Cada ambiente usa su propio usuario de SES (ver abajo) |
-| `tusdatos_credentials` | `usuario`, `clave`, `token` | Se carga a mano cuando haya contrato | Hoy vacío en producción (verificado el 2026-11-23) |
-| `sagrilaft_listas_cautela_credentials` | `api_key` | Se carga a mano | Llega al backend como `SAGRILAFT_API_KEY`; sin uso mientras las listas estén deshabilitadas |
+| `tusdatos_credentials` | `usuario`, `clave`, `token` | Se carga a mano | Desde el 2026-11-30 tiene, en los dos ambientes, el usuario y la clave de prueba que Tusdatos publica para su sandbox. Con el servicio real se usa `token` (o usuario y clave) |
+| `sagrilaft_listas_cautela_credentials` | `api_key` | CDK lo crea vacío | Llega al backend como `SAGRILAFT_API_KEY`. No se usa: es del proveedor retirado |
 
 **Correo (SMTP).** Staging y desarrollo local comparten el usuario IAM
 `sagrilaft-ses-smtppp`; producción usa uno exclusivo, `ses-smtp-prod-sagrilaft`
@@ -167,8 +169,9 @@ base. Hay que cambiar las dos en la misma ventana y comprobar la conexión. En s
 se cambió a mano el 2026-08-18 y el 2026-10-28 (por eso su secreto solo tiene dos
 campos); producción conserva la generada por CDK.
 
-**Cómo cargar un secreto externo** (Zoho o un proveedor de listas). El script no acepta
-`--profile`: definir antes `AWS_PROFILE`.
+**Cómo cargar un secreto externo** (Zoho o Tusdatos). Requiere permisos sobre Secrets
+Manager, que el rol del equipo ya no tiene ([permisos](#credenciales-de-aws)). El script no
+acepta `--profile`: definir antes `AWS_PROFILE`.
 
 1. Poner el valor en el archivo privado del ambiente (`.env.staging` o `.env.prod`).
    Si ese archivo está desactualizado, `--apply` sobrescribe el secreto correcto de AWS
@@ -191,6 +194,7 @@ Cuidados con los secretos que crea CDK:
   secreto se borra con él.
 - Si se cambia a mano en Keycloak la contraseña del administrador, hay que actualizar
   también `keycloak_admin`: Keycloak no la vuelve a leer del secreto.
+
 Para comprobar si un secreto cambió, comparar la versión vigente (`AWSCURRENT`), no la
 fecha de modificación: el etiquetado del 2026-11-18 cambió esa fecha en todos sin
 tocar sus valores.
@@ -235,14 +239,43 @@ el valor vigente de SSM, para no cambiar la lista sin querer.
 Ningún ambiente usa llaves de acceso fijas (`AWS_ACCESS_KEY_ID`):
 
 - **En AWS**, cada contenedor usa los permisos temporales de su rol.
-- **En un computador**, se usa una sesión SSO:
-  1. `aws sso login --profile PS-PowerUserAccess-<CUENTA_AWS>` (abre el navegador).
-  2. En `.env`, `AWS_PROFILE=<ese perfil>`.
-  3. Levantar el backend: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate backend`.
-  4. Comprobar que el contenedor usa la sesión:
+- **En un computador**, se usa una sesión SSO con el perfil `PS-PowerUserAccess-<CUENTA_AWS>`.
+
+### Qué puede hacer hoy el rol del equipo
+
+Desde el 2026-12-04 el administrador de la cuenta recortó el rol SSO del equipo. Comprobado
+ese día con consultas de solo lectura:
+
+| Sí puede | No puede |
+|---|---|
+| Listar y leer archivos de S3 | Publicar imágenes en ECR |
+| Ver definiciones de tareas de ECS | Ver servicios de ECS ni CloudFormation |
+| Entrar a un contenedor con ECS Exec | Leer o escribir parámetros (SSM) y secretos |
+| CodeBuild | Crear, listar o restaurar copias de la base (RDS) |
+| | Ver alarmas y registros (CloudWatch) |
+| | Usar Bedrock |
+
+En la práctica, el equipo no puede publicar releases, cambiar la infraestructura, cargar
+secretos ni tomar copias de la base. Esas tareas las hace el administrador o alguien a
+quien él dé esos permisos. Los procedimientos de la
+[guía de despliegue](../despliegue/GUIA_DESPLIEGUE_LOCAL.md) siguen siendo los correctos
+para quien los tenga.
+
+El rol también tiene permisos amplios de IAM. El administrador pidió no usarlos para
+darse más permisos.
+
+### Usar la sesión en desarrollo local
+
+1. `aws sso login --profile PS-PowerUserAccess-<CUENTA_AWS>` (abre el navegador).
+2. En `.env`, `AWS_PROFILE=<ese perfil>`.
+3. Levantar el backend: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate backend`.
+4. Comprobar que el contenedor usa la sesión:
    `docker exec solucion-backend-1 python3 -c "import boto3; print(boto3.Session().get_credentials().method)"`
    debe imprimir `sso`.
 5. La sesión caduca en unas horas; entonces se repite el paso 1.
+
+Con el rol recortado, la lectura de documentos con IA en local probablemente ya no
+funciona, porque el rol no tiene acceso a Bedrock. No se ha probado llamando al modelo.
 
 ## Lo que no debe llegar a AWS
 

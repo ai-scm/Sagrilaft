@@ -5,8 +5,8 @@ export const DISCLAIMER_RADICACION = {
   titulo: 'Confirmación obligatoria antes de radicar',
   resumen: 'Antes de continuar, ten en cuenta lo siguiente:',
   puntos: [
-    'ATENCIÓN: A los correos electrónicos que usted le indico al inicio del formulario se enviará automáticamente el formulario diligenciado junto con el Certificado SAGRILAFT para su firma electrónica. ',
-    'Al presionar " ✅ Radicar Formulario " los documentos se remitirán automáticamente para firma del representante legal indicado.',
+    'Al radicar, el formulario pasa a revisión del equipo de la empresa. Ya no podrá modificarlo, salvo que se lo devuelvan para corregir.',
+    'Si el formulario es aprobado, el representante legal recibirá por correo electrónico el formulario y el Certificado SAGRILAFT para firmarlos electrónicamente.',
   ],
   confirmacion:
     'He leído y entiendo este aviso, y confirmo que deseo continuar con la radicación del formulario.',
