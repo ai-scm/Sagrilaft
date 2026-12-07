@@ -34,18 +34,6 @@ class TipoSolicitud(str, enum.Enum):
     ACTUALIZACION = "actualizacion"
 
 
-class ClasificacionActividad(str, enum.Enum):
-    """
-    Clasificación de la actividad comercial de la contraparte
-    según su rol en la cadena de valor del sector regulado.
-    """
-    COMERCIALIZADOR = "C"
-    DISTRIBUIDOR    = "D"
-    REPRESENTANTE   = "R"
-    FABRICANTE      = "F"
-    IMPORTADOR      = "I"
-
-
 class ActividadClasificacion(str, enum.Enum):
     """Actividad principal de la empresa (Sección 8)."""
     INDUSTRIAL         = "Industrial"

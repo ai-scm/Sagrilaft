@@ -50,7 +50,6 @@ class FormularioDatos:
     tipo_contraparte: Optional[str] = None
     tipo_persona: Optional[str] = None
     tipo_solicitud: Optional[str] = None
-    clasificacion_actividad: Optional[str] = None
 
     # ── Información Básica ────────────────────────────────────────────────────
     razon_social: Optional[str] = None

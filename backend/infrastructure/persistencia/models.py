@@ -15,7 +15,6 @@ from domain.utils.fechas import sumar_dias_habiles, DIAS_HABILES_VIGENCIA_ACCESO
 from domain.formulario.tipos import (  # noqa: F401
     ActividadClasificacion,
     AreaResponsable,
-    ClasificacionActividad,
     EstadoFormulario,
     RegimenIva,
     ResponsabilidadIva,
@@ -67,7 +66,6 @@ class Formulario(Base):
     tipo_contraparte         = Column(String, nullable=True)
     tipo_persona             = Column(String, nullable=True)
     tipo_solicitud           = Column(String, nullable=True)
-    clasificacion_actividad  = Column(String, nullable=True)
 
     # --- 1. Información Básica Empresa ---
     razon_social = Column(String, nullable=True)

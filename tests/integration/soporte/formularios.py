@@ -7,7 +7,6 @@ def _formulario_base_para_envio():
     return {
         "tipo_contraparte": "proveedor",
         "tipo_solicitud": "vinculacion",
-        "clasificacion_actividad": "C",
         "razon_social": "Proveedor Integracion SAS",
         "tipo_identificacion": "NIT",
         "numero_identificacion": "900123456",
