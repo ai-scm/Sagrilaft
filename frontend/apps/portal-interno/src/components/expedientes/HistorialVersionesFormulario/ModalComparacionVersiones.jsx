@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import Spinner from '@shared/components/ui/Spinner';
 import { esCampoMonetario, formatearMontoMoneda } from '@shared/utils/formatoMoneda';
 import ComparadorRegistros, { esCampoComparableComoRegistro } from '@shared/components/cambios/ComparadorRegistros';
-import { formatClasificacionActividad } from '../../../utils/formateadores';
 
 const s = {
   fondo: {
@@ -158,18 +157,12 @@ export default function ModalComparacionVersiones({
 
   function presentarCambio(cambio, moneda) {
     const valor = cambio.valor_anterior;
-    if (cambio.campo === 'actividad_clasificacion' || cambio.campo === 'clasificacion_actividad') {
-      return formatClasificacionActividad(valor);
-    }
     if (!esCampoMonetario(cambio.campo)) return valor;
     return formatearMontoMoneda(valor, moneda);
   }
 
   function presentarCambioCorregido(cambio, moneda) {
     const valor = cambio.valor_corregido;
-    if (cambio.campo === 'actividad_clasificacion' || cambio.campo === 'clasificacion_actividad') {
-      return formatClasificacionActividad(valor);
-    }
     if (!esCampoMonetario(cambio.campo)) return valor;
     return formatearMontoMoneda(valor, moneda);
   }
