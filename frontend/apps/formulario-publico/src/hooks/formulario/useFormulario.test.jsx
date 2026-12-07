@@ -535,4 +535,71 @@ describe('useFormulario', () => {
       alertMock.mockRestore();
     });
   });
+  describe('10. Navegación guiada en corrección', () => {
+    /** Monta el hook con el formulario devuelto marcando campos de los pasos 2 y 6. */
+    const montarEnCorreccion = (correccion) => {
+      let setters;
+      vi.mocked(recuperacionHooks.useRecuperacionSesion).mockImplementation((s) => {
+        setters = s;
+        return { credencialesRef: { current: null }, abrirConError: vi.fn() };
+      });
+      const hook = renderHook(() => useFormulario());
+      act(() => {
+        setters.setEstadoFormulario('en_correccion');
+        setters.setCamposACorregir(JSON.stringify(correccion));
+        setters.setStep(2);
+      });
+      return hook;
+    };
+
+    const CORRECCION = {
+      especificaciones: 'Corregir contacto y referencias',
+      campos: ['razon_social', 'referencias_comerciales'],
+    };
+
+    it('Siguiente y Anterior saltan los pasos sin correcciones', () => {
+      const { result } = montarEnCorreccion(CORRECCION);
+      expect(result.current.rutaCorreccion).toEqual([2, 6, 8]);
+      expect(result.current.hayPasoAnterior).toBe(false);
+
+      act(() => result.current.handleNext());
+      expect(result.current.step).toBe(6);
+      act(() => result.current.handleNext());
+      expect(result.current.step).toBe(8);
+      act(() => result.current.handlePrev());
+      expect(result.current.step).toBe(6);
+      expect(result.current.hayPasoAnterior).toBe(true);
+    });
+
+    it('la barra solo permite saltar a pasos de la ruta, en ambas direcciones', () => {
+      const { result } = montarEnCorreccion(CORRECCION);
+      act(() => result.current.handleStepClick(4));
+      expect(result.current.step).toBe(2);
+      act(() => result.current.handleStepClick(6));
+      expect(result.current.step).toBe(6);
+      act(() => result.current.handleStepClick(2));
+      expect(result.current.step).toBe(2);
+    });
+
+    it('no avanza si el paso actual tiene errores', () => {
+      mockValidarPaso.mockReturnValueOnce({ razon_social: 'Requerido' });
+      const { result } = montarEnCorreccion(CORRECCION);
+      act(() => result.current.handleNext());
+      expect(result.current.step).toBe(2);
+    });
+
+    it('una actualización reabierta conserva la navegación normal', () => {
+      const { result } = montarEnCorreccion({ ...CORRECCION, tipo: 'actualizacion_reabierta' });
+      expect(result.current.rutaCorreccion).toBeNull();
+      act(() => result.current.handleNext());
+      expect(result.current.step).toBe(3);
+    });
+
+    it('sin corrección la barra solo permite volver atrás', () => {
+      const { result } = renderHook(() => useFormulario());
+      expect(result.current.rutaCorreccion).toBeNull();
+      act(() => result.current.handleStepClick(3));
+      expect(result.current.step).toBe(1);
+    });
+  });
 });

@@ -31,6 +31,8 @@ import { sanitizarPayload } from '@shared/utils/normalizadores';
 import { VALOR_ACTIVIDAD_OTRA } from '@shared/utils/constantes';
 import { obtenerCamposDeDocumento } from '../../data/mapeoDocumentos';
 import { calcularValorDv } from '../../utils/inputValidation';
+import { useCorreccionPendiente } from '../correccion/useCorreccionPendiente';
+import { calcularRutaCorreccion, pasoSiguienteEn, pasoAnteriorEn } from '../../utils/rutaCorreccion';
 
 const scrollTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -507,6 +509,16 @@ export function useFormulario() {
 
   // ── Navegación ───────────────────────────────────────────────────────────
 
+  // Durante una corrección con campos marcados, «Siguiente», «Anterior» y la
+  // barra de progreso solo recorren los pasos marcados + Declaraciones.
+  // Fuera de ese caso pasosNavegables === pasosVisibles (flujo normal).
+  const { navegacionGuiada, pasosConCorreccion } = useCorreccionPendiente(estadoFormulario, camposACorregir);
+  const pasosVisibles = calcularPasosVisibles(formData);
+  const rutaCorreccion = navegacionGuiada
+    ? calcularRutaCorreccion({ pasosConCorreccion, pasosVisibles })
+    : null;
+  const pasosNavegables = rutaCorreccion ?? pasosVisibles;
+
   const handleNext = () => {
     const newErrors = validarPaso(step);
 
@@ -542,27 +554,28 @@ export function useFormulario() {
         const purged = purgarFilasVaciasPaso7({ infoBancariaPagos });
         setInfoBancariaPagos(purged.infoBancariaPagos);
       }
-      const visibles = calcularPasosVisibles(formData);
-      const siguientePaso = visibles.find(p => p > step) ?? step;
+      const siguientePaso = pasoSiguienteEn(pasosNavegables, step) ?? step;
       setStep(siguientePaso);
       scrollTop();
     }
   };
 
   const handlePrev = () => {
-    const visibles = calcularPasosVisibles(formData);
-    const anteriorPaso = [...visibles].reverse().find(p => p < step) ?? step;
+    const anteriorPaso = pasoAnteriorEn(pasosNavegables, step) ?? step;
     setStep(anteriorPaso);
     scrollTop();
   };
 
-  const handleStepClick = useCallback((stepNum) => {
-    const visibles = calcularPasosVisibles(formData);
-    if (stepNum < step && visibles.includes(stepNum)) {
+  // Flujo normal: solo se puede volver a pasos anteriores.
+  // Corrección guiada: se puede saltar a cualquier paso de la ruta, en ambas
+  // direcciones, porque esos pasos ya se diligenciaron antes de la devolución.
+  const handleStepClick = (stepNum) => {
+    if (stepNum === step || !pasosNavegables.includes(stepNum)) return;
+    if (rutaCorreccion || stepNum < step) {
       setStep(stepNum);
       scrollTop();
     }
-  }, [formData, step]);
+  };
 
   // Navegación incondicional usada exclusivamente por el flujo de corrección.
   // No aplica la restricción de "solo hacia atrás" de handleStepClick porque
@@ -665,7 +678,10 @@ export function useFormulario() {
 
   return {
     step, formData, errors, helpField, setHelpField,
-    pasosVisibles: calcularPasosVisibles(formData),
+    pasosVisibles,
+    pasosNavegables,
+    rutaCorreccion,
+    hayPasoAnterior: pasoAnteriorEn(pasosNavegables, step) !== null,
     recuperacion,
     codigoPeticion, estadoFormulario, camposACorregir, formDataOriginal, tablasOriginales, documentos, saving, uploadingDoc, eliminandoDoc,
     estadoConfirmacion, confirmarEliminacion, cancelarEliminacion,
