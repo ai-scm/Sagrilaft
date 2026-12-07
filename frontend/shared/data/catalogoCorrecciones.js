@@ -21,7 +21,7 @@ export const CATALOGO_CORRECCIONES = [
       { id: 'doc_estados_financieros', etiqueta: 'Estados Financieros' },
       { id: 'doc_declaracion_renta', etiqueta: 'Declaración de Renta' },
       { id: 'doc_rut', etiqueta: 'RUT (Registro Único Tributario)' },
-      { id: 'doc_referencias_bancarias', etiqueta: 'Referencias Bancarias' },
+      { id: 'doc_referencias_bancarias', etiqueta: 'Certificado Bancario' },
     ],
   },
   {

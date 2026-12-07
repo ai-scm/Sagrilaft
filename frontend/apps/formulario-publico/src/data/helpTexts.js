@@ -277,7 +277,7 @@ La clasificación se relaciona con el CIIU
     descripcion: "Copia de la declaración de renta del año inmediatamente anterior.",
   },
   doc_referencias_bancarias: {
-    titulo: "Referencias Bancarias",
+    titulo: "Certificado Bancario",
     descripcion: "Certificación bancaria vigente que acredite existencia de cuenta. No debe tener más de 30 días de antigüedad.",
   },
   realiza_operaciones_moneda_extranjera: {

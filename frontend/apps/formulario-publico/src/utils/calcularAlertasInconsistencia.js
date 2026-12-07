@@ -35,7 +35,7 @@ export const DOCS_RAZON_SOCIAL = {
     seccionReferencia: 'En la parte superior del documento, donde aparece la razón social del emisor',
   },
   referencias_bancarias: {
-    nombreLegible:     'Referencias Bancarias',
+    nombreLegible:     'Certificado Bancario',
     seccionReferencia: 'Sección de datos de la cuenta, donde se identifica/informa el titular',
   },
 };
@@ -58,7 +58,7 @@ export const DOCS_NIT = {
     seccionReferencia: 'En la sección de identificación del contribuyente (NIT)',
   },
   referencias_bancarias: {
-    nombreLegible:     'Referencias Bancarias',
+    nombreLegible:     'Certificado Bancario',
     seccionReferencia: 'NIT del titular de la cuenta (si aparece en el documento)',
   },
 };

@@ -54,7 +54,7 @@ export const DOCUMENTOS_CONFIG = [
   { label: 'Estados Financieros',                              tipoDoc: 'estados_financieros',    accepted: '.pdf' },
   { label: 'Declaración de Renta',                             tipoDoc: 'declaracion_renta',      accepted: '.pdf' },
   { label: 'RUT (Registro Único Tributario)',                  tipoDoc: 'rut',                    accepted: '.pdf', hint: 'Debe ser del año en curso' },
-  { label: 'Referencias Bancarias',                            tipoDoc: 'referencias_bancarias',  accepted: '.pdf' },
+  { label: 'Certificado Bancario',                             tipoDoc: 'referencias_bancarias',  accepted: '.pdf' },
 ];
 
 export function validarDocumentosRequeridos(documentos = {}) {
