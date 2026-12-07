@@ -15,10 +15,19 @@ pytestmark = pytest.mark.integration
 RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
 BACKEND_DIR = RAIZ_PROYECTO / "backend"
 ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
+VERSIONES_DIR = BACKEND_DIR / "alembic" / "versions"
 
 
 def _config_alembic() -> Config:
     return Config(str(ALEMBIC_INI))
+
+
+def _head_actual() -> str:
+    """Última revisión según los archivos de migración, sin fijarla a mano.
+
+    Así la prueba no se desactualiza cada vez que se agrega una migración.
+    """
+    return ScriptDirectory.from_config(_config_alembic()).get_current_head()
 
 
 def _url_admin_postgres() -> str:
@@ -161,7 +170,7 @@ def test_alembic_respeta_lock_antes_de_crear_esquema(bd_migracion_guard, monkeyp
     monkeypatch.setenv("MIGRATION_VERIFY_HEAD", "1")
     command.upgrade(_config_alembic(), "head")
     with bd_migracion_guard.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "e65f78a901b2"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == _head_actual()
 
 
 def test_verificacion_rechaza_revision_final_distinta_y_revierte(bd_migracion_guard, monkeypatch, capsys):
@@ -184,7 +193,7 @@ def test_upgrade_verificado_con_datos_y_segunda_ejecucion(bd_migracion_guard, mo
     assert '"migration_schema_verified"' in output
     with bd_migracion_guard.connect() as connection:
         assert connection.execute(text("SELECT correo_destinatario FROM accesos_manuales WHERE id='PHASE3'")).scalar_one() == "prueba@example.invalid"
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "e65f78a901b2"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == _head_actual()
     command.upgrade(_config_alembic(), "head")
     assert '"migration_schema_verified"' in capsys.readouterr().out
 
@@ -269,12 +278,20 @@ def test_alembic_upgrade_head_crea_esquema_postgresql(monkeypatch):
         _eliminar_base_temporal(admin_url, nombre_bd)
 
 
-def test_las_33_revisiones_desde_cero_y_head_idempotente(bd_migracion_guard, monkeypatch):
-    """Execute every revision, including both branches and their merge."""
+def test_todas_las_revisiones_desde_cero_y_head_idempotente(bd_migracion_guard, monkeypatch):
+    """Ejecuta cada revisión una por una, incluidas las dos ramas antiguas y su merge.
+
+    En vez de un número fijo de revisiones, comprueba que el recorrido desde el
+    head incluye todos los archivos de migración (ninguno quedó fuera de la
+    cadena) y que hay un solo head.
+    """
     script = ScriptDirectory.from_config(_config_alembic())
     revisions = list(reversed(list(script.walk_revisions())))
-    assert len(revisions) == 33
-    assert script.get_heads() == ['e65f78a901b2']
+    archivos = sorted(f.name for f in VERSIONES_DIR.glob('*.py') if not f.name.startswith('__'))
+    assert len(archivos) > 0
+    assert len(revisions) == len(archivos)
+    assert sorted(Path(r.path).name for r in revisions) == archivos
+    assert script.get_heads() == [script.get_current_head()]
     for revision in revisions:
         command.upgrade(_config_alembic(), revision.revision)
     monkeypatch.setenv('MIGRATION_VERIFY_HEAD', '1')
