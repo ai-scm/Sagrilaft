@@ -31,7 +31,6 @@ export const CATALOGO_CORRECCIONES = [
       { id: 'tipo_contraparte',       etiqueta: 'Tipo de Contraparte' },
       { id: 'tipo_persona',           etiqueta: 'Tipo de Persona' },
       { id: 'tipo_solicitud',         etiqueta: 'Tipo de Solicitud' },
-      { id: 'clasificacion_actividad',etiqueta: 'Clasificación de Actividad' },
       { id: 'razon_social',           etiqueta: 'Razón Social / Nombre' },
       { id: 'tipo_identificacion',    etiqueta: 'Tipo de Identificación' },
       { id: 'numero_identificacion',  etiqueta: 'Número de Identificación / NIT' },

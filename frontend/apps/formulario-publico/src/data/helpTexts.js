@@ -18,27 +18,6 @@ const textosAyudaCampos = {
     titulo: "Tipo de Solicitud",
     descripcion: "Vinculación: primera vez que se registra esta contraparte. Actualización: modificación de datos de una contraparte ya registrada.",
   },
-  clasificacion_actividad: {
-    titulo: "Clasificación de Actividad",
-    descripcion: `
-Identifique el rol principal de la contraparte según su actividad económica:
-
-(C) Comercializador: Vende productos al cliente final.
-
-(D) Distribuidor: Redistribuye productos bajo licencia o contrato del fabricante.
-
-(R) Representante: Actúa legalmente en nombre de otra empresa o firma extranjera.
-
-(F) Fabricante: Produce o transforma el bien. 
-
-(I) Importador: Introduce productos al país. Puede identificarse en el RUT (casilla de usuario aduanero).
-
-Nota: Si la contraparte tiene varias actividades, seleccione la principal,
-es decir, la que genera mayores ingresos o la registrada como principal en Cámara de Comercio o RUT.
-La clasificación se relaciona con el CIIU
-`,
-    ejemplo: "Seleccione 'Fabricante (F)' si la empresa produce los bienes que le vende."
-  },
 
   // Info Básica
   razon_social: {

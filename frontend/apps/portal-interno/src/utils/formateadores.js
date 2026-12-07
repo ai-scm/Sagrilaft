@@ -27,21 +27,3 @@ export const NOMBRES_DOCUMENTOS = {
 export const formatTipoDocumento = (tipoTecnico) => {
   return NOMBRES_DOCUMENTOS[tipoTecnico] || tipoTecnico;
 };
-
-/**
- * Mapeo de Clasificación de Actividad.
- */
-export const NOMBRES_CLASIFICACION_ACTIVIDAD = {
-  'C': 'Comercializador (C)',
-  'D': 'Distribuidor autorizado (D)',
-  'R': 'Representante (R)',
-  'F': 'Fabricante (F)',
-  'I': 'Importador (I)'
-};
-
-/**
- * Traduce el valor interno de clasificación de actividad a su etiqueta.
- */
-export const formatClasificacionActividad = (valor) => {
-  return NOMBRES_CLASIFICACION_ACTIVIDAD[valor] || valor;
-};

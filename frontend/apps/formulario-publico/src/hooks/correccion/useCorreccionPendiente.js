@@ -11,6 +11,7 @@
  */
 
 import { useMemo, useCallback } from 'react';
+import { PASO_POR_CAMPO } from '@shared/data/catalogoCorrecciones';
 import { calcularPasosConCorreccion } from '../../utils/rutaCorreccion';
 import {
   MODO_TRABAJO_ACTUALIZACION_REABIERTA,
@@ -61,8 +62,11 @@ export function useCorreccionPendiente(estadoFormulario, camposACorregirRaw) {
     return _parsearCorreccion(camposACorregirRaw);
   }, [estadoFormulario, camposACorregirRaw]);
 
+  // Solo cuentan los campos que siguen en el catálogo: si una devolución vieja
+  // marcó un campo que ya se quitó del formulario, el usuario no podría
+  // corregirlo y el contador quedaría pendiente para siempre.
   const camposIdentificados = useMemo(
-    () => new Set(correccion.campos),
+    () => new Set(correccion.campos.filter(id => id in PASO_POR_CAMPO)),
     [correccion.campos],
   );
 

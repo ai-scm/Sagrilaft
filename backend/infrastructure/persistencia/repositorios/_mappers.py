@@ -55,7 +55,6 @@ def _orm_formulario_a_datos(
         tipo_contraparte=_normalizar_enum_str(orm.tipo_contraparte),
         tipo_persona=orm.tipo_persona,
         tipo_solicitud=orm.tipo_solicitud,
-        clasificacion_actividad=orm.clasificacion_actividad,
         razon_social=orm.razon_social,
         tipo_identificacion=orm.tipo_identificacion,
         numero_identificacion=orm.numero_identificacion,

@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field, field_serializer, field_validator, model_
 
 from domain.formulario.tipos import (
     ActividadClasificacion,
-    ClasificacionActividad,
     EstadoFormulario,
     RegimenIva,
     ResponsabilidadIva,
@@ -107,7 +106,6 @@ class FormularioBase(BaseModel):
     tipo_contraparte: EnumLimpio[TipoContraparte] = None
     tipo_persona: EnumLimpio[TipoPersona] = None
     tipo_solicitud: EnumLimpio[TipoSolicitud] = None
-    clasificacion_actividad: EnumLimpio[ClasificacionActividad] = None
 
     # 1. Info Básica
     razon_social: Optional[str] = None

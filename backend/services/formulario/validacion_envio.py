@@ -39,7 +39,6 @@ class ValidadorEnvioFormulario:
         ("tipo_contraparte",        "Tipo de Contraparte"),
         ("tipo_persona",            "Tipo de Persona"),
         ("tipo_solicitud",          "Tipo de Solicitud"),
-        ("clasificacion_actividad", "Clasificación de Actividad"),
         ("razon_social",            "Nombre o Razón Social"),
         ("tipo_identificacion",     "Tipo de Identificación"),
         ("numero_identificacion",   "Número de Identificación"),

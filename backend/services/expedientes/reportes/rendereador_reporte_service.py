@@ -18,22 +18,12 @@ from services.expedientes.reportes.generador_fichas import (
     generar_fichas_registro_comparadas,
 )
 
-_ETIQUETAS_CLASIFICACION_ACTIVIDAD = {
-    "C": "Comercializador (C)",
-    "D": "Distribuidor autorizado (D)",
-    "R": "Representante (R)",
-    "F": "Fabricante (F)",
-    "I": "Importador (I)",
-}
 
 def _formatear_valor_simple(campo: str, valor: Any) -> str:
-    """Formatea valores simples para presentación, como clasificaciones."""
+    """Convierte un valor simple a texto para el reporte (vacío si no hay valor)."""
     if valor is None:
         return ""
-    valor_str = str(valor)
-    if campo in ("actividad_clasificacion", "clasificacion_actividad"):
-        return _ETIQUETAS_CLASIFICACION_ACTIVIDAD.get(valor_str, valor_str)
-    return valor_str
+    return str(valor)
 
 
 class RendereadorReporteService:

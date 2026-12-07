@@ -68,15 +68,6 @@ _VALORES_AMIGABLES: Dict[str, str] = {
     "otras": "Otras",
 }
 
-_CLASIFICACIONES_ACTIVIDAD: Dict[str, str] = {
-    "c": "Comercializador",
-    "d": "Distribuidor",
-    "r": "Representante",
-    "f": "Fabricante",
-    "i": "Importador",
-}
-
-
 def _valor_a_texto(valor: Any) -> str:
     if valor is None:
         return ""
@@ -94,13 +85,6 @@ def _valor_a_texto(valor: Any) -> str:
         normalizado = valor.strip()
         return _VALORES_AMIGABLES.get(normalizado.lower(), normalizado)
     return str(valor).strip()
-
-
-def _valor_campo_a_texto(clave: str, valor: Any) -> str:
-    if clave == "clasificacion_actividad" and isinstance(valor, str):
-        normalizado = valor.strip().lower()
-        return _CLASIFICACIONES_ACTIVIDAD.get(normalizado, valor.strip())
-    return _valor_a_texto(valor)
 
 
 def _formatear_monto(valor: Any, moneda: str, moneda_otra: Any = None) -> str:
@@ -141,8 +125,8 @@ def _normalizar_referencias_comerciales(
 
 # ─── Renderizadores HTML ──────────────────────────────────────────────────────
 
-def _fila_etiqueta_valor(etiqueta: str, valor: Any, clave: Optional[str] = None) -> str:
-    texto = _valor_campo_a_texto(clave, valor) if clave else _valor_a_texto(valor)
+def _fila_etiqueta_valor(etiqueta: str, valor: Any) -> str:
+    texto = _valor_a_texto(valor)
     if not texto:
         return ""
     return (
@@ -172,13 +156,13 @@ def _render_tabla(
     filas: Sequence[Dict[str, Any]],
     columnas: Sequence[Tuple[str, str]],
 ) -> str:
-    filas_limpias = [f for f in filas if any(_valor_campo_a_texto(clave, f.get(clave)) for clave, _ in columnas)]
+    filas_limpias = [f for f in filas if any(_valor_a_texto(f.get(clave)) for clave, _ in columnas)]
     if not filas_limpias:
         return ""
     encabezados = "".join(f"<th>{escape(label)}</th>" for _, label in columnas)
     cuerpo = "".join(
         "<tr>"
-        + "".join(f"<td>{escape(_valor_campo_a_texto(clave, f.get(clave)))}</td>" for clave, _ in columnas)
+        + "".join(f"<td>{escape(_valor_a_texto(f.get(clave)))}</td>" for clave, _ in columnas)
         + "</tr>"
         for f in filas_limpias
     )
@@ -332,7 +316,6 @@ _PASOS_FORMULARIO: List[_PasoFormulario] = [
             ("Tipo de contraparte",       "tipo_contraparte"),
             ("Tipo de persona",           "tipo_persona"),
             ("Tipo de solicitud",         "tipo_solicitud"),
-            ("Clasificación de actividad","clasificacion_actividad"),
         ]),
         _SeccionCampos("Información Básica De La Empresa", [
             ("Razón social",              "razon_social"),
@@ -578,7 +561,7 @@ def _renderizar_seccion(seccion: _SeccionFormulario, datos: Dict[str, Any]) -> s
         return _render_seccion_campos(
             seccion.titulo,
             [
-                (etiqueta, _valor_campo_a_texto(clave, datos.get(clave)))
+                (etiqueta, _valor_a_texto(datos.get(clave)))
                 for etiqueta, clave in seccion.campos
             ],
         )
