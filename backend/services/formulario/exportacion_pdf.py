@@ -372,7 +372,7 @@ _PASOS_FORMULARIO: List[_PasoFormulario] = [
         ]),
     ]),
     _PasoFormulario(4, "Junta Directiva y Accionistas", [
-        _SeccionTabla("NFORMACIÓN JUNTA DIRECTIVA, REPRESENTANTES LEGALES Y REVISORES FISCALES", "junta_directiva", [
+        _SeccionTabla("INFORMACIÓN JUNTA DIRECTIVA Y REVISORES FISCALES", "junta_directiva", [
             ("cargo",       "Cargo"),
             ("nombre",      "Nombre"),
             ("tipo_id",     "Tipo ID"),
