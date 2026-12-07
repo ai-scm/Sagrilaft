@@ -118,4 +118,44 @@ describe('FormularioSagrilaft', () => {
     const nextBtn = screen.getByText(/Siguiente/i);
     expect(nextBtn).toBeDisabled();
   });
+  describe('corrección guiada', () => {
+    const enCorreccion = {
+      ...defaultMockFormulario,
+      step: 2,
+      estadoFormulario: 'en_correccion',
+      camposACorregir: JSON.stringify({
+        especificaciones: 'Revise el contacto de pagos',
+        campos: ['razon_social', 'referencias_comerciales'],
+      }),
+      rutaCorreccion: [2, 6, 8],
+      hayPasoAnterior: false,
+      handleStepClick: vi.fn(),
+    };
+
+    it('muestra el contador y el mensaje sin botón Anterior al inicio de la ruta', () => {
+      vi.mocked(formHooks.useFormulario).mockReturnValue(enCorreccion);
+      render(<FormularioSagrilaft />);
+      expect(screen.getByText('Revise el contacto de pagos')).toBeInTheDocument();
+      expect(screen.getByText(/2 campos requieren su atención/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /← Anterior/ })).not.toBeInTheDocument();
+    });
+
+    it('salta directo al siguiente paso pendiente', () => {
+      vi.mocked(formHooks.useFormulario).mockReturnValue(enCorreccion);
+      render(<FormularioSagrilaft />);
+      fireEvent.click(screen.getByRole('button', { name: /Ir al siguiente paso pendiente/ }));
+      expect(enCorreccion.irAPasoCorreccion).toHaveBeenLastCalledWith(6);
+    });
+
+    it('bloquea en la barra los pasos sin correcciones', () => {
+      vi.mocked(formHooks.useFormulario).mockReturnValue(enCorreccion);
+      const { container } = render(<FormularioSagrilaft />);
+      const pasos = container.querySelectorAll('.progress-step-dot');
+      expect(pasos[2]).toHaveClass('bloqueado');
+      fireEvent.click(pasos[2]);
+      expect(enCorreccion.handleStepClick).not.toHaveBeenCalled();
+      expect(pasos[5]).toHaveClass('tiene-correcciones');
+      expect(pasos[5]).not.toHaveClass('bloqueado');
+    });
+  });
 });

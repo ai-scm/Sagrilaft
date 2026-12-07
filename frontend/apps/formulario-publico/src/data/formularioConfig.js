@@ -6,6 +6,18 @@
 
 export const TOTAL_STEPS = 8;
 
+/** Nombre corto de cada paso (índice = número de paso − 1). */
+export const ETIQUETAS_PASOS = [
+  'Documentos',
+  'Clasificación',
+  'Representante',
+  'Junta / Accionistas',
+  'Financiera',
+  'Referencias',
+  'Contactos',
+  'Declaraciones',
+];
+
 /**
  * Devuelve los números de paso visibles para el formData actual.
  * El Paso 4 (Junta / Accionistas / Beneficiarios) solo aplica a Persona Jurídica.

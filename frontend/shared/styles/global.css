@@ -308,6 +308,17 @@ body {
   font-weight: 600;
 }
 
+/* Paso marcado cuyos campos ya fueron corregidos */
+.progress-step-dot.correcciones-subsanadas .dot {
+  border-color: var(--success);
+}
+
+/* Corrección guiada: paso sin correcciones, no navegable */
+.progress-step-dot.bloqueado {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 /* ========================================
    Form Sections
    ======================================== */

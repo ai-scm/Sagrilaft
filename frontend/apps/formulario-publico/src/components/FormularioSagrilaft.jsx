@@ -11,7 +11,8 @@ import HelpPanel from './HelpPanel';
 import ProgressBar from './ProgressBar';
 import ModalConfirmacion from '@shared/components/ui/ModalConfirmacion';
 import { useFormulario } from '../hooks/formulario';
-import { TOTAL_STEPS } from '../data/formularioConfig';
+import { TOTAL_STEPS, ETIQUETAS_PASOS } from '../data/formularioConfig';
+import { siguientePasoPendiente } from '../utils/rutaCorreccion';
 import { CorreccionProvider, useCorreccion } from '../context/CorreccionContext';
 
 import SubmittedView from './SubmittedView';
@@ -60,19 +61,25 @@ function AutoNavegacion({ onNavegar }) {
  *   - Completada : todos los campos marcados fueron subsanados  → verde  / ✓
  *
  * Nunca muestra ambos estados simultáneamente (ver condicionales de retorno).
+ *
+ * Con navegación guiada (`rutaCorreccion`) el enlace lleva al siguiente paso
+ * que aún tiene campos pendientes.
  */
-function BannerCorreccionPendiente({ onNavegar }) {
+function BannerCorreccionPendiente({ onNavegar, pasoActual, rutaCorreccion = null }) {
   const {
     activa,
     especificaciones,
     esActualizacionReabierta,
     camposIdentificados,
     camposPendientes,
+    pendientesPorPaso,
     pasoInicialCorreccion,
     todasCorreccionesCompletadas,
   } = useCorreccion();
 
   if (!activa) return null;
+
+  const pasoFinal = rutaCorreccion ? rutaCorreccion[rutaCorreccion.length - 1] : null;
 
   if (esActualizacionReabierta) {
     return (
@@ -113,12 +120,26 @@ function BannerCorreccionPendiente({ onNavegar }) {
           <p className="banner-correccion-completada__texto">
             Todos los campos han sido corregidos. Puede proceder con el envío del formulario.
           </p>
+          {pasoFinal !== null && pasoFinal !== pasoActual && (
+            <button
+              type="button"
+              className="banner-correccion-link"
+              onClick={() => onNavegar(pasoFinal)}
+              style={{ color: 'var(--green-700)', marginTop: '6px' }}
+            >
+              Ir a {ETIQUETAS_PASOS[pasoFinal - 1]} para radicar →
+            </button>
+          )}
         </div>
       </div>
     );
   }
 
   // ── Corrección pendiente ──────────────────────────────────────────────────
+  const pasoDestino = rutaCorreccion
+    ? siguientePasoPendiente(pendientesPorPaso, pasoActual)
+    : pasoInicialCorreccion;
+
   return (
     <div className="banner-correccion-pendiente" role="alert">
       <div className="banner-correccion-icono" aria-hidden="true">⚠</div>
@@ -128,13 +149,13 @@ function BannerCorreccionPendiente({ onNavegar }) {
         {camposIdentificados.size > 0 && (
           <p className="banner-correccion-hint">
             {camposPendientes.size} {camposPendientes.size === 1 ? 'campo requiere' : 'campos requieren'} su atención.
-            {pasoInicialCorreccion !== null && (
+            {pasoDestino !== null && pasoDestino !== pasoActual && (
               <button
                 type="button"
                 className="banner-correccion-link"
-                onClick={() => onNavegar(pasoInicialCorreccion)}
+                onClick={() => onNavegar(pasoDestino)}
               >
-                Ir al primer campo →
+                {rutaCorreccion ? 'Ir al siguiente paso pendiente →' : 'Ir al primer campo →'}
               </button>
             )}
           </p>
@@ -149,6 +170,7 @@ function BannerCorreccionPendiente({ onNavegar }) {
 export default function FormularioSagrilaft() {
   const {
     step, formData, errors, helpField, setHelpField, pasosVisibles,
+    rutaCorreccion, hayPasoAnterior,
     recuperacion,
     codigoPeticion, estadoFormulario, camposACorregir, formDataOriginal, tablasOriginales,
     documentos, saving, uploadingDoc, eliminandoDoc,
@@ -217,13 +239,18 @@ export default function FormularioSagrilaft() {
         </header>
 
         <main className="main-content">
-          <BannerCorreccionPendiente onNavegar={irAPasoCorreccion} />
+          <BannerCorreccionPendiente
+            onNavegar={irAPasoCorreccion}
+            pasoActual={step}
+            rutaCorreccion={rutaCorreccion}
+          />
           <DisclaimerCamposNoAplicables />
 
           <ProgressBar
             currentStep={step}
             totalSteps={TOTAL_STEPS}
             pasosVisibles={pasosVisibles}
+            rutaCorreccion={rutaCorreccion}
             onStepClick={handleStepClick}
           />
 
@@ -312,6 +339,7 @@ export default function FormularioSagrilaft() {
             onSubmit={handleSubmitConDisclaimer}
             bloqueadoPorAnalisis={bloqueadoPorAnalisis}
             bloqueadoPorDisclaimer={bloqueadoPorDisclaimer}
+            hayPasoAnterior={hayPasoAnterior}
           />
         </main>
 

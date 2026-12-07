@@ -27,8 +27,9 @@
  *   const { esCampoConCorreccion, todasCorreccionesCompletadas } = useCorreccion();
  */
 
-import { createContext, useContext, useCallback } from 'react';
+import { createContext, useContext, useCallback, useMemo } from 'react';
 import { useCorreccionPendiente, useEstadoCorreccionGlobal } from '../hooks/correccion';
+import { contarPendientesPorPaso } from '../utils/rutaCorreccion';
 
 export const CorreccionContext = createContext({
   activa:                         false,
@@ -36,7 +37,10 @@ export const CorreccionContext = createContext({
   camposIdentificados:            new Set(),
   camposCorregidos:               new Set(),
   camposPendientes:               new Set(),
+  pendientesPorPaso:              new Map(),
+  pasosConCorreccion:             [],
   pasoInicialCorreccion:          null,
+  navegacionGuiada:               false,
   todasCorreccionesCompletadas:   false,
   esActualizacionReabierta:       false,
   esCampoConCorreccion:           () => false,
@@ -63,6 +67,11 @@ export function CorreccionProvider({
       tablasOriginales,
     });
 
+  const pendientesPorPaso = useMemo(
+    () => contarPendientesPorPaso(camposPendientes),
+    [camposPendientes],
+  );
+
   const valorOriginalDeCampo = useCallback(
     (nombre) => valoresOriginales[nombre],
     [valoresOriginales],
@@ -72,6 +81,7 @@ export function CorreccionProvider({
     ...correccionPendiente,
     camposCorregidos,
     camposPendientes,
+    pendientesPorPaso,
     todasCorreccionesCompletadas,
     valorOriginalDeCampo,
   };

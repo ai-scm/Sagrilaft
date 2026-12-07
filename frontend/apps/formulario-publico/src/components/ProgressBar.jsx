@@ -2,35 +2,25 @@
  * Barra de progreso del formulario multipágina.
  *
  * En modo EN_CORRECCION, los pasos que contienen campos marcados muestran
- * un punto naranja sobre su dot, indicando al usuario dónde debe actuar.
+ * un punto naranja mientras tengan campos pendientes y un borde verde cuando
+ * ya se corrigieron todos.
+ *
+ * Si la navegación está guiada (`rutaCorreccion`), los pasos fuera de la ruta
+ * se muestran bloqueados: no requieren cambios y no se puede saltar a ellos.
  */
 
-import { PASO_POR_CAMPO } from '@shared/data/catalogoCorrecciones';
 import { useCorreccion } from '../context/CorreccionContext';
+import { ETIQUETAS_PASOS } from '../data/formularioConfig';
 
-const STEP_LABELS = [
-  "Documentos",
-  "Clasificación",
-  "Representante",
-  "Junta / Accionistas",
-  "Financiera",
-  "Referencias",
-  "Contactos",
-  "Declaraciones",
-];
-
-function _pasosConCorrección(camposIdentificados) {
-  const pasos = new Set();
-  for (const id of camposIdentificados) {
-    const paso = PASO_POR_CAMPO[id];
-    if (paso !== undefined) pasos.add(paso);
-  }
-  return pasos;
+function _textoTitulo({ bloqueado, pendientes, tieneCorrecciones }) {
+  if (bloqueado) return 'Este paso no requiere correcciones';
+  if (!tieneCorrecciones) return undefined;
+  if (pendientes === 0) return 'Correcciones de este paso completadas';
+  return `${pendientes} ${pendientes === 1 ? 'campo pendiente' : 'campos pendientes'} de corrección`;
 }
 
-export default function ProgressBar({ currentStep, totalSteps, pasosVisibles, onStepClick }) {
-  const { activa, camposIdentificados } = useCorreccion();
-  const pasosConCorrecciones = activa ? _pasosConCorrección(camposIdentificados) : new Set();
+export default function ProgressBar({ currentStep, totalSteps, pasosVisibles, rutaCorreccion = null, onStepClick }) {
+  const { activa, pasosConCorreccion, pendientesPorPaso } = useCorreccion();
   const pasos = pasosVisibles?.length ? pasosVisibles : Array.from({ length: totalSteps }, (_, i) => i + 1);
   const indiceActual = Math.max(pasos.indexOf(currentStep), 0);
   const totalVisible = pasos.length;
@@ -54,24 +44,32 @@ export default function ProgressBar({ currentStep, totalSteps, pasosVisibles, on
 
       <div className="progress-steps">
         {pasos.map((stepNum) => {
-          const label = STEP_LABELS[stepNum - 1];
+          const label = ETIQUETAS_PASOS[stepNum - 1];
           const isActive    = stepNum === currentStep;
           const isCompleted = pasos.indexOf(stepNum) < indiceActual;
-          const tieneCorrecciones = pasosConCorrecciones.has(stepNum);
+          const tieneCorrecciones = activa && pasosConCorreccion.includes(stepNum);
+          const pendientes  = pendientesPorPaso.get(stepNum) ?? 0;
+          const conPendientes = tieneCorrecciones && pendientes > 0;
+          const subsanado   = tieneCorrecciones && pendientes === 0;
+          const bloqueado   = Boolean(rutaCorreccion) && !rutaCorreccion.includes(stepNum) && !isActive;
 
           return (
             <div
               key={stepNum}
               className={[
                 'progress-step-dot',
-                isActive         ? 'active'             : '',
-                isCompleted      ? 'completed'          : '',
-                tieneCorrecciones ? 'tiene-correcciones' : '',
+                isActive      ? 'active'                  : '',
+                isCompleted   ? 'completed'               : '',
+                conPendientes ? 'tiene-correcciones'      : '',
+                subsanado     ? 'correcciones-subsanadas' : '',
+                bloqueado     ? 'bloqueado'               : '',
               ].filter(Boolean).join(' ')}
-              onClick={() => onStepClick && onStepClick(stepNum)}
+              title={_textoTitulo({ bloqueado, pendientes, tieneCorrecciones })}
+              aria-disabled={bloqueado || undefined}
+              onClick={() => !bloqueado && onStepClick && onStepClick(stepNum)}
             >
               <div className="dot">
-                {tieneCorrecciones && <span className="dot-correccion-badge" aria-hidden="true" />}
+                {conPendientes && <span className="dot-correccion-badge" aria-hidden="true" />}
               </div>
               <span className="step-label">{label}</span>
             </div>

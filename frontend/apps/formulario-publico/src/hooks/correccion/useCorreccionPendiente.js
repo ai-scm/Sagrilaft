@@ -11,7 +11,7 @@
  */
 
 import { useMemo, useCallback } from 'react';
-import { CATALOGO_CORRECCIONES } from '@shared/data/catalogoCorrecciones';
+import { calcularPasosConCorreccion } from '../../utils/rutaCorreccion';
 import {
   MODO_TRABAJO_ACTUALIZACION_REABIERTA,
   ESTADO_FORM_EN_CORRECCION as ESTADO_EN_CORRECCION,
@@ -23,6 +23,8 @@ import {
  * @property {string}   especificaciones          - texto libre con la descripción del área
  * @property {Set<string>} camposIdentificados    - IDs de campos que requieren corrección
  * @property {number|null} pasoInicialCorreccion  - paso donde se ubica el primer campo marcado
+ * @property {number[]} pasosConCorreccion        - pasos (ordenados) con al menos un campo marcado
+ * @property {boolean}  navegacionGuiada          - true cuando la navegación debe limitarse a los pasos marcados
  * @property {function(string): boolean} esCampoConCorreccion - true si el campo está marcado
  */
 
@@ -47,20 +49,6 @@ function _parsearCorreccion(raw) {
 }
 
 /**
- * Determina el primer paso del formulario que contiene alguno de los campos marcados.
- * Retorna null si no hay campos identificados o ninguno coincide con el catálogo.
- */
-function _calcularPasoInicial(camposIdentificados) {
-  if (camposIdentificados.size === 0) return null;
-  for (const grupo of CATALOGO_CORRECCIONES) {
-    if (grupo.campos.some(c => camposIdentificados.has(c.id))) {
-      return grupo.paso;
-    }
-  }
-  return null;
-}
-
-/**
  * @param {string} estadoFormulario  - valor del enum EstadoFormulario del backend
  * @param {string|null} camposACorregirRaw - valor crudo de campos_a_corregir (JSON o texto)
  * @returns {CorreccionPendiente}
@@ -78,21 +66,30 @@ export function useCorreccionPendiente(estadoFormulario, camposACorregirRaw) {
     [correccion.campos],
   );
 
-  const pasoInicialCorreccion = useMemo(
-    () => _calcularPasoInicial(camposIdentificados),
+  const pasosConCorreccion = useMemo(
+    () => calcularPasosConCorreccion(camposIdentificados),
     [camposIdentificados],
   );
+
+  const pasoInicialCorreccion = pasosConCorreccion[0] ?? null;
 
   const esCampoConCorreccion = useCallback(
     (nombreCampo) => camposIdentificados.has(nombreCampo),
     [camposIdentificados],
   );
 
+  const activa = estadoFormulario === ESTADO_EN_CORRECCION;
+  const esActualizacionReabierta = correccion.tipo === MODO_TRABAJO_ACTUALIZACION_REABIERTA;
+
   return {
-    activa:                estadoFormulario === ESTADO_EN_CORRECCION,
-    esActualizacionReabierta: correccion.tipo === MODO_TRABAJO_ACTUALIZACION_REABIERTA,
+    activa,
+    esActualizacionReabierta,
+    // En una actualización reabierta la contraparte puede revisar todo el
+    // expediente, así que solo se guía la navegación en una corrección normal.
+    navegacionGuiada:      activa && !esActualizacionReabierta && pasosConCorreccion.length > 0,
     especificaciones:      correccion.especificaciones,
     camposIdentificados,
+    pasosConCorreccion,
     pasoInicialCorreccion,
     esCampoConCorreccion,
   };

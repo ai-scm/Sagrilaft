@@ -4,13 +4,18 @@
  *
  * La navegación se bloquea completamente cuando:
  * - `bloqueadoPorAnalisis`: hay documentos siendo procesados por IA.
+ *
+ * `hayPasoAnterior` permite ocultar «Anterior» cuando la navegación guiada de
+ * corrección ya está en el primer paso de la ruta. Si no se pasa, se usa step > 1.
  */
 export default function NavegacionFormulario({
   step, totalSteps, saving, lastSaved,
   onPrev, onNext, onSaveDraft, onSubmit,
   bloqueadoPorAnalisis = false,
   bloqueadoPorDisclaimer = false,
+  hayPasoAnterior,
 }) {
+  const mostrarAnterior = hayPasoAnterior ?? step > 1;
   const navegacionBloqueada = bloqueadoPorAnalisis;
   const envioBloqueado = saving || bloqueadoPorDisclaimer;
   const estiloBotonBloqueado = navegacionBloqueada
@@ -28,7 +33,7 @@ export default function NavegacionFormulario({
       )}
       <div className="form-actions">
         <div>
-          {step > 1 && (
+          {mostrarAnterior && (
             <button
               type="button"
               className="btn btn-outline"
