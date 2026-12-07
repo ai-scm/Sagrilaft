@@ -37,7 +37,7 @@ _DOCUMENTOS_MONITOREADOS: Dict[str, Dict[str, str]] = {
     },
     "referencias_bancarias": {
         "campo_nombre":       "titular",
-        "nombre_legible":     "Referencias Bancarias",
+        "nombre_legible":     "Certificado Bancario",
         "seccion_referencia": "Nombre del titular de la cuenta",
     },
 }

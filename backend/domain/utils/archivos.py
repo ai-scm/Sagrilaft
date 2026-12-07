@@ -40,7 +40,7 @@ _TIPOS_DOCUMENTO_DILIGENCIAMIENTO = {
         "content_types": {"application/pdf"},
     },
     "referencias_bancarias": {
-        "nombre": "Referencias Bancarias",
+        "nombre": "Certificado Bancario",
         "extensiones": {".pdf"},
         "content_types": {"application/pdf"},
     },
