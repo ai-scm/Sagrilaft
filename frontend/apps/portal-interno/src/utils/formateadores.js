@@ -9,7 +9,7 @@ export const NOMBRES_DOCUMENTOS = {
   'estados_financieros': 'Estados Financieros',
   'declaracion_renta': 'Declaración de Renta',
   'rut': 'RUT (Registro Único Tributario)',
-  'referencias_bancarias': 'Certificaciones Bancarias',
+  'referencias_bancarias': 'Certificado Bancario',
   
   // Documentos Oficiales y del Sistema
   'FORMULARIO_PDF': 'Formulario SAGRILAFT (Oficial)',
