@@ -87,9 +87,7 @@ Esto permite probar repositorios y modelos reales sin tocar bases locales ni RDS
 
 SQLite no replica todos los comportamientos de PostgreSQL. La variante
 PostgreSQL ya existe en el harness mediante `TEST_DATABASE_ADMIN_URL` o
-`TEST_DATABASE_URL`. El 2026-10-01 se registraron 12/12 pruebas del flujo en
-ambas bases y 2/2 de migraciones. Ver [evidencia y alcance](../../docs/evidencia/e2e-staging/VALIDACION_STAGING_E2E.md).
-Esto no acredita toda la suite sobre PostgreSQL ni su ejecución en CI.
+`TEST_DATABASE_URL`. El CI no corre la variante PostgreSQL.
 
 ### 3. API HTTP real
 
@@ -659,11 +657,6 @@ Cobertura:
   commit, bloqueo efectivo de Alembic, revisión previa/final, rechazo de head
   incorrecto y separación entre arranque normal y modo migración.
 
-**Resultado local del 2026-10-06:** PostgreSQL **16.6**, compilado desde el tarball
-oficial bajo `/tmp`, GCC 15 con `-std=gnu17`, locale `C`, sin ICU. **44 passed,
-3 xfailed**, más cinco advertencias de deprecación Pydantic. No se modificaron las
-28 migraciones ni el código de despliegue. PostgreSQL 17 no se usó como sustituto.
-
 Los tres `xfail(strict=True, raises=AssertionError)` son **defectos de conservación
 reproducidos**, no aprobaciones de seguridad de datos:
 
@@ -677,43 +670,12 @@ Un error distinto de la aserción de conservación no queda oculto como fallo es
 Si una corrección hace pasar alguno de estos casos, el XPASS estricto obliga a revisar
 la marca. No se reescriben aquí migraciones históricas potencialmente aplicadas.
 
-**Criterio aceptado para staging:** no se requiere conservar sus datos de prueba.
-Los tres fallos históricos de conservación no bloquean ese objetivo estructural.
-Las 11 pruebas funcionales/estructurales pasan en PG16.6: no se encontraron tablas
-ni columnas faltantes para el ORM ni incompatibilidades en los repositorios probados.
-Esto no acredita el servicio externo de firma, la API completa ni el estado vivo de
-staging.
-
 **Antes de ejecutar en staging:** revalidar en qué revisión de la base está el ambiente y a cuál se va a migrar. La pérdida de
 los datos de prueba descritos está aceptada; no se exige backfill para ellos. Auditar
 NULL, formatos/rangos y datos fuera de límites que puedan impedir la migración. Esta muestra no certifica todos los registros posibles ni
 compatibilidad del código anterior con el esquema final. Falta ensayar el salto real
 con datos anonimizados representativos, roles/permisos y configuración RDS, su versión
-menor concreta y collation, duración/bloqueos con volumen y recuperación. La versión
-16.6 ensayada no se propone como selección de parche para producción.
-
-La evidencia previa de `2 passed` sobre el contenedor local `solucion-postgres-1`
-correspondía al alcance anterior; no acreditaba estas pruebas ni PostgreSQL 16.
-
-## Resultados históricos de la suite
-
-La cobertura por endpoint y sus invariantes se describe en
-[Tipos de test](#tipos-de-test-de-integracion-implementados-hoy).
-Los conteos siguientes pertenecen a la ejecución registrada, no a una nueva
-corrida sobre el HEAD actual. La comparación PostgreSQL del 1 de octubre se
-conserva en la [evidencia local](../../docs/evidencia/e2e-staging/VALIDACION_STAGING_E2E.md).
-
-Resultado de verificacion:
-
-```text
-venv/bin/pytest tests/integration -q
-Sin TEST_POSTGRES_ADMIN_URL: 42 passed, 1 skipped
-Con TEST_POSTGRES_ADMIN_URL: 43 passed
-
-venv/bin/pytest -q
-Sin TEST_POSTGRES_ADMIN_URL: 77 passed, 1 skipped
-Con TEST_POSTGRES_ADMIN_URL: 78 passed
-```
+menor concreta y collation, duración/bloqueos con volumen y recuperación.
 
 ## De Que Forma
 
@@ -767,10 +729,7 @@ En otras palabras: no se testeo solo un schema ni una funcion aislada. Se valido
 la colaboracion entre router, schema, dependencias, servicio, repositorio,
 modelo de BD y dobles de integraciones externas.
 
-## Alcance de esta suite y validaciones externas ya realizadas
-
-La validación funcional PostgreSQL de 12 escenarios y las migraciones desde
-cero ya fueron ejecutadas; no quedan como pendientes generales de staging.
+## Alcance de esta suite
 
 Esta suite usa dobles y por sí sola no valida integraciones reales contra:
 
@@ -782,11 +741,8 @@ Esta suite usa dobles y por sí sola no valida integraciones reales contra:
 - Zoho Sign real;
 - API real de listas de cautela.
 
-La validación externa de Bedrock, S3, correo, Keycloak y Zoho ya está
-registrada en el [E2E de AWS staging](../../docs/evidencia/e2e-staging/EVIDENCIA_E2E_STAGING_2026-10-01.md).
-SNS→correo se validó en el [runbook](../../docs/operacion/RUNBOOK_OPERATIVO.md).
-La API real de listas continúa diferida hasta contratar proveedor; producción
-arranca con listas deshabilitadas. Las validaciones productivas siguen abiertas.
+Esas integraciones se prueban en staging. La prueba completa de octubre está en el
+[E2E de AWS staging](../../docs/evidencia/e2e-staging/EVIDENCIA_E2E_STAGING_2026-10-01.md).
 
 ## Por Que Un Harness
 
