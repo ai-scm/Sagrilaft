@@ -17,6 +17,7 @@ from domain.contratos import DocumentoDatos
 from domain.excepciones import DocumentoNoEncontradoError
 from domain.puertos.repositorios import RepositorioDocumento
 from domain.puertos.almacenamiento import IAlmacenamiento, InfoDescarga
+from domain.utils.archivos import tipos_documento_diligenciamiento
 
 
 def _sanitizar_nombre_archivo(nombre: str) -> str:
@@ -42,7 +43,9 @@ class DocumentoService:
 
     def key_borrador(self, codigo_peticion: str, nombre_archivo: str) -> str:
         """
-        Key temporal (espacio efímero). Al estar en tmp/, S3 lo borra automáticamente en 7 días si es abandonado.
+        Key temporal del borrador. En AWS, S3 borra tmp/ a los 21 días: el plazo máximo que
+        tiene la contraparte para radicar (DIAS_CONSERVACION_TEMPORALES en
+        infra/sagrilaft/lib/constructs/storage.ts). Al radicar, el archivo sale de tmp/.
 
         Incluye un identificador único por carga: si la key dependiera solo de
         codigo_peticion + nombre_archivo, dos subidas casi simultáneas con el mismo
@@ -173,6 +176,22 @@ class DocumentoService:
 
     def listar_documentos(self, formulario_id: str) -> List[DocumentoDatos]:
         return self._repo.listar_activos(formulario_id)
+
+    def documentos_sin_archivo(self, formulario_id: str) -> List[DocumentoDatos]:
+        """
+        Documentos de la contraparte que siguen activos en la BD pero cuyo archivo ya no está
+        en el almacenamiento (por ejemplo, porque S3 lo borró de tmp/ al vencer el plazo).
+
+        Solo revisa los tipos que sube la contraparte; los que genera el sistema (PDF del
+        formulario, certificado SAGRILAFT, reporte final) tienen sus propias reglas.
+        """
+        tipos_contraparte = set(tipos_documento_diligenciamiento())
+        return [
+            documento
+            for documento in self.listar_documentos(formulario_id)
+            if documento.tipo_documento in tipos_contraparte
+            and not self._storage.existe(documento.ruta_archivo)
+        ]
 
     def leer_bytes(self, key: str) -> bytes:
         """Lee el contenido de un archivo — usado para enviar PDFs a ZohoSign."""

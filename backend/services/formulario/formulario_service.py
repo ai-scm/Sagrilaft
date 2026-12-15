@@ -122,7 +122,10 @@ class FormularioService:
         if errores:
             return ResultadoEnvioFormulario(valido=False, errores=errores)
 
-        errores_documentos = self._validar_documentos_obligatorios(formulario.id)
+        errores_documentos = (
+            self._validar_documentos_obligatorios(formulario.id)
+            + self._validar_archivos_disponibles(formulario.id)
+        )
         if errores_documentos:
             return ResultadoEnvioFormulario(valido=False, errores=errores_documentos)
 
@@ -261,6 +264,20 @@ class FormularioService:
             )
             for tipo_documento in documentos_diligenciamiento_requeridos()
             if tipo_documento not in tipos_presentes
+        ]
+
+    def _validar_archivos_disponibles(self, formulario_id: str) -> List[ErrorCampoFormulario]:
+        """Pide volver a cargar los documentos registrados cuyo archivo ya no existe."""
+        return [
+            ErrorCampoFormulario(
+                campo=f"documentos.{documento.tipo_documento}",
+                mensaje=(
+                    "El archivo del documento "
+                    f"{nombre_documento_diligenciamiento(documento.tipo_documento)} "
+                    "ya no está disponible. Vuelva a cargarlo."
+                ),
+            )
+            for documento in self._documentos.documentos_sin_archivo(formulario_id)
         ]
 
     def descargar_pdf_oficial(self, codigo_o_id: str) -> InfoDescarga:
