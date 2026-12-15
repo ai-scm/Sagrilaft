@@ -1,0 +1,4 @@
+# Dependencias para correr las pruebas. No se instalan en la imagen del backend.
+-r requirements.txt
+pytest==9.0.3
+hypothesis==6.92.0
