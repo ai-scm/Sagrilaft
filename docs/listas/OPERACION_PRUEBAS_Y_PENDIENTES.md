@@ -389,9 +389,9 @@ se recuperó reenviando el archivo completo con un único trabajo.
 Todas las mediciones son de una máquina de desarrollo con un solo trabajador. No hay SLA
 ni prueba de carga.
 
-**Dónde están las evidencias.** Las mediciones con el archivo OFAC real están en
-[`docs/evidencia/listas-ofac/`](../evidencia/listas-ofac/README.md) (fuera de git). Los
-informes de cada entrega (JUnit, capturas, PDF sintéticos) no se conservan: los
+**Dónde están las evidencias.** Las cifras de las mediciones con el archivo OFAC real
+quedan en la sección 5; sus archivos originales no se conservan. Los informes de cada
+entrega (JUnit, capturas, PDF sintéticos) no se conservan: los
 resultados se obtienen otra vez ejecutando las pruebas.
 
 ## 6. Incidencias encontradas y corregidas
