@@ -4,6 +4,18 @@ Cómo publicar una versión nueva y cómo cambiar la infraestructura de un ambie
 existe, desde un computador. Si algo falla, ver el
 [runbook](../../operacion/RUNBOOK_OPERATIVO.md#ecs).
 
+**En pocas palabras.** Desplegar una versión es:
+
+1. Construir y subir las 4 imágenes de la aplicación.
+2. Llenar un plan con la configuración del despliegue.
+3. Revisar ese plan sin cambiar nada.
+4. Ejecutarlo: el script actualiza la base de datos, cambia los servicios a la versión nueva
+   y comprueba que respondan.
+5. Confirmar en la página de salud que corre la versión nueva y, en producción, crear su
+   etiqueta de versión.
+
+Si en la misma entrega hay cambios de infraestructura, esos van **primero**.
+
 Hay dos tipos de despliegue y no se mezclan:
 
 - **Release (código nuevo):** se publican las imágenes y `deploy_release.py` migra la
@@ -107,9 +119,9 @@ reintentar.
 
 Otras cosas que conviene saber:
 
-- Las imágenes base usan tags, no digests: reconstruir el mismo SHA puede dar otro
-  digest. Para volver atrás se reutilizan las imágenes ya publicadas, nunca se
-  reconstruyen.
+- Aunque las imágenes base están fijadas, algunos paquetes del sistema no lo están:
+  reconstruir la misma versión puede dar una imagen distinta. Para volver atrás se
+  reutilizan las imágenes ya publicadas, nunca se reconstruyen.
 - ECR conserva las últimas 30 imágenes por repositorio. Antes de contar con una versión
   anterior para volver atrás, comprobar que siga ahí.
 - Inmutable no impide borrar una imagen y volver a crear el mismo tag.
@@ -125,13 +137,31 @@ lock en S3, migra la base con la imagen nueva mientras siguen activos los servic
 viejos, comprueba la revisión de Alembic, activa los servicios, verifica tareas y
 digests, y corre la prueba de humo. No construye imágenes ni crea el stack.
 
-1. Preparar un plan privado a partir del **último plan ejecutado en ese ambiente** (en
-   `tmp/despliegue-prod-*` o `tmp/release-staging-*`), no del
-   [ejemplo](../../../scripts/despliegue/deploy_release.example.json): el ejemplo todavía
-   dice `proveedorListasCautela: deshabilitado` y apagaría Tusdatos ([P15](../PENDIENTES_PRODUCCION.md#p15)).
-   El plan lleva cuenta, ambiente,
-   contexto completo de CDK, capacidad, tag anterior y candidato, revisiones de Alembic
-   previa y objetivo, los cuatro digests y la prueba de humo.
+1. Armar el plan: copiar el [ejemplo](../../../scripts/despliegue/deploy_release.example.json)
+   fuera del repositorio y llenar cada dato.
+
+   | Dato | De dónde sale |
+   |---|---|
+   | `account` | [Datos de la cuenta](../configuracion/MATRIZ_AWS_CONFIG.md#datos-de-la-cuenta) |
+   | `previous_tag` | El `commit` que muestra hoy la página de salud del ambiente ([paso 4](#paso-4-comprobar)) |
+   | `candidate_tag` | El código completo (40 caracteres) del commit que se va a desplegar |
+   | `digests` | El campo `digests` del manifiesto del [paso 1](#paso-1-publicar-las-imágenes-en-ecr) |
+   | `expected_head` | La última migración de base de datos que trae el código nuevo |
+   | `previous_revisions` | La última migración que trae el código que corre hoy |
+   | Dominios, zona, certificado, modelo de IA | [Configuración en AWS](../configuracion/MATRIZ_AWS_CONFIG.md#datos-de-la-cuenta) |
+   | `snsAlertasSub` | El parámetro `ALERTAS_EMAIL_DESTINATARIO` de AWS; no se escribe en ningún documento |
+
+   Los demás datos (región, modo, capacidad, NAT, `zohoSecretYaExiste`) ya vienen en el
+   ejemplo con el valor que se usa hoy.
+
+   ⚠️ **Dos datos que hay que revisar siempre:**
+   - `proveedorListasCautela`: el ejemplo trae `deshabilitado`, que **apaga Tusdatos**. Hoy
+     los dos ambientes usan `sagrilaft`.
+   - `tusdatosUrl`: **no está en el ejemplo y hay que agregarlo** dentro de `context`. Si
+     falta, el sistema usa el servicio real de Tusdatos en vez del de pruebas. Los valores
+     de cada ambiente están en
+     [Configuración en AWS](../configuracion/MATRIZ_AWS_CONFIG.md#listas-cautelares)
+     ([P15](../PENDIENTES_PRODUCCION.md#p15)).
    - `mode: compatible` exige que el código anterior siga funcionando con la base ya
      migrada.
    - En producción la prueba de humo es automática:
@@ -230,6 +260,9 @@ es la fuente de verdad, no hay un documento que lo registre.
 `GET /health` ya dice qué commit corre, pero el tag y las notas dicen qué cambió. Hoy no
 hay ningún tag ni `CHANGELOG.md` ([P01](../PENDIENTES_PRODUCCION.md#p01)).
 
+Se etiqueta cada versión que sale a producción **a partir de la próxima release**. Las
+versiones anteriores no se etiquetan.
+
 ```bash
 # 1. Crear o actualizar CHANGELOG.md con lo que trae la versión
 #    y, si corresponde, _VERSION_SERVICIO en backend/main.py (hoy "2.0.0").
@@ -244,10 +277,10 @@ git push origin vX.Y.Z
 Un `cdk deploy` no ejecuta migraciones. Si solo cambian alarmas, parámetros o atributos
 del balanceador, no reinicia los servicios.
 
-1. **Partir del último plan de release ejecutado en ese ambiente**, que trae el contexto
-   completo (dominios, certificado, zona, modelo de IA, proveedor de listas, NAT,
-   capacidad). El tag de imagen debe ser el que corre hoy (`/health`), para no cambiar
-   la versión sin querer.
+1. **Usar los mismos datos de la tabla del [paso 2](#paso-2-preparar-y-revisar-la-release)**,
+   que forman el contexto completo (dominios, certificado, zona, modelo de IA, proveedor
+   y dirección de Tusdatos, NAT, capacidad). El tag de imagen debe ser el que corre hoy
+   (`/health`), para no cambiar la versión sin querer.
 2. **Leer los destinatarios vigentes de SSM** (`ALERTAS_EMAIL_DESTINATARIO`) y pasarlos
    como `snsAlertasSub`, sin imprimirlos. Si se pasa otra lista, cambian las
    suscripciones.
