@@ -154,7 +154,7 @@ digests, y corre la prueba de humo. No construye imágenes ni crea el stack.
    Los demás datos (región, modo, capacidad, NAT, `zohoSecretYaExiste`) ya vienen en el
    ejemplo con el valor que se usa hoy.
 
-   ⚠️ **Dos datos que hay que revisar siempre:**
+   ⚠️ **Tres datos que hay que revisar siempre:**
    - `proveedorListasCautela`: el ejemplo trae `deshabilitado`, que **apaga Tusdatos**. Hoy
      los dos ambientes usan `sagrilaft`.
    - `tusdatosUrl`: **no está en el ejemplo y hay que agregarlo** dentro de `context`. Si
@@ -162,6 +162,11 @@ digests, y corre la prueba de humo. No construye imágenes ni crea el stack.
      de cada ambiente están en
      [Configuración en AWS](../configuracion/MATRIZ_AWS_CONFIG.md#listas-cautelares)
      ([P15](../PENDIENTES_PRODUCCION.md#p15)).
+   - `zohoSignTesting`: **no está en el ejemplo y hay que agregarlo** dentro de `context`.
+     En producción, si falta, Zoho pasa a **modo real**; mientras la cuenta no tenga
+     créditos, la firma deja de funcionar. Hoy va `true` en los dos ambientes
+     (`ZOHO_SIGN_TESTING` en [Configuración en AWS](../configuracion/MATRIZ_AWS_CONFIG.md#parámetros-ssm),
+     [P05](../PENDIENTES_PRODUCCION.md#p05)).
    - `mode: compatible` exige que el código anterior siga funcionando con la base ya
      migrada.
    - En producción la prueba de humo es automática:
@@ -279,7 +284,7 @@ del balanceador, no reinicia los servicios.
 
 1. **Usar los mismos datos de la tabla del [paso 2](#paso-2-preparar-y-revisar-la-release)**,
    que forman el contexto completo (dominios, certificado, zona, modelo de IA, proveedor
-   y dirección de Tusdatos, NAT, capacidad). El tag de imagen debe ser el que corre hoy
+   y dirección de Tusdatos, modo de pruebas de Zoho, NAT, capacidad). El tag de imagen debe ser el que corre hoy
    (`/health`), para no cambiar la versión sin querer.
 2. **Leer los destinatarios vigentes de SSM** (`ALERTAS_EMAIL_DESTINATARIO`) y pasarlos
    como `snsAlertasSub`, sin imprimirlos. Si se pasa otra lista, cambian las
@@ -297,7 +302,10 @@ del balanceador, no reinicia los servicios.
 8. **Después**, si hace falta, la release.
 
 En producción, `zohoSecretYaExiste=true` va siempre en el contexto: el secreto de Zoho se
-creó a mano y CDK lo importa. Los scripts `npm run deploy:*` de `infra/sagrilaft` toman
-el tag y los destinatarios de variables (`IMAGE_TAG`, `ALERTAS_CORTE` o `ALERTAS_STAGING`)
-y no incluyen la capacidad del backend (`backendMaxCapacity`) del último plan; por eso
-se parte del plan.
+creó a mano y CDK lo importa.
+
+⚠️ **No usar `npm run deploy:staging` ni `npm run deploy:prod`** de `infra/sagrilaft` para
+cambiar un ambiente que ya existe. Traen valores fijos que no son los de hoy:
+`deploy:prod` **apaga Tusdatos** (`proveedorListasCautela=deshabilitado`, sin
+`tusdatosUrl`), y ninguno trae la capacidad del backend (`backendMaxCapacity`). Usar
+`cdk deploy` con los datos del [paso 2](#paso-2-preparar-y-revisar-la-release).
