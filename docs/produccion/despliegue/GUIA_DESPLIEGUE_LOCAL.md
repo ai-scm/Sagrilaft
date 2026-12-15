@@ -221,6 +221,9 @@ El campo `commit` debe ser el SHA candidato
 ([dominios](../configuracion/MATRIZ_AWS_CONFIG.md#datos-de-la-cuenta)). `/health` no dice
 en qué revisión está la base: para eso está la evidencia de Alembic de la release.
 
+Esa misma dirección sirve en cualquier momento para saber qué versión corre en un ambiente:
+es la fuente de verdad, no hay un documento que lo registre.
+
 <a id="release"></a>
 ## Después de una release de producción: tag y notas
 

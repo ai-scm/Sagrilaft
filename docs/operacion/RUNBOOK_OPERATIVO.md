@@ -1,8 +1,7 @@
 # Runbook de operación — SAGRILAFT
 
 Qué revisar y qué hacer cuando algo falla. Las tareas abiertas están en
-[Pendientes](../produccion/PENDIENTES_PRODUCCION.md) y el estado de cada ambiente, en
-[Estado](../estado/ESTADO_DESPLIEGUE_STAGING_PROD.md). Al final hay un
+[Pendientes](../produccion/PENDIENTES_PRODUCCION.md). Al final hay un
 [historial](#historial) de simulacros e incidentes pasados, separado de los procedimientos.
 
 Registros de cada servicio en CloudWatch: `/sagrilaft/<ambiente>/ecs/<servicio>`

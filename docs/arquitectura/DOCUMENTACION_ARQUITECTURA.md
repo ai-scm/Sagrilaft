@@ -3,7 +3,7 @@
 Cómo está montado SAGRILAFT en AWS, por qué se eligió cada pieza y qué permisos
 tiene cada parte. Cómo funciona la aplicación por dentro (estados del expediente,
 firma, auditoría) está en [Arquitectura de la aplicación](ARQUITECTURA_CORE.md). Qué
-versión corre hoy en cada ambiente está en [Estado](../estado/ESTADO_DESPLIEGUE_STAGING_PROD.md).
+versión corre hoy en cada ambiente se ve en su página de salud ([guía de despliegue](../produccion/despliegue/GUIA_DESPLIEGUE_LOCAL.md#paso-4-comprobar)).
 
 Revisado el 2026-12-04 contra el código de infraestructura (`infra/sagrilaft/lib`); lo
 comprobado en AWS lleva su fecha. Las razones de diseño vienen de la documentación anterior.
