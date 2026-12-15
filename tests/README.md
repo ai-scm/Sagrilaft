@@ -188,8 +188,7 @@ Estas partes existen en el sistema, pero no tienen una prueba automática propia
 
 ### Evidencia de ambientes
 
-Las ejecuciones reales se consultan en [Estado](../docs/estado/ESTADO_DESPLIEGUE_STAGING_PROD.md)
-y su [evidencia AWS](../docs/evidencia/e2e-staging/EVIDENCIA_E2E_STAGING_2026-10-01.md).
+Las ejecuciones reales se consultan en su [evidencia AWS](../docs/evidencia/e2e-staging/EVIDENCIA_E2E_STAGING_2026-10-01.md).
 Este catálogo describe cobertura automática; su ampliación se gestiona en P19.
 
 ---

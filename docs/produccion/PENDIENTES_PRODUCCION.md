@@ -3,13 +3,13 @@
 Lista única de tareas de SAGRILAFT. Cada tarea tiene un código (P01, P02…) que no
 cambia: los demás documentos enlazan el código en vez de copiar su estado.
 
-- Estado de los ambientes: [Estado](../estado/ESTADO_DESPLIEGUE_STAGING_PROD.md).
+- Qué versión corre en cada ambiente: su página de salud ([guía de despliegue](despliegue/GUIA_DESPLIEGUE_LOCAL.md#paso-4-comprobar)).
 - Cómo se hace algo: [guía de despliegue](despliegue/GUIA_DESPLIEGUE_LOCAL.md) o [runbook](../operacion/RUNBOOK_OPERATIVO.md).
 - Valores de configuración: [Configuración en AWS](configuracion/MATRIZ_AWS_CONFIG.md).
 
 Revisado el 2026-12-04. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
 fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
-([Estado](../estado/ESTADO_DESPLIEGUE_STAGING_PROD.md)).
+([qué puede hacer el rol](configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.

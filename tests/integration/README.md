@@ -682,10 +682,9 @@ Los tres fallos históricos de conservación no bloquean ese objetivo estructura
 Las 11 pruebas funcionales/estructurales pasan en PG16.6: no se encontraron tablas
 ni columnas faltantes para el ORM ni incompatibilidades en los repositorios probados.
 Esto no acredita el servicio externo de firma, la API completa ni el estado vivo de
-staging. Las consultas posteriores de revisión/código están registradas por separado
-en [Estado](../../docs/estado/ESTADO_DESPLIEGUE_STAGING_PROD.md).
+staging.
 
-**Antes de ejecutar en staging:** revalidar la revisión y el salto registrados en Estado. La pérdida de
+**Antes de ejecutar en staging:** revalidar en qué revisión de la base está el ambiente y a cuál se va a migrar. La pérdida de
 los datos de prueba descritos está aceptada; no se exige backfill para ellos. Auditar
 NULL, formatos/rangos y datos fuera de límites que puedan impedir la migración. Esta muestra no certifica todos los registros posibles ni
 compatibilidad del código anterior con el esquema final. Falta ensayar el salto real
