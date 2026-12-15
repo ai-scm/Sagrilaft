@@ -814,9 +814,7 @@ Decisiones de arquitectura del diseño inicial (todas vigentes y aplicadas en el
 | D11 | La versión activa se resuelve en SQL | Activar o restaurar una versión no cambia variables ni exige reiniciar tareas |
 | D12 | Producción conserva sus restricciones | Ni el simulador ni los archivos se habilitan en producción |
 
-Registro de aprobaciones y decisiones posteriores (el registro original con el texto de
-cada aprobación está archivado en `docs/arquitectura/historico_listas/`, local y no
-versionado):
+Registro de aprobaciones y decisiones posteriores:
 
 | ID | Decisión | Fecha | Estado |
 |---|---|---|---|
