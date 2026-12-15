@@ -373,7 +373,7 @@ en el historial de git de este archivo.
 | 2026-09-24 | Primera firma real con la cuenta oficial de Zoho en staging | Se encontraron y corrigieron dos errores del webhook: la firma HMAC en base64 se recortaba (`tests/unit/test_webhooks_hmac.py`) y el estado `completed` llegaba en minúscula (`tests/unit/test_webhook_status_casing.py`) |
 | 2026-10-07 | Prueba de la alarma 5xx de producción forzando su estado | Llegaron los correos de alarma y de recuperación |
 | 2026-10-20 | Los webhooks de Zoho se habían borrado; se recrearon. Firma real en staging (`SAG-9C58BEF6`) | El webhook pasó el expediente a `FIRMADO`. Se corrigió que el portal no mostraba la firma sin recargar (release `767b3ac`) |
-| 2026-10-21 | Primer corte de producción: el cliente de `cdk deploy` falló por red (`ECONNRESET`) después de que CloudFormation terminara | Producción quedó sana (verificación manual 12/12); el lock se liberó el 2026-10-24 ([evidencia](../evidencia/primer-corte-prod-20261021/README.md)) |
+| 2026-10-21 | Primer corte de producción: el cliente de `cdk deploy` falló por red (`ECONNRESET`) después de que CloudFormation terminara | Producción quedó sana (verificación manual 12/12); el lock se liberó el 2026-10-24 |
 | 2026-11-03 | Primer intento de firma en producción | Zoho lo rechazó por falta de créditos de API ([P05](../produccion/PENDIENTES_PRODUCCION.md#p05)) |
 | 2026-12-04 | Limpieza de datos de prueba en staging y producción ([sección 7](#limpieza)) | Staging: 1102 filas y 246 archivos. Producción: 97 filas y 79 versiones de archivos. Keycloak intacto. Sin copia previa de la base, porque el rol ya no tenía permisos de RDS |
 

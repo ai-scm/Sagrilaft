@@ -180,6 +180,6 @@ Las fuentes editables están en `diagramas/` (en la raíz del repositorio):
 Al dibujar o presentar: el modelo de IA es «el configurado en el ambiente»; las listas
 cautelares son opcionales (hoy, Tusdatos contra su sandbox en staging y producción); Zoho
 habla en los dos sentidos (el backend lo llama y Zoho avisa al webhook
-`/api/webhooks/zoho-sign`, protegido con firma HMAC). No hay guía de presentación
-([detalle](../evidencia/README.md#guia-presentacion)). Si un diagrama no coincide con el
+`/api/webhooks/zoho-sign`, protegido con firma HMAC). No hay guía de presentación.
+Si un diagrama no coincide con el
 código, se corrige el diagrama. Se revisaron contra el código el 2026-12-04.
