@@ -247,8 +247,7 @@ sensibles. No se modifican los originales.
 
 El CI corre las pruebas del backend, del formulario público y de infraestructura, y
 compila los dos frontends. Faltan: pruebas contra PostgreSQL (las de persistencia de
-listas se saltan), pruebas propias del portal interno y las de navegador (Playwright). Los huecos están en el
-[catálogo de pruebas](../../tests/README.md#cobertura) y los comandos en el
+listas se saltan), pruebas propias del portal interno y las de navegador (Playwright). Los comandos están en el
 [README del arnés](../../tests/integration/README.md).
 
 <a id="cierres"></a>
