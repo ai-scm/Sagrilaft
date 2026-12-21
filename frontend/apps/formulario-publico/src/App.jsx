@@ -1,5 +1,6 @@
 import FormularioSagrilaft from './components/FormularioSagrilaft';
 import PantallaIngreso from './components/PantallaIngreso';
+import AvisoVencimientoSesion from './components/AvisoVencimientoSesion';
 import Alert from '@shared/components/ui/Alert';
 import { DiligenciamientoProvider, useDiligenciamiento } from './context/DiligenciamientoContext';
 
@@ -14,7 +15,12 @@ function AppContent() {
     return <PantallaIngreso />;
   }
 
-  return <FormularioSagrilaft />;
+  return (
+    <>
+      <FormularioSagrilaft />
+      <AvisoVencimientoSesion />
+    </>
+  );
 }
 
 /**

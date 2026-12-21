@@ -37,7 +37,7 @@ test.describe('Persistencia y Recuperación de Borrador', () => {
     await page.evaluate(() => {
       const borrador = {
         formularioId: 9999,
-        codigo_peticion: 'MOCK-12345',
+        codigoPeticion: 'MOCK-12345',
         guardadoEn: new Date().toISOString(),
         step: 3,
         formData: { razon_social: 'Empresa desde borrador', tipo_persona: 'juridica' },
