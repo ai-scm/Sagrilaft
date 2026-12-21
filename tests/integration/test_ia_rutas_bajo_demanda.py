@@ -13,7 +13,7 @@ from domain.contratos.documentos import ResultadoExtraccion
 from main import app as aplicacion_sagrilaft
 from soporte.accesos import crear_acceso_manual
 from soporte.documentos import TIPO_DOCUMENTO_RUT, subir_documento
-from soporte.sesion import con_sesion
+
 
 pytestmark = pytest.mark.integration
 
@@ -81,7 +81,7 @@ def test_al_reactivarlas_vuelven_a_funcionar(cliente_api, dependencias_dobles):
     try:
         rutas = _rutas(acceso["formulario_id"], documento["id"])
         for nombre in ("prellenar un documento", "prellenar todos", "validar"):
-            respuesta = cliente_api.post(rutas[nombre], headers=con_sesion(acceso["formulario_id"]))
+            respuesta = cliente_api.post(rutas[nombre])
             assert respuesta.status_code == 200, f"{nombre}: {respuesta.status_code} {respuesta.text}"
     finally:
         aplicacion_sagrilaft.dependency_overrides.pop(ia_bajo_demanda_habilitada, None)

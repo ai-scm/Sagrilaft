@@ -14,7 +14,6 @@ import pytest
 PUBLICAS = {
     ("GET", "/api/formularios/fecha-servidor"): "solo devuelve la fecha del servidor",
     ("POST", "/api/formularios/sesion/recuperar-por-acceso"): "es el ingreso con código + PIN: aquí se obtiene la llave",
-    ("POST", "/api/formularios/sesion/renovar"): "revisa la llave por su cuenta (obtener_token_sesion + validar)",
     ("POST", "/api/accesos-manuales/enlace/ingresar"): "es el ingreso con el enlace del correo (un solo uso): aquí se obtiene la llave",
     ("POST", "/api/webhooks/zoho-sign"): "avisos de Zoho Sign, firmados con HMAC",
 }

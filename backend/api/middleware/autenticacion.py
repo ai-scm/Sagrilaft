@@ -11,14 +11,13 @@ Rutas protegidas por `portal_interno`:
   - GET  /api/accesos-manuales/         (listar accesos)
 
 Rutas de la contraparte (no usan esta dependency):
-  - /api/formularios/{id}/* exigen la llave de sesión del formulario
-    (api.dependencies.sesion_del_formulario), que se obtiene al ingresar.
+  - /api/formularios/{id}/* exigen la llave de sesión del formulario, que llega en una
+    cookie HttpOnly propia de ese formulario (api.dependencies.sesion_del_formulario).
 
 Rutas publicas (sin ninguna llave; lista cerrada en
 tests/contracts/test_rutas_protegidas.py):
   - POST /api/formularios/sesion/recuperar-por-acceso  (ingreso con código + PIN)
   - POST /api/accesos-manuales/enlace/ingresar        (ingreso con el enlace del correo, un solo uso)
-  - POST /api/formularios/sesion/renovar              (revisa la llave por su cuenta)
   - POST /api/webhooks/zoho-sign                      (avisos de Zoho, firmados con HMAC)
 """
 

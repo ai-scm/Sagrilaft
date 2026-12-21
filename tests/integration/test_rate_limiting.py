@@ -1,7 +1,8 @@
 import pytest
 
 from soporte.accesos import crear_acceso_manual
-from soporte.sesion import con_sesion
+from soporte.sesion import poner_llave
+
 
 
 pytestmark = pytest.mark.integration
@@ -41,11 +42,9 @@ def test_enviar_con_llave_invalida_siempre_responde_401(cliente_api):
     # Enviar ya no recibe código ni PIN, así que no sirve para adivinarlos. Una llave falsa se
     # rechaza antes de llegar a la ruta (por eso no suma al límite de envíos).
     acceso = crear_acceso_manual(cliente_api)
+    poner_llave(cliente_api, acceso["formulario_id"], "llave-invalida")
     for _ in range(12):
-        respuesta = cliente_api.post(
-            f"/api/formularios/{acceso['formulario_id']}/enviar",
-            headers={"Authorization": "Bearer llave-invalida"},
-        )
+        respuesta = cliente_api.post(f"/api/formularios/{acceso['formulario_id']}/enviar")
         assert respuesta.status_code == 401, respuesta.text
 
 
@@ -56,13 +55,11 @@ def test_rate_limit_de_envios_sigue_con_la_llave_valida(cliente_api):
     for _ in range(10):
         respuesta = cliente_api.post(
             f"/api/formularios/{acceso['formulario_id']}/enviar",
-            headers=con_sesion(acceso["formulario_id"]),
         )
         assert respuesta.status_code == 200, respuesta.text
 
     respuesta_limitada = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta_limitada.status_code == 429, respuesta_limitada.text

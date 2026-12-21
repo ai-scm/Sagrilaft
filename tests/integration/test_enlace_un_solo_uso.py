@@ -8,7 +8,7 @@ import pytest
 from infrastructure.persistencia.models import AccesoManual
 from infrastructure.persistencia.repositorios.acceso_manual import RepositorioAccesoManualSQLAlchemy
 from soporte.accesos import crear_acceso_manual
-from soporte.sesion import RUTA_INGRESO, usar_enlace
+from soporte.sesion import RUTA_INGRESO, llave, usar_enlace
 
 pytestmark = pytest.mark.integration
 
@@ -19,7 +19,8 @@ def test_el_enlace_sirve_una_sola_vez(cliente_api):
     primera = usar_enlace(cliente_api, acceso["token_diligenciamiento"])
     assert primera.status_code == 200, primera.text
     assert primera.json()["id"] == acceso["formulario_id"]
-    assert primera.json()["sesion"]["token"]
+    assert primera.json()["sesion"]["vence"]
+    assert llave(cliente_api, acceso["formulario_id"])  # la llave queda en la cookie del formulario
 
     segunda = usar_enlace(cliente_api, acceso["token_diligenciamiento"])  # un correo reenviado, un enlace copiado
     assert segunda.status_code == 404
@@ -32,7 +33,7 @@ def test_despues_de_usar_el_enlace_se_entra_con_codigo_y_pin(cliente_api):
 
     respuesta = cliente_api.post(RUTA_INGRESO, json={"codigo_peticion": acceso["codigo_peticion"], "pin": acceso["pin"]})
     assert respuesta.status_code == 200, respuesta.text
-    assert respuesta.json()["sesion"]["token"]
+    assert respuesta.json()["sesion"]["vence"]
 
 
 def test_al_usarse_el_token_se_reemplaza_por_uno_nuevo(cliente_api, sesion_bd):

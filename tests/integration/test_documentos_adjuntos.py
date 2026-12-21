@@ -24,7 +24,7 @@ from soporte.documentos import (
     subir_documentos_requeridos,
 )
 from soporte.formularios import formulario_minimo_juridica_para_envio
-from soporte.sesion import con_sesion
+
 
 
 pytestmark = pytest.mark.integration
@@ -34,7 +34,6 @@ def _autoguardar_formulario_completo(cliente_api, formulario_id: str) -> None:
     respuesta = cliente_api.put(
         f"/api/formularios/{formulario_id}",
         json=formulario_minimo_juridica_para_envio(),
-        headers=con_sesion(formulario_id),
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -43,7 +42,6 @@ def _autoguardar_formulario_completo(cliente_api, formulario_id: str) -> None:
 def _enviar_formulario(cliente_api, acceso: dict) -> None:
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -136,7 +134,6 @@ def test_carga_documento_registra_evidencia_en_bd_storage_e_ia(
 
     respuesta_listado = cliente_api.get(
         f"/api/formularios/{acceso['formulario_id']}/documentos",
-        headers=con_sesion(acceso["formulario_id"]),
     )
     assert respuesta_listado.status_code == 200, respuesta_listado.text
     documentos = respuesta_listado.json()
@@ -189,7 +186,6 @@ def test_reemplazo_y_radicacion_mueven_documento_a_carpeta_definitiva(
 
     respuesta_listado = cliente_api.get(
         f"/api/formularios/{acceso['formulario_id']}/documentos",
-        headers=con_sesion(acceso["formulario_id"]),
     )
     assert respuesta_listado.status_code == 200, respuesta_listado.text
     documentos_activos = respuesta_listado.json()
@@ -281,7 +277,6 @@ def test_ciclo_documental_con_los_seis_documentos_requeridos(
 
     respuesta_listado = cliente_api.get(
         f"/api/formularios/{acceso['formulario_id']}/documentos",
-        headers=con_sesion(acceso["formulario_id"]),
     )
     assert respuesta_listado.status_code == 200, respuesta_listado.text
     assert {
@@ -332,7 +327,6 @@ def test_radicacion_rechaza_si_no_hay_documentos_e_indica_los_seis_faltantes(
     _autoguardar_formulario_completo(cliente_api, acceso["formulario_id"])
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -378,7 +372,6 @@ def test_radicacion_rechaza_si_falta_un_documento_requerido_sin_efectos_secundar
     _autoguardar_formulario_completo(cliente_api, acceso["formulario_id"])
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
         json={
             "alertas_ignoradas": [
                 {

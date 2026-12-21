@@ -36,7 +36,6 @@ def test_destinatario_entra_por_link_autoguarda_y_retoma_con_codigo_pin(cliente_
     respuesta_autoguardado = cliente_api.put(
         f"/api/formularios/{acceso['formulario_id']}",
         json=datos_autoguardado,
-        headers={"Authorization": f"Bearer {formulario_por_link['sesion']['token']}"},  # la llave del enlace
     )
 
     assert respuesta_autoguardado.status_code == 200, respuesta_autoguardado.text

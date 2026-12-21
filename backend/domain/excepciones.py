@@ -121,6 +121,17 @@ class SesionFormularioInvalidaError(Exception):
         self.motivo = motivo
 
 
+class OrigenNoPermitidoError(Exception):
+    """
+    Excepcion de dominio: una acción que modifica el formulario no viene de la página del
+    formulario (encabezado Origin ausente o de otro sitio). Protege contra peticiones
+    falsas armadas desde otro sitio (CSRF), además de SameSite=Strict en la cookie.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("La solicitud no viene del formulario.")
+
+
 class SinPermisoError(Exception):
     """El usuario autenticado no tiene rol para acceder a este recurso."""
 

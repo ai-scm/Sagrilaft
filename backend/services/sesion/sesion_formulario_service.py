@@ -67,7 +67,7 @@ class SesionFormularioService:
             raise SesionFormularioInvalidaError("la llave no corresponde al acceso o al PIN vigente")
         return sesion
 
-    def renovar(self, token: str) -> SesionEmitida:
-        """Cambia una llave vigente por otra nueva, sin pasar del vencimiento del acceso."""
-        sesion = self.validar(token)
+    def renovar(self, sesion: llave_sesion.SesionFormulario) -> SesionEmitida:
+        """Cambia una llave vigente (ya validada) por otra nueva, sin pasar del acceso ni
+        de las 12 horas desde el ingreso."""
         return self.emitir(sesion.formulario_id, iniciada=sesion.iniciada)

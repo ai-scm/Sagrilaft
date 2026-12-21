@@ -12,7 +12,7 @@ from infrastructure.persistencia.models import DocumentoAdjunto, Formulario
 from soporte.accesos import crear_acceso_manual
 from soporte.documentos import TIPO_DOCUMENTO_RUT, subir_documento, subir_documentos_requeridos
 from soporte.formularios import formulario_minimo_juridica_para_envio
-from soporte.sesion import con_sesion
+
 
 
 pytestmark = pytest.mark.integration
@@ -21,7 +21,6 @@ pytestmark = pytest.mark.integration
 def _enviar(cliente_api, acceso):
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
     )
     assert respuesta.status_code == 200, respuesta.text
     return respuesta.json()
@@ -46,7 +45,6 @@ def test_no_radica_si_falta_el_archivo_y_radica_al_volver_a_cargarlo(
     formulario_id = acceso["formulario_id"]
     respuesta = cliente_api.put(
         f"/api/formularios/{formulario_id}", json=formulario_minimo_juridica_para_envio(),
-        headers=con_sesion(formulario_id),
     )
     assert respuesta.status_code == 200, respuesta.text
     subir_documentos_requeridos(cliente_api, formulario_id)

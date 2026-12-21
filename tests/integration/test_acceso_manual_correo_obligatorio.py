@@ -42,9 +42,8 @@ def test_creacion_acceso_manual_con_correo_genera_credenciales_y_notifica(
     assert acceso["codigo_peticion"]
     assert acceso["pin"]
     assert acceso["token_diligenciamiento"]
-    assert acceso["enlace_diligenciamiento"].endswith(
-        f"?token={acceso['token_diligenciamiento']}"
-    )
+    # El token va después de "#": el navegador no lo manda al servidor ni queda en los registros.
+    assert acceso["enlace_diligenciamiento"].endswith(f"/#t={acceso['token_diligenciamiento']}")
 
     notificador = dependencias_dobles["notificador"]
     assert len(notificador.accesos_creados) == 1
