@@ -18,6 +18,8 @@ from api.dependencies import (
     obtener_max_upload_mb,
     obtener_servicio_acceso,
     obtener_servicio_formulario,
+    obtener_servicio_sesion,
+    obtener_token_sesion,
 )
 from domain.utils.archivos import (
     ArchivoDemasiadoGrandeError,
@@ -31,17 +33,20 @@ from api.schemas import (
     CredencialesEnvioFormulario,
     DocumentoResponse,
     FormularioConDetalles,
+    FormularioConSesion,
     FormularioCreate,
     FormularioResponse,
     FormularioUpdate,
     FechaServidorResponse,
     ResultadoValidacionEnvio,
+    SesionFormularioResponse,
     SolicitudEnvioFormulario,
 )
 from api.limitador import limitador
 from api.transformadores import construir_respuesta_documento
 from services.acceso_manual.acceso_manual_service import AccesoManualService
 from services.formulario.formulario_service import FormularioService
+from services.sesion.sesion_formulario_service import SesionFormularioService
 from domain.excepciones import CorreoDestinatarioNoRegistradoError
 from domain.auditoria.entidades import ActorTipo
 
@@ -67,7 +72,7 @@ def obtener_fecha_servidor() -> FechaServidorResponse:
 
 @enrutador.post(
     "/sesion/recuperar-por-acceso",
-    response_model=FormularioConDetalles,
+    response_model=FormularioConSesion,
     responses={
         401: {"description": "Código de petición o PIN incorrecto"},
         409: {"description": "El formulario ya fue enviado y no está disponible para recuperación"},
@@ -80,7 +85,8 @@ def recuperar_sesion_por_acceso_manual(
     request: Request,
     credenciales: CredencialesAccesoManual,
     servicio: AccesoManualService = Depends(obtener_servicio_acceso),
-) -> FormularioConDetalles:
+    servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+) -> dict:
     """
     Recupera un borrador activo mediante el par (código de petición + PIN).
 
@@ -88,14 +94,39 @@ def recuperar_sesion_por_acceso_manual(
     portal interno de acceso manual.
 
     Respuestas:
-      200 — Formulario encontrado; cuerpo contiene el borrador completo.
+      200 — Formulario encontrado; cuerpo contiene el borrador completo y la llave de
+            sesión (`sesion.token`), que las demás acciones del formulario exigen.
       401 — Código de petición o PIN incorrecto (error intencionalmente genérico).
       409 — El formulario ya fue enviado; no es recuperable como borrador.
     """
-    return servicio.buscar_formulario_por_credenciales(
+    formulario = servicio.buscar_formulario_por_credenciales(
         credenciales.codigo_peticion,
         credenciales.pin,
     )
+    sesion = servicio_sesion.emitir(formulario["id"])
+    return {**formulario, "sesion": {"token": sesion.token, "vence": sesion.vence}}
+
+
+@enrutador.post(
+    "/sesion/renovar",
+    response_model=SesionFormularioResponse,
+    responses={
+        401: {"description": "Sin llave, o la llave no es válida, venció o ya no corresponde al acceso"},
+        429: {"description": "Demasiadas solicitudes. Espere un momento antes de reintentar"},
+    },
+)
+@limitador.limit("30/minute")
+def renovar_sesion(
+    request: Request,
+    token: str = Depends(obtener_token_sesion),
+    servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+) -> SesionFormularioResponse:
+    """Cambia una llave de sesión vigente por una nueva, sin pasar del vencimiento del acceso.
+
+    El formulario la pide sola antes de que venza, mientras la página está abierta.
+    """
+    sesion = servicio_sesion.renovar(token)
+    return SesionFormularioResponse(token=sesion.token, vence=sesion.vence)
 
 
 # ─── Endpoints de formulario ─────────────────────────────────────────────────

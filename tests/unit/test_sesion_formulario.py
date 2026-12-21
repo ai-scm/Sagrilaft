@@ -29,7 +29,8 @@ def firmar(contenido: dict, llave: bytes = LLAVE, algoritmo: str = "HS256") -> s
 def contenido_valido(**cambios) -> dict:
     base = {"iss": s.EMISOR, "aud": s.AUDIENCIA, "sub": "form-1", "acc": "acceso-1",
             "hpin": s.huella_pin(LLAVE, DATOS["pin_hash"]),
-            "iat": int(AHORA.timestamp()), "exp": int((AHORA + timedelta(minutes=60)).timestamp())}
+            "iat": int(AHORA.timestamp()), "exp": int((AHORA + timedelta(minutes=60)).timestamp()),
+            "ini": int(AHORA.timestamp())}
     return {**base, **cambios}
 
 
@@ -40,6 +41,7 @@ def test_ida_y_vuelta():
     sesion = s.validar(LLAVE, token, ahora=AHORA + timedelta(minutes=1))
     assert (sesion.formulario_id, sesion.acceso_id) == ("form-1", "acceso-1")
     assert vence == AHORA + timedelta(minutes=60) == sesion.vence
+    assert sesion.iniciada == AHORA  # sin ingreso anterior, la sesión empieza ahora
     assert s.corresponde_a(LLAVE, sesion, **DATOS)
 
 
@@ -106,7 +108,7 @@ def test_rechaza_llaves_emitidas_para_otro_uso(campo, valor):
         s.validar(LLAVE, firmar(contenido_valido(**{campo: valor})), ahora=AHORA)
 
 
-@pytest.mark.parametrize("faltante", ["sub", "acc", "hpin", "exp", "iat", "aud", "iss"])
+@pytest.mark.parametrize("faltante", ["sub", "acc", "hpin", "exp", "iat", "aud", "iss", "ini"])
 def test_rechaza_si_falta_un_campo(faltante):
     contenido = contenido_valido()
     del contenido[faltante]
@@ -145,6 +147,42 @@ def test_rechaza_llave_con_duracion_mayor_a_la_permitida():
     token = firmar(contenido_valido(exp=int((AHORA + timedelta(days=2)).timestamp())))
     with pytest.raises(s.SesionInvalida, match="duración"):
         s.validar(LLAVE, token, ahora=AHORA + timedelta(minutes=1))
+
+
+# --- Tope de 12 horas desde el ingreso ---
+
+def test_al_renovar_se_conserva_la_hora_del_ingreso():
+    token, _ = emitir(ahora=AHORA + timedelta(hours=3), iniciada=AHORA)
+    assert s.validar(LLAVE, token, ahora=AHORA + timedelta(hours=3)).iniciada == AHORA
+
+
+def test_ninguna_llave_vence_despues_de_12_horas_del_ingreso():
+    _, vence = emitir(ahora=AHORA + timedelta(hours=11, minutes=30), iniciada=AHORA)
+    assert vence == AHORA + timedelta(hours=12)
+
+
+def test_pasadas_12_horas_del_ingreso_ya_no_se_emite():
+    with pytest.raises(s.SesionInvalida, match="duración máxima"):
+        emitir(ahora=AHORA + timedelta(hours=12), iniciada=AHORA)
+
+
+def test_no_emite_con_un_ingreso_en_el_futuro():
+    with pytest.raises(s.SesionInvalida, match="ingreso en el futuro"):
+        emitir(iniciada=AHORA + timedelta(minutes=5))
+
+
+def test_rechaza_llave_que_dura_mas_de_12_horas_desde_el_ingreso():
+    # Bien firmada (por ejemplo, con la llave filtrada), pero con un ingreso de hace más de 12 horas.
+    ini = AHORA - timedelta(hours=12, minutes=1)
+    token = firmar(contenido_valido(ini=int(ini.timestamp())))
+    with pytest.raises(s.SesionInvalida, match="desde el ingreso"):
+        s.validar(LLAVE, token, ahora=AHORA)
+
+
+def test_rechaza_ingreso_posterior_a_la_emision():
+    token = firmar(contenido_valido(ini=int((AHORA + timedelta(minutes=1)).timestamp())))
+    with pytest.raises(s.SesionInvalida, match="ingreso posterior"):
+        s.validar(LLAVE, token, ahora=AHORA)
 
 
 # --- La llave corresponde al formulario, al acceso y al PIN vigentes ---

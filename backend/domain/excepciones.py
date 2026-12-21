@@ -108,6 +108,20 @@ class AccesoExpiradoError(Exception):
         super().__init__("El acceso ha expirado. Solicite un nuevo enlace al área responsable.")
 
 
+class SesionFormularioInvalidaError(Exception):
+    """
+    Excepcion de dominio: la llave de sesión de la contraparte falta, no es válida,
+    venció o no corresponde al formulario.
+
+    Un solo tipo y un solo mensaje para todos los casos: la respuesta no dice cuál
+    falló. El motivo concreto queda solo en los registros de seguridad.
+    """
+
+    def __init__(self, motivo: str = "") -> None:
+        super().__init__("La sesión no es válida o venció. Vuelva a ingresar con su código y PIN.")
+        self.motivo = motivo
+
+
 class SinPermisoError(Exception):
     """El usuario autenticado no tiene rol para acceder a este recurso."""
 

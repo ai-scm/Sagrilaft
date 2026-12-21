@@ -274,6 +274,17 @@ class FormularioConDetalles(FormularioResponse):
     validaciones: List[ValidacionResponse] = Field(default_factory=list)
     alertas_inconsistencia: List[AlertaInconsistenciaResponse] = Field(default_factory=list)
 
+class SesionFormularioResponse(BaseModel):
+    """Llave de sesión de la contraparte. Se manda en `Authorization: Bearer <token>`."""
+    token: str
+    vence: datetime
+
+
+class FormularioConSesion(FormularioConDetalles):
+    """Formulario recién abierto con código y PIN (o enlace), junto con su llave de sesión."""
+    sesion: SesionFormularioResponse
+
+
 class ResultadoValidacionEnvio(BaseModel):
     valido: bool
     errores: List[ErrorValidacion] = Field(default_factory=list)
