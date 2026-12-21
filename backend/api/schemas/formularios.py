@@ -281,6 +281,12 @@ class FormularioConSesion(FormularioConDetalles):
     sesion: SesionFormularioResponse
 
 
+class DescargaPdfResponse(BaseModel):
+    """Enlace temporal de S3 para descargar el PDF. No lleva la llave de sesión."""
+    url: str
+    nombre_archivo: str
+
+
 class ResultadoValidacionEnvio(BaseModel):
     valido: bool
     errores: List[ErrorValidacion] = Field(default_factory=list)
