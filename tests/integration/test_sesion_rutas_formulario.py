@@ -8,6 +8,7 @@ Además: crear formularios y leerlos por código ya no existen, y el flujo compl
 import pytest
 
 from domain.contratos.documentos import ResultadoExtraccion
+from domain.puertos.almacenamiento import InfoDescarga
 from infrastructure.persistencia.models import AccesoManual, Formulario
 from soporte.accesos import crear_acceso_manual
 from soporte.documentos import subir_documento, subir_documentos_requeridos
@@ -131,3 +132,37 @@ def test_el_pdf_no_se_descarga_con_el_codigo_en_la_url(cliente_api):
     respuesta = cliente_api.get(f"/api/formularios/{ana['codigo_peticion']}/pdf", headers=con_sesion(ana["formulario_id"]))
     # La llave es del formulario (su id), no del código: con el código en la URL se rechaza.
     assert respuesta.status_code == 401
+
+
+def _radicar(cliente_api) -> tuple[str, dict]:
+    ana = crear_acceso_manual(cliente_api)
+    fid = ana["formulario_id"]
+    cliente_api.put(f"/api/formularios/{fid}", json=formulario_minimo_juridica_para_envio(), headers=con_sesion(fid))
+    subir_documentos_requeridos(cliente_api, fid)
+    assert cliente_api.post(f"/api/formularios/{fid}/enviar", headers=con_sesion(fid)).json()["valido"] is True
+    return fid, con_sesion(fid)
+
+
+def test_pdf_con_s3_responde_un_enlace_temporal_en_json_sin_la_llave(cliente_api, dependencias_dobles, monkeypatch):
+    fid, llave = _radicar(cliente_api)
+    enlace_s3 = "https://bucket.s3.amazonaws.com/formulario.pdf?X-Amz-Expires=300&X-Amz-Signature=firma-de-s3"
+    monkeypatch.setattr(
+        dependencias_dobles["storage"], "info_descarga",
+        lambda key, nombre, tipo: InfoDescarga(es_url=True, valor=enlace_s3, nombre_archivo=nombre, content_type=tipo),
+    )
+
+    respuesta = cliente_api.get(f"/api/formularios/{fid}/pdf", headers=llave, follow_redirects=False)
+
+    assert respuesta.status_code == 200  # JSON, no una redirección
+    assert respuesta.headers["cache-control"] == "no-store"
+    cuerpo = respuesta.json()
+    assert cuerpo["url"] == enlace_s3
+    assert cuerpo["nombre_archivo"].endswith(".pdf")
+    llave_texto = llave["Authorization"].split(" ", 1)[1]
+    assert llave_texto not in cuerpo["url"]  # el enlace de S3 no lleva la llave de sesión
+
+
+def test_pdf_sin_enviar_responde_que_no_existe(cliente_api):
+    ana = crear_acceso_manual(cliente_api)
+    respuesta = cliente_api.get(f"/api/formularios/{ana['formulario_id']}/pdf", headers=con_sesion(ana["formulario_id"]))
+    assert respuesta.status_code == 404

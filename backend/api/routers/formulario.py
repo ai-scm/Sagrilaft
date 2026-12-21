@@ -11,7 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.responses import Response
 
 from api.dependencies import (
@@ -32,6 +32,7 @@ from domain.utils.archivos import (
 from api.schemas import (
     CredencialesAccesoManual,
     DocumentoResponse,
+    DescargaPdfResponse,
     FormularioConSesion,
     FormularioResponse,
     FormularioUpdate,
@@ -197,17 +198,30 @@ def enviar_formulario(
 @enrutador.get(
     "/{formulario_id}/pdf",
     summary="Descargar PDF oficial del formulario",
-    description="Descarga el PDF generado automáticamente al enviar el formulario.",
+    description=(
+        "Con almacenamiento en S3 responde un enlace temporal (5 minutos) en JSON; el "
+        "formulario lo abre para descargar. En local entrega el archivo."
+    ),
+    response_model=None,
+    responses={200: {"model": DescargaPdfResponse, "description": "Enlace temporal de S3, o el PDF en local"}},
     dependencies=[Depends(sesion_del_formulario)],
 )
 def descargar_pdf_oficial(
     formulario_id: str,
     servicio: FormularioService = Depends(obtener_servicio_formulario),
 ) -> Response:
-    """Descarga el PDF del formulario enviado."""
+    """PDF del formulario enviado, solo por id y con la llave de sesión.
+
+    Un enlace del navegador no puede llevar la llave, y la llave nunca va en una URL. Por
+    eso el formulario pide esta ruta con la llave en la cabecera y recibe un enlace
+    temporal de S3, que sí puede abrir (y que no lleva la llave).
+    """
     info = servicio.descargar_pdf_oficial(formulario_id)
     if info.es_url:
-        return RedirectResponse(url=info.valor, status_code=307)
+        return JSONResponse(
+            DescargaPdfResponse(url=info.valor, nombre_archivo=info.nombre_archivo).model_dump(),
+            headers={"Cache-Control": "no-store"},
+        )
     return FileResponse(
         path=info.valor,
         filename=info.nombre_archivo,
