@@ -283,7 +283,7 @@ escribe en `/tmp` del contenedor, se ejecuta y se borra.
    ```bash
    cd scripts/aws/limpieza_datos_prueba
    PY=../../../venv/bin/python
-   AMB=staging   # o prod
+   AMB=staging   # o prod; en prod, agregar --confirmo-prod al final de ecs_exec.py (también en el ensayo)
    B64=$(base64 -w0 inventario.py)
    script -qec "$PY ecs_exec.py sagrilaft-$AMB BackendService backend 'sh -c \"echo $B64 | base64 -d > /tmp/inv.py && python /tmp/inv.py; rm -f /tmp/inv.py\"'" /dev/null
    ```
@@ -297,6 +297,19 @@ escribe en `/tmp` del contenedor, se ejecuta y se borra.
 
 3. Con la autorización, el mismo comando con `ejecutar` en vez de `ensayo`. Primero staging;
    revisar el portal; después producción.
+
+   **Producción exige confirmar dos veces.** Fuera de staging, `ecs_exec.py` no abre la sesión
+   sin `--confirmo-prod` al final, y `limpieza.py ejecutar` no borra sin `--confirmo-prod`.
+   Sin eso, se detienen sin tocar nada. Así un error al escribir el clúster no borra datos
+   reales. En staging no cambia nada.
+
+   ```bash
+   script -qec "$PY ecs_exec.py <clúster de prod> <servicio> backend 'sh -c \"echo $B64 | base64 -d > /tmp/lp.py && python /tmp/lp.py ejecutar --confirmo-prod; rm -f /tmp/lp.py\"' --confirmo-prod" /dev/null
+   ```
+
+   Nombres: en la cuenta anterior el clúster es `sagrilaft-<ambiente>` y el servicio contiene
+   `BackendService`; en la cuenta nueva son `bld-<ambiente>-sagrilaft-ecs` y
+   `bld-<ambiente>-sagrilaft-api`.
 4. Repetir el inventario: las tablas limpiadas deben quedar en 0, los usuarios de Keycloak
    igual que antes y en S3 solo `_deployment/`.
 
