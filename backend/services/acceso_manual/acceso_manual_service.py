@@ -435,63 +435,6 @@ class AccesoManualService:
 
         return construir_snapshot_formulario(formulario)
 
-    # ─── Verificación de credenciales al enviar ──────────────────────────────
-
-    @staticmethod
-    def _verificar_por_token(acceso: AccesoManualDatos, token: str) -> None:
-        if acceso.consumed_at is not None:
-            raise FormularioYaEnviadoError()
-        if not es_estado_editable(acceso.estado_formulario):
-            raise FormularioYaEnviadoError()
-        if not secrets.compare_digest(acceso.token_diligenciamiento, token):
-            raise CredencialesAccesoInvalidasError()
-
-    @staticmethod
-    def _verificar_por_codigo_y_pin(
-        acceso: AccesoManualDatos, codigo_peticion: str, pin: str
-    ) -> None:
-        if not secrets.compare_digest(acceso.codigo_peticion, codigo_peticion):
-            raise CredencialesAccesoInvalidasError()
-        _verificar_pin(acceso.pin_hash, pin)
-
-    def verificar_credenciales_si_aplica(
-        self,
-        formulario_id: str,
-        token: Optional[str] = None,
-        codigo_peticion: Optional[str] = None,
-        pin: Optional[str] = None,
-    ) -> None:
-        """
-        Verifica credenciales solo cuando el formulario tiene AccesoManual vinculado.
-
-        Para formularios regulares (sin AccesoManual) retorna sin hacer nada.
-        Para formularios con AccesoManual acepta token O (código+PIN). Lanza
-        CredencialesAccesoInvalidasError en cualquier forma de fallo para no
-        revelar qué campo falló (prevención de enumeración).
-        """
-        acceso = self._repo.obtener_acceso_por_formulario_id(
-            formulario_id, cargar_formulario=True
-        )
-        if not acceso:
-            return  # formulario regular, sin PIN requerido
-
-        _verificar_vigencia(acceso)
-
-        if not es_estado_editable(acceso.estado_formulario):
-            raise FormularioYaEnviadoError()
-
-        # Verificar por token de diligenciamiento (flujo enlace por correo)
-        if token:
-            self._verificar_por_token(acceso, token)
-            return
-
-        # Verificar por código de petición + PIN (flujo recuperación de sesión)
-        if codigo_peticion and pin:
-            self._verificar_por_codigo_y_pin(acceso, codigo_peticion, pin)
-            return
-
-        raise CredencialesAccesoInvalidasError()
-
     # ─── Consulta de datos del destinatario ──────────────────────────────────
 
     def obtener_correo_destinatario(self, formulario_id: str) -> Optional[str]:

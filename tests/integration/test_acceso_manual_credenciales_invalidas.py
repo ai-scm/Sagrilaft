@@ -20,10 +20,6 @@ def _expirar_acceso(sesion_bd, formulario_id: str) -> None:
     sesion_bd.commit()
 
 
-def _credenciales_por_token(token: str) -> dict:
-    return {"credenciales": {"token_diligenciamiento": token}}
-
-
 def _credenciales_por_codigo_pin(codigo_peticion: str, pin: str) -> dict:
     return {
         "codigo_peticion": codigo_peticion,
@@ -60,16 +56,16 @@ def test_pin_incorrecto_no_recupera_sesion(cliente_api):
     assert respuesta.json()["detail"] == "Código de petición o PIN incorrecto."
 
 
-def test_token_incorrecto_no_autoriza_envio(cliente_api):
+def test_llave_incorrecta_no_autoriza_envio(cliente_api):
     acceso = crear_acceso_manual(cliente_api)
 
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        json=_credenciales_por_token("token-equivocado"),
+        headers={"Authorization": "Bearer llave-equivocada"},
     )
 
     assert respuesta.status_code == 401
-    assert respuesta.json()["detail"] == "Código de petición o PIN incorrecto."
+    assert respuesta.json()["detail"] == "La sesión no es válida o venció. Vuelva a ingresar con su código y PIN."
 
 
 def test_acceso_expirado_bloquea_link_y_recuperacion(

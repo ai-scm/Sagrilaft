@@ -1,3 +1,5 @@
+from soporte.sesion import con_sesion
+
 TIPO_DOCUMENTO_RUT = "rut"
 
 DOCUMENTOS_REQUERIDOS = [
@@ -27,6 +29,7 @@ def subir_documento(
         f"/api/formularios/{formulario_id}/documentos",
         data={"tipo_documento": tipo_documento},
         files={"archivo": (nombre_archivo, contenido, content_type)},
+        headers=con_sesion(formulario_id),
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -46,6 +49,7 @@ def intentar_subir_documento(
         f"/api/formularios/{formulario_id}/documentos",
         data={"tipo_documento": tipo_documento},
         files={"archivo": (nombre_archivo, contenido, content_type)},
+        headers=con_sesion(formulario_id),
     )
 
 

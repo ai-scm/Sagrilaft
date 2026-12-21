@@ -42,7 +42,7 @@ from infrastructure.composicion.dependencies import (
     obtener_storage,
 )
 from infrastructure.notificaciones.email_service import EmailService
-from infrastructure.seguridad.sesion_formulario import derivar_llave
+from infrastructure.seguridad.sesion_formulario import SesionFormulario, derivar_llave
 from services.acceso_manual.acceso_manual_service import AccesoManualService
 from services.auditoria.auditoria_service import AuditoriaService
 from services.expedientes.comparacion import ComparadorService
@@ -121,6 +121,24 @@ def obtener_token_sesion(
     if credenciales is None or not credenciales.credentials:
         raise SesionFormularioInvalidaError("sin llave")
     return credenciales.credentials
+
+
+def sesion_del_formulario(
+    formulario_id: str,
+    token: str = Depends(obtener_token_sesion),
+    servicio: SesionFormularioService = Depends(obtener_servicio_sesion),
+) -> SesionFormulario:
+    """Exige la llave de sesión del formulario de la URL.
+
+    Toda ruta que lee o modifica un formulario de la contraparte pasa por aquí. La llave
+    tiene que ser válida, del acceso y del PIN vigentes, y de este formulario: la de otro
+    formulario se rechaza igual que una falsa (401, mismo mensaje). Si el formulario se
+    puede modificar en su estado actual lo decide el servicio de cada ruta.
+    """
+    sesion = servicio.validar(token)
+    if sesion.formulario_id != formulario_id:
+        raise SesionFormularioInvalidaError("la llave es de otro formulario")
+    return sesion
 
 
 def obtener_alertas_portal(solicitud: Request) -> Optional[IAlertasPortal]:

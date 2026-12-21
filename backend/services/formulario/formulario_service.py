@@ -39,7 +39,6 @@ from services.formulario.analisis_service import (
 from services.formulario.documento_service import DocumentoService
 from services.formulario.exportacion_pdf import ExportadorFormularioPdf
 from services.formulario.serializacion import (
-    construir_snapshot_formulario,
     formulario_a_dict,
     snapshot_version_formulario,
 )
@@ -92,16 +91,6 @@ class FormularioService:
             )
 
     # ─── CRUD de formulario ───────────────────────────────────────────────────
-
-    def crear_borrador(self, datos: Dict[str, Any]) -> Dict[str, Any]:
-        formulario = self._repo.crear(datos)
-        return formulario_a_dict(formulario)
-
-    def obtener_por_codigo(self, codigo: str) -> Dict[str, Any]:
-        formulario = self._repo.obtener_por_codigo(codigo)
-        if not formulario:
-            raise FormularioNoEncontradoError(codigo)
-        return construir_snapshot_formulario(formulario)
 
     def actualizar(self, formulario_id: str, datos: Dict[str, Any]) -> Dict[str, Any]:
         formulario = self._buscar_formulario_o_error(formulario_id)
