@@ -16,7 +16,9 @@ y el 2026-11-30; desde el 2026-12-04 el rol del equipo ya no puede leerlos
 ## Dos lugares para la configuración
 
 - **Parameter Store (SSM):** valores que no son secretos, como direcciones web,
-  tiempos de espera o el modelo de IA. Están en `/sagrilaft/<ambiente>/config/`.
+  tiempos de espera o el modelo de IA. En la cuenta nueva están en
+  `/bld/<ambiente>/sagrilaft/api/<clave>` (el de Keycloak, en `.../auth/<clave>`), con la
+  clave en minúsculas. En la cuenta anterior, en `/sagrilaft/<ambiente>/config/<CLAVE>`.
 - **Secrets Manager:** contraseñas y llaves, como las de la base de datos, el correo
   o Zoho. Se guardan cifradas y nunca se copian en documentos ni en git.
 
@@ -34,8 +36,8 @@ en la consola, el siguiente `cdk deploy` lo deja como estaba.
 |---|---|
 | Cuenta AWS | `<CUENTA_AWS>` (compartida con otros proyectos: ver [etiquetado](ETIQUETADO_AWS.md)) |
 | Región | `us-east-1` |
-| Zona DNS | `ia.blend360.com` (`<HOSTED_ZONE_ID>`), compartida |
-| Certificado | Comodín de ACM, compartido (`<ARN_CERTIFICADO_ACM>`) |
+| Zona DNS | `ia.blend360.com`, compartida. Vive en la cuenta 874641912777 y la maneja el equipo de Cloud. El código no crea registros: Cloud apunta cada dominio a la salida `AlbDns` del stack con un CNAME |
+| Certificado | Propio de SAGRILAFT, para los 3 dominios del ambiente. Lo emite Cloud en ACM de esta cuenta y región (`<ARN_CERTIFICADO_ACM>`). Se pasa con `-c certificateArn`: sin él, staging y producción no se generan |
 
 | Dominio | Staging | Producción |
 |---|---|---|
@@ -77,7 +79,7 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 
 | Parámetro | Valor |
 |---|---|
-| `KEYCLOAK_URL` | Dirección interna: `http://keycloak.sagrilaft-<ambiente>.local:8080` |
+| `KEYCLOAK_URL` | Dirección interna: `http://auth.bld-<ambiente>-sagrilaft-ecs.local:8080` |
 | `KEYCLOAK_REALM` / `KEYCLOAK_CLIENT_ID` | `sagrilaft` / `sagrilaft-portal` |
 | `KEYCLOAK_ISSUER_URL` y `KEYCLOAK_HOSTNAME` | El dominio de inicio de sesión del ambiente |
 
@@ -117,7 +119,7 @@ credenciales y la configuración: ver [P15](../PENDIENTES_PRODUCCION.md#p15).
 
 ### Parámetro creado a mano
 
-`/sagrilaft/prod/config/PORTAL_URL` vale `https://portal.sagrilaft.ia.blend360.com`, un
+En la cuenta anterior, `/sagrilaft/prod/config/PORTAL_URL` vale `https://portal.sagrilaft.ia.blend360.com`, un
 dominio que no es el del portal. No lo crea CDK ni lo lee el código (revisado el
 2026-11-23). El 2026-11-03 se decidió conservarlo porque no se descartó que algo
 externo lo use; esa decisión quedó en la versión anterior de
@@ -139,17 +141,18 @@ estos valores por defecto (`scripts/despliegue/build_and_push_ecr_images.py`).
 
 ## Secretos (Secrets Manager)
 
-Todos se llaman `sagrilaft/<ambiente>/<nombre>`.
+En la cuenta nueva se llaman `/bld/<ambiente>/sagrilaft/<componente>`. Entre paréntesis, el
+nombre que tienen en la cuenta anterior (`sagrilaft/<ambiente>/<nombre>`).
 
 | Secreto | Campos | Quién lo escribe | Notas |
 |---|---|---|---|
-| `db_credentials` | `username`, `password` (la aplicación solo usa estos dos) | CDK lo genera | Llegan como `DB_USER`/`DB_PASSWORD` al backend y `KC_DB_USERNAME`/`KC_DB_PASSWORD` a Keycloak. En producción AWS agrega `host`, `port`, `dbname`, `engine` y `dbInstanceIdentifier`, que nadie lee |
-| `app_secret` | `secret_key` | CDK lo genera | Llave con la que se sella (HMAC) el reporte PDF de auditoría |
-| `keycloak_admin` | `username`, `password` | CDK lo genera | Usuario administrador de Keycloak (`username` es `admin`). No cambiarlo desde `.env`: se desincroniza con Keycloak |
-| `zoho_credentials` | `client_id`, `client_secret`, `refresh_token`, `webhook_secret` | Se carga a mano (externo) | En producción CDK lo importa: desplegar siempre con `-c zohoSecretYaExiste=true` |
-| `smtp_credentials` | `username`, `password` | Se carga a mano en la consola | Cada ambiente usa su propio usuario de SES (ver abajo) |
-| `tusdatos_credentials` | `usuario`, `clave`, `token` | Se carga a mano | Desde el 2026-11-30 tiene, en los dos ambientes, el usuario y la clave de prueba que Tusdatos publica para su sandbox. Con el servicio real se usa `token` (o usuario y clave) |
-| `sagrilaft_listas_cautela_credentials` | `api_key` | CDK lo crea vacío | Llega al backend como `SAGRILAFT_API_KEY`. No se usa: es del proveedor retirado |
+| `db` (`db_credentials`) | `username`, `password` (la aplicación solo usa estos dos) | CDK lo genera | Llegan como `DB_USER`/`DB_PASSWORD` al backend y `KC_DB_USERNAME`/`KC_DB_PASSWORD` a Keycloak. En producción AWS agrega `host`, `port`, `dbname`, `engine` y `dbInstanceIdentifier`, que nadie lee |
+| `api` (`app_secret`) | `secret_key` | CDK lo genera | Llave con la que se sella (HMAC) el reporte PDF de auditoría |
+| `auth` (`keycloak_admin`) | `username`, `password` | CDK lo genera | Usuario administrador de Keycloak (`username` es `admin`). No cambiarlo desde `.env`: se desincroniza con Keycloak |
+| `zoho` (`zoho_credentials`) | `client_id`, `client_secret`, `refresh_token`, `webhook_secret` | Se carga a mano (externo) | En la cuenta nueva CDK lo crea vacío (`zohoSecretYaExiste=false`) y se llena con `sync_aws_runtime_assets.py`. En la cuenta anterior se creó a mano y CDK lo importa (`true`) |
+| `smtp` (`smtp_credentials`) | `username`, `password` | Se carga a mano en la consola | Cada ambiente usa su propio usuario de SES (ver abajo) |
+| `tusdatos` (`tusdatos_credentials`) | `usuario`, `clave`, `token` | Se carga a mano | Desde el 2026-11-30 tiene, en los dos ambientes, el usuario y la clave de prueba que Tusdatos publica para su sandbox. Con el servicio real se usa `token` (o usuario y clave) |
+| `listas` (`sagrilaft_listas_cautela_credentials`) | `api_key` | CDK lo crea vacío | Llega al backend como `SAGRILAFT_API_KEY`. No se usa: es del proveedor retirado |
 
 **Correo (SMTP).** Staging y desarrollo local comparten el usuario IAM
 `sagrilaft-ses-smtppp`; producción usa uno exclusivo, `ses-smtp-prod-sagrilaft`

@@ -376,7 +376,7 @@ en staging y en producción:
 El código ya está listo: producción admite Tusdatos y acepta API Token (preferido) o el usuario y
 la clave del portal de Tusdatos. Pasos el día de la compra, sin desarrollo:
 
-1. **Credenciales.** Llenar el secreto `sagrilaft/prod/tusdatos_credentials` con
+1. **Credenciales.** Llenar el secreto `/bld/prod/sagrilaft/tusdatos` con
    `{"token":"api_td_…","usuario":"","clave":""}` o, si Tusdatos no habilita tokens,
    `{"token":"","usuario":"<correo>","clave":"<clave>"}`. Nunca los dos a la vez.
 2. **Cuenta de Tusdatos.** En su panel, categorizar como «alto» las fuentes de SAGRILAFT (OFAC,

@@ -4,8 +4,9 @@ Qué revisar y qué hacer cuando algo falla. Las tareas abiertas están en
 [Pendientes](../produccion/PENDIENTES_PRODUCCION.md). Al final hay un
 [historial](#historial) de simulacros e incidentes pasados, separado de los procedimientos.
 
-Registros de cada servicio en CloudWatch: `/sagrilaft/<ambiente>/ecs/<servicio>`
-(`backend`, `frontend`, `portal`, `keycloak`, `listas-worker`, `migration`).
+Registros de cada servicio en CloudWatch: `/bld/<ambiente>/sagrilaft/<componente>`
+(`api`, `form`, `portal`, `auth`, `worker`, `migration`). En la cuenta anterior:
+`/sagrilaft/<ambiente>/ecs/<servicio>`.
 
 **Permisos.** Desde el 2026-12-04 el rol de AWS del equipo no puede leer CloudWatch, ECS,
 RDS, SSM ni SES: la mayoría de los comandos de este runbook los ejecuta el administrador de
@@ -73,7 +74,7 @@ red. Si no lo logra, responde 502 con un campo `hint`:
 - **«Problema de credenciales con el proveedor de firma electrónica…»** No sirve
   reintentar. Revisar en la consola de Zoho que el `refresh_token` siga vigente y que la
   cuenta tenga créditos de API. Las credenciales están en
-  `sagrilaft/<ambiente>/zoho_credentials`.
+  `/bld/<ambiente>/sagrilaft/zoho` (en la cuenta anterior, `sagrilaft/<ambiente>/zoho_credentials`).
 
 En los registros del backend: `Resiliencia API: Falla transitoria` (se agotaron los
 reintentos) o la traza de `ZohoSignAutenticacionError` / `ZohoSignIndisponibleError`,
@@ -129,7 +130,7 @@ Si la contraparte ve «Demasiadas solicitudes», es el límite de 60 subidas por
 Cuando las tareas nuevas no quedan sanas, ECS cancela el despliegue y CloudFormation
 vuelve a la versión anterior (circuit breaker).
 
-1. `aws cloudformation describe-stack-events --stack-name SagrilaftStack-<ambiente>` y
+1. `aws cloudformation describe-stack-events --stack-name <stack>` y
    buscar `ECS Deployment Circuit Breaker was triggered` para ver qué servicio falló.
 2. Ver los registros de ese servicio en el momento del fallo.
    - `CannotPullContainerError`: falta la imagen con ese tag en ECR. Las cuatro imágenes
@@ -141,7 +142,9 @@ vuelve a la versión anterior (circuit breaker).
 
 **No interrumpir un `cdk deploy` en curso.** Cortarlo con Ctrl+C fuerza una reversión
 que puede tardar más y dejar el stack en `UPDATE_ROLLBACK_FAILED`. Si eso pasa:
-`aws cloudformation continue-update-rollback --stack-name SagrilaftStack-<ambiente>`.
+`aws cloudformation continue-update-rollback --stack-name <stack>`.
+El `<stack>` es `bld-<ambiente>-sagrilaft` en la cuenta nueva y `SagrilaftStack-staging`
+en el staging que sigue en la cuenta anterior (se opera con el código de la etiqueta git `cuenta-anterior`).
 Un despliegue completo puede tardar de 10 a 15 minutos.
 
 <a id="despliegue-coordinado"></a>
@@ -185,7 +188,7 @@ comprobar en S3 si el lock sigue antes de reintentar.
 - **Antes de cada despliegue con migración:** una copia manual. Se borra cuando el
   siguiente despliegue con migración esté verificado. No debería haber más de una o dos
   de este tipo.
-- **Antes de abrir a usuarios:** tomar `sagrilaft-prod-pre-salida-produccion-<AAAAMMDD>` y
+- **Antes de abrir a usuarios:** tomar `bld-prod-sagrilaft-db-<AAAAMMDD>` ([cómo](../produccion/configuracion/ETIQUETADO_AWS.md#copias-manuales-de-la-base)) y
   conservarla de 30 a 90 días. Los datos de prueba ya se borraron el 2026-12-04
   ([sección 7](#limpieza)); falta la copia, y la tiene que tomar alguien con permisos de RDS.
 - **Staging:** sin copias manuales; no tiene datos que importen.
@@ -200,9 +203,10 @@ prueba, porque son anteriores a la limpieza del 2026-12-04:
 - `sagrilaft-prod-pre-ip-cliente-20261123`: tomada antes del despliegue del 2026-11-23.
 - `sagrilaft-prod-pre-tusdatos-sandbox-20261130`: tomada antes de la release del 2026-11-30.
 
-Una copia manual lleva las cuatro etiquetas y `ManagedBy=manual`, para no confundirla
-con las automáticas ([comando](../produccion/configuracion/ETIQUETADO_AWS.md#snapshots-de-rds)).
-La cuenta tiene bases de otros proyectos: filtrar siempre por `sagrilaftstack-<ambiente>-`.
+Una copia manual se crea con todas sus etiquetas y `ManagedBy=manual`, para no confundirla
+con las automáticas ([comando](../produccion/configuracion/ETIQUETADO_AWS.md#copias-manuales-de-la-base)).
+La cuenta actual tiene bases de otros proyectos, así que allá hay que filtrar siempre
+por `sagrilaftstack-<ambiente>-`. En la cuenta nueva la base se llama `bld-<ambiente>-sagrilaft-db`.
 
 ### Restaurar
 
@@ -307,7 +311,7 @@ rol actual no se puede tomar.
 
 Hay dos fuentes:
 
-- **Registros de la aplicación** (`/sagrilaft/<ambiente>/ecs/backend`). Los avisos de
+- **Registros de la aplicación** (`/bld/<ambiente>/sagrilaft/api`; en la cuenta anterior, `/sagrilaft/<ambiente>/ecs/backend`). Los avisos de
   seguridad (`RATE_LIMIT_EXCEEDED`, `CREDENTIALS_INVALID`, `ACCESS_DENIED`,
   `AUTH_FAILED`) traen `ip=` con la IP real del visitante. Si en cambio aparece una
   dirección `10.0.x.x`, el backend no está leyendo la IP real: revisar que

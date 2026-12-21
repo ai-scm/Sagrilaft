@@ -442,13 +442,13 @@ Sirven como aviso para quien mantenga el módulo:
 - Custodia en S3 (`LISTAS_CUSTODIA_BACKEND=s3`): informes y PDF del proveedor en el bucket
   de la aplicación, bajo `listas/custodia/<sha256>`. Solo el backend los entrega, después
   de verificarlos. La administración de listas exige custodia local y responde 409 con S3.
-- Trabajador como servicio de ECS (`sagrilaft-<ambiente>-listas-worker`,
+- Trabajador como servicio de ECS (`bld-<ambiente>-sagrilaft-worker`,
   `python -m infrastructure.listas.trabajador_servicio`), con un rol que solo accede a
-  `listas/custodia/*` y registros en `/sagrilaft/<ambiente>/ecs/listas-worker`. Corre con
+  `listas/custodia/*` y registros en `/bld/<ambiente>/sagrilaft/worker`. Corre con
   una tarea si las listas están activas y con 0 si están deshabilitadas
   (`-c listasWorkerCount` lo cambia). Hoy corre con 1 tarea en los dos ambientes.
 - Parámetros `LISTAS_CUSTODIA_BACKEND`, `LISTAS_CUSTODIA_S3_PREFIJO` y `LISTAS_TUSDATOS_URL`, y
-  el secreto `sagrilaft/<ambiente>/tusdatos_credentials` con el usuario y la clave de pruebas del
+  el secreto `/bld/<ambiente>/sagrilaft/tusdatos` con el usuario y la clave de pruebas del
   sandbox. Valores en [Configuración en AWS](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#listas-cautelares).
 - CDK: `-c proveedorListasCautela` acepta `simulado`/`dummy`, `externo`/`sagrilaft` y
   `deshabilitado` (sin contexto: `dummy` en staging y `deshabilitado` en producción).

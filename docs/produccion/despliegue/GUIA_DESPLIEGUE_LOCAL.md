@@ -4,6 +4,13 @@ Cómo publicar una versión nueva y cómo cambiar la infraestructura de un ambie
 existe, desde un computador. Si algo falla, ver el
 [runbook](../../operacion/RUNBOOK_OPERATIVO.md#ecs).
 
+> **Cuenta nueva y cuenta anterior.** Los scripts usan los nombres de la política de Blend
+> (stack `bld-<ambiente>-sagrilaft`, repositorios `bld-<ambiente>-sagrilaft-api`...,
+> ver [Etiquetas y nombres](../configuracion/ETIQUETADO_AWS.md)) y sirven para la cuenta
+> nueva (BLD - PROD - Apps Internal). La cuenta anterior (874641912777) tiene los nombres viejos
+> (`SagrilaftStack-<ambiente>`): mientras staging siga allá, se opera con
+> el código de la etiqueta git `cuenta-anterior`. Producción de la cuenta anterior no se opera.
+
 **En pocas palabras.** Desplegar una versión es:
 
 1. Construir y subir las 4 imágenes de la aplicación.
@@ -148,11 +155,11 @@ digests, y corre la prueba de humo. No construye imágenes ni crea el stack.
    | `digests` | El campo `digests` del manifiesto del [paso 1](#paso-1-publicar-las-imágenes-en-ecr) |
    | `expected_head` | La última migración de base de datos que trae el código nuevo |
    | `previous_revisions` | La última migración que trae el código que corre hoy |
-   | Dominios, zona, certificado, modelo de IA | [Configuración en AWS](../configuracion/MATRIZ_AWS_CONFIG.md#datos-de-la-cuenta) |
+   | Dominios, certificado, modelo de IA | [Configuración en AWS](../configuracion/MATRIZ_AWS_CONFIG.md#datos-de-la-cuenta) |
    | `snsAlertasSub` | El parámetro `ALERTAS_EMAIL_DESTINATARIO` de AWS; no se escribe en ningún documento |
 
    Los demás datos (región, modo, capacidad, NAT, `zohoSecretYaExiste`) ya vienen en el
-   ejemplo con el valor que se usa hoy.
+   ejemplo con el valor de la cuenta nueva.
 
    ⚠️ **Tres datos que hay que revisar siempre:**
    - `proveedorListasCautela`: el ejemplo trae `deshabilitado`, que **apaga Tusdatos**. Hoy
@@ -283,7 +290,7 @@ Un `cdk deploy` no ejecuta migraciones. Si solo cambian alarmas, parámetros o a
 del balanceador, no reinicia los servicios.
 
 1. **Usar los mismos datos de la tabla del [paso 2](#paso-2-preparar-y-revisar-la-release)**,
-   que forman el contexto completo (dominios, certificado, zona, modelo de IA, proveedor
+   que forman el contexto completo (dominios, certificado, modelo de IA, proveedor
    y dirección de Tusdatos, modo de pruebas de Zoho, NAT, capacidad). El tag de imagen debe ser el que corre hoy
    (`/health`), para no cambiar la versión sin querer.
 2. **Leer los destinatarios vigentes de SSM** (`ALERTAS_EMAIL_DESTINATARIO`) y pasarlos
@@ -291,18 +298,19 @@ del balanceador, no reinicia los servicios.
    suscripciones.
 3. **Variables:** `AWS_PROFILE`, `AWS_REGION=us-east-1` y `CUENTA_AWS` (CDK la exige).
 4. **En zsh, pasar el contexto como arreglo** (`"${CTX[@]}"`). Si se pasa como texto,
-   CDK ignora los `-c` y el diff sale falso (por ejemplo, propone borrar el NAT o crear
-   un certificado).
-5. **Revisar `cdk diff SagrilaftStack-<ambiente>`.** Solo debe aparecer lo que se quiere
+   CDK ignora los `-c` y el diff sale falso (por ejemplo, propone borrar el NAT).
+5. **Revisar `cdk diff bld-<ambiente>-sagrilaft`.** Solo debe aparecer lo que se quiere
    cambiar. Cualquier cambio en servicios de ECS, IAM o la base exige revisarlo antes.
    El CI no hace este diff: pegar su resumen en el PR del cambio.
-6. **En producción, tomar una copia manual de la base** ([cómo](../configuracion/ETIQUETADO_AWS.md#snapshots-de-rds)).
-7. **Desplegar** con `cdk deploy SagrilaftStack-<ambiente> --require-approval never` y
+6. **En producción, tomar una copia manual de la base** ([cómo](../configuracion/ETIQUETADO_AWS.md#copias-manuales-de-la-base)).
+7. **Desplegar** con `cdk deploy bld-<ambiente>-sagrilaft --require-approval never` y
    los mismos argumentos del diff. Comparar las tareas de ECS antes y después.
 8. **Después**, si hace falta, la release.
 
-En producción, `zohoSecretYaExiste=true` va siempre en el contexto: el secreto de Zoho se
-creó a mano y CDK lo importa.
+En la cuenta nueva, `zohoSecretYaExiste` va en `false`: el primer despliegue crea vacío el
+secreto de Zoho (`/bld/<ambiente>/sagrilaft/zoho`), y sus valores se cargan después con
+`scripts/aws/sync_aws_runtime_assets.py`. En la cuenta anterior iba en `true`, porque allá
+el secreto se creó a mano antes del primer despliegue.
 
 ⚠️ **No usar `npm run deploy:staging` ni `npm run deploy:prod`** de `infra/sagrilaft` para
 cambiar un ambiente que ya existe. Traen valores fijos que no son los de hoy:
