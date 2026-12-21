@@ -7,7 +7,7 @@
  * SRP: única responsabilidad = coordinar los sub-hooks y exponer la interfaz pública.
  * DIP: los pasos dependen de esta interfaz, no de implementaciones concretas.
  */
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { api } from '../../services/api';
 import {
   TOTAL_STEPS,
@@ -33,6 +33,10 @@ import { obtenerCamposDeDocumento } from '../../data/mapeoDocumentos';
 import { calcularValorDv } from '../../utils/inputValidation';
 import { useCorreccionPendiente } from '../correccion/useCorreccionPendiente';
 import { calcularRutaCorreccion, pasoSiguienteEn, pasoAnteriorEn } from '../../utils/rutaCorreccion';
+import { useDiligenciamiento } from '../../context/DiligenciamientoContext';
+
+/** Estados en los que la contraparte todavía puede editar; en los demás ya envió. */
+const ESTADOS_EDITABLES = new Set(['borrador', 'en_correccion']);
 
 const scrollTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -234,6 +238,15 @@ export function useFormulario() {
   );
 
   const recuperacion = useRecuperacionSesion(_setters);
+  const { salir } = useDiligenciamiento();
+
+  // Al recargar la página después de enviar, la sesión trae el formulario ya enviado:
+  // se muestra la confirmación (con la descarga del PDF) en vez del formulario.
+  useEffect(() => {
+    if (estadoFormulario && !ESTADOS_EDITABLES.has(String(estadoFormulario).toLowerCase())) {
+      setSubmitted(true);
+    }
+  }, [estadoFormulario]);
 
   // ── Handlers de formulario ───────────────────────────────────────────────
 
@@ -360,14 +373,7 @@ export function useFormulario() {
     limpiarError(tipoDoc);
     setUploadingDoc(prev => ({ ...prev, [tipoDoc]: true }));
     try {
-      let currentId = formularioId;
-      if (!currentId) {
-        const result = await api.crearFormulario({ pagina_actual: 1 });
-        currentId = result.id;
-        setFormularioId(currentId);
-        setCodigoPeticion(result.codigo_peticion);
-      }
-      const docRes = await api.subirDocumento(currentId, tipoDoc, file);
+      const docRes = await api.subirDocumento(formularioId, tipoDoc, file);
       setDocumentos(prev => ({ ...prev, [tipoDoc]: docRes }));
       limpiarError(tipoDoc);
       if (docRes.campos_sugeridos && Object.keys(docRes.campos_sugeridos).length > 0) {
@@ -441,20 +447,31 @@ export function useFormulario() {
   }, [estadoConfirmacion, documentos, formularioId, aplicarErrores, limpiarError]);
 
   /**
-   * Upsert remoto: crea el formulario si aún no existe en el servidor,
-   * o actualiza el existente. Devuelve el ID definitivo en ambos casos.
-   * Punto único de verdad para el patrón "crear-o-actualizar" que comparten
-   * handleSaveDraft y handleSubmit.
+   * Guarda el formulario en el servidor. El formulario siempre existe: lo crea el
+   * equipo interno al dar el acceso, y la sesión se abre sobre él.
+   * Lo comparten handleSaveDraft, handleSubmit y handleSalir.
    */
   const _sincronizarConServidor = async () => {
-    if (!formularioId) {
-      const result = await api.crearFormulario(_buildPayload());
-      setFormularioId(result.id);
-      setCodigoPeticion(result.codigo_peticion);
-      return result.id;
-    }
     await api.actualizarFormulario(formularioId, _buildPayload());
     return formularioId;
+  };
+
+  /**
+   * "Salir": guarda en el servidor y cierra la sesión. Si quedó guardado, borra también
+   * la copia local, para no dejar datos en un equipo compartido. Si no se pudo guardar
+   * (sin red), la copia local se conserva para retomar al volver a ingresar.
+   */
+  const handleSalir = async () => {
+    setSaving(true);
+    try {
+      await _sincronizarConServidor();
+      limpiarBorrador();
+    } catch {
+      guardarBorradorLocal();
+    } finally {
+      setSaving(false);
+    }
+    await salir();
   };
 
   const handleSaveDraft = async () => {
@@ -648,16 +665,15 @@ export function useFormulario() {
 
     setSaving(true);
     try {
-      const credenciales = recuperacion.credencialesRef?.current ?? null;
       const id = await _sincronizarConServidor();
-      await api.enviarFormulario(id, credenciales, todasLasAlertasActivas);
+      await api.enviarFormulario(id, todasLasAlertasActivas);
       limpiarBorrador();
       setSubmitted(true);
     } catch (err) {
       console.error('Error enviando formulario:', err);
       if (err.status === 401) {
-        // Credenciales ausentes o incorrectas: re-abrir modal con código pre-llenado.
-        recuperacion.abrirConError('Su sesión ha expirado. Ingrese su PIN para continuar.');
+        // La sesión venció o dejó de ser válida: vuelve al ingreso con código y PIN.
+        recuperacion.abrirConError('Su sesión terminó. Ingrese de nuevo con su código de petición y PIN; lo que guardó no se pierde.');
       } else if (err.status === 410) {
         // El AccesoManual venció: el usuario debe solicitar un nuevo enlace al área interna.
         alert('⚠️ El acceso ha expirado. Solicite un nuevo enlace al área responsable.');
@@ -683,7 +699,7 @@ export function useFormulario() {
     rutaCorreccion,
     hayPasoAnterior: pasoAnteriorEn(pasosNavegables, step) !== null,
     recuperacion,
-    codigoPeticion, estadoFormulario, camposACorregir, formDataOriginal, tablasOriginales, documentos, saving, uploadingDoc, eliminandoDoc,
+    formularioId, codigoPeticion, estadoFormulario, camposACorregir, formDataOriginal, tablasOriginales, documentos, saving, uploadingDoc, eliminandoDoc,
     estadoConfirmacion, confirmarEliminacion, cancelarEliminacion,
     juntaDirectiva, accionistas, beneficiarios, submitted, lastSaved,
     referenciasComerciales, handleReferenciaChange: onReferenciaChange, addReferencia, eliminarReferencia: onEliminarReferencia,
@@ -691,7 +707,7 @@ export function useFormulario() {
     infoBancariaPagos, handleInfoBancariaPagosChange: onInfoBancariaPagosChange, addInfoBancariaPagos, eliminarInfoBancariaPagos: onEliminarInfoBancariaPagos,
     handleChange, handleMonedaExtranjeraChange, handleActividadChange, handleTiposTransaccionChange,
     handleMonedaDeclaracionChange,
-    handleFileChange, handleRemoveFile, handleSaveDraft,
+    handleFileChange, handleRemoveFile, handleSaveDraft, handleSalir,
     handleNext, handlePrev, handleStepClick, irAPasoCorreccion, handleSubmit,
     handleJuntaChange: onJuntaChange, handleJuntaTipoIdChange: onJuntaTipoIdChange, addJuntaMember, eliminarJuntaMember: onEliminarJuntaMember,
     handleAccionistaChange: onAccionistaChange, handleAccionistaTipoIdChange: onAccionistaTipoIdChange, addAccionista, eliminarAccionista: onEliminarAccionista,

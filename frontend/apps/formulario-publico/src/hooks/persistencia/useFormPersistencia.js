@@ -15,9 +15,8 @@
  *     Sincroniza con el servidor a menor frecuencia. Fallo silencioso;
  *     la Capa 1 actúa como respaldo si el servidor no está disponible.
  *
- * La detección y restauración del borrador al montar fue extraída a
- * useRecuperacionSesion, que gestiona el flujo de recuperación por acceso manual
- * (código de petición + PIN) y la resolución por token (?token=...).
+ * La restauración al abrir la sesión (código + PIN, enlace del correo o recarga de
+ * la página) está en useRecuperacionSesion y DiligenciamientoContext.
  *
  * SRP: única responsabilidad = orquestar las tres capas de escritura y
  *      exponer la limpieza del borrador tras un envío exitoso.
