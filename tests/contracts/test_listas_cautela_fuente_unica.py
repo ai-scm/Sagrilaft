@@ -32,7 +32,7 @@ from api.schemas import DisponibilidadSagrilaft
 
 def _preparar_env_base(monkeypatch, entorno: str) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:pass@localhost:5432/db")
-    monkeypatch.setenv("SECRET_KEY", "test-secret")
+    monkeypatch.setenv("SECRET_KEY", "clave-de-pruebas-larga-como-la-de-aws-0123456789")  # staging y producción exigen una clave fuerte
     monkeypatch.setenv("APP_ENV", entorno)
     monkeypatch.setenv("STORAGE_BACKEND", "s3")
     monkeypatch.setenv("S3_BUCKET", "bucket-de-prueba")

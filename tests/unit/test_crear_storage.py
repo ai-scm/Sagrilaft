@@ -39,7 +39,7 @@ def test_backend_desconocido_lanza_error(tmp_path: Path):
 @pytest.fixture
 def entorno_base(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:pass@localhost:5432/db")
-    monkeypatch.setenv("SECRET_KEY", "test-secret")
+    monkeypatch.setenv("SECRET_KEY", "clave-de-pruebas-larga-como-la-de-aws-0123456789")  # staging y producción exigen una clave fuerte
     monkeypatch.setenv("FRONTEND_URL", "https://forms.test")
     monkeypatch.setenv("PORTAL_INTERNO_URL", "https://portal.test")
     monkeypatch.setenv("PROVEEDOR_LISTAS_CAUTELA", "deshabilitado")

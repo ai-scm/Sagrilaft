@@ -10,9 +10,11 @@ Diseño:
   - Los routers dependen solo de api.dependencies, api.schemas y domain.* (tipos).
 """
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Security
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Optional
 
+from domain.excepciones import SesionFormularioInvalidaError
 from domain.puertos.extraccion_ia import ExtractorIAImp
 from domain.puertos.almacenamiento import IAlmacenamiento
 from domain.puertos.auditoria import RepositorioAuditoria
@@ -40,6 +42,7 @@ from infrastructure.composicion.dependencies import (
     obtener_storage,
 )
 from infrastructure.notificaciones.email_service import EmailService
+from infrastructure.seguridad.sesion_formulario import derivar_llave
 from services.acceso_manual.acceso_manual_service import AccesoManualService
 from services.auditoria.auditoria_service import AuditoriaService
 from services.expedientes.comparacion import ComparadorService
@@ -55,6 +58,7 @@ from services.expedientes.handlers import (
 )
 from services.expedientes.reportes import RendereadorReporteService
 from services.firma.firma_service import FirmaService
+from services.sesion.sesion_formulario_service import SesionFormularioService
 from services.formulario.documento_service import DocumentoService
 from services.formulario.formulario_service import FormularioService
 from services.formulario.verificacion_sagrilaft import ServicioVerificacionSagrilaft
@@ -98,6 +102,25 @@ def obtener_servicio_acceso(
     notificador: INotificador = Depends(obtener_servicio_email),
 ) -> AccesoManualService:
     return AccesoManualService(repo, config.frontend_urls[0], notificador)
+
+
+def obtener_servicio_sesion(
+    repo: RepositorioAccesoManual = Depends(obtener_repo_acceso),
+    config: AppConfig = Depends(obtener_config),
+) -> SesionFormularioService:
+    return SesionFormularioService(repo, derivar_llave(config.secret_key))
+
+
+_portador_sesion = HTTPBearer(auto_error=False)
+
+
+def obtener_token_sesion(
+    credenciales: Optional[HTTPAuthorizationCredentials] = Security(_portador_sesion),
+) -> str:
+    """La llave de sesión que manda la contraparte. Sin ella, la petición no sigue."""
+    if credenciales is None or not credenciales.credentials:
+        raise SesionFormularioInvalidaError("sin llave")
+    return credenciales.credentials
 
 
 def obtener_alertas_portal(solicitud: Request) -> Optional[IAlertasPortal]:

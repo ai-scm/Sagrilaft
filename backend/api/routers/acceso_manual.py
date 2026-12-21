@@ -11,7 +11,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends, Request, status
 
-from api.dependencies import obtener_servicio_acceso
+from api.dependencies import obtener_servicio_acceso, obtener_servicio_sesion
 from api.limitador import limitador
 from api.middleware.autenticacion import UsuarioPortalInterno, portal_interno
 from api.rbac import contrapartes_permitidas
@@ -20,11 +20,12 @@ from api.schemas import (
     AccesoManualResumen,
     ActualizarCorreoAcceso,
     EstadoCorreoAcceso,
-    FormularioConDetalles,
+    FormularioConSesion,
     SolicitudAccesoManual,
 )
 from domain.contratos import SolicitudCreacionAcceso
 from services.acceso_manual.acceso_manual_service import AccesoManualService
+from services.sesion.sesion_formulario_service import SesionFormularioService
 
 enrutador = APIRouter(prefix="/api/accesos-manuales", tags=["accesos-manuales"])
 
@@ -150,7 +151,7 @@ def capturar_correo_desde_acceso_manual(
 
 @enrutador.get(
     "/token/{token}",
-    response_model=FormularioConDetalles,
+    response_model=FormularioConSesion,
     summary="Resolver token de diligenciamiento",
     description=(
         "Valida el token incluido en el enlace enviado al destinatario y devuelve "
@@ -168,5 +169,8 @@ def obtener_formulario_por_codigo_acceso(
     request: Request,
     token: str,
     servicio: AccesoManualService = Depends(obtener_servicio_acceso),
-) -> FormularioConDetalles:
-    return servicio.resolver_token(token)
+    servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+) -> dict:
+    formulario = servicio.resolver_token(token)
+    sesion = servicio_sesion.emitir(formulario["id"])
+    return {**formulario, "sesion": {"token": sesion.token, "vence": sesion.vence}}
