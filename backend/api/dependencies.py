@@ -265,6 +265,21 @@ def obtener_servicio_verificacion_sagrilaft(
     return ServicioVerificacionSagrilaft(consultor, repo)
 
 
+def ia_bajo_demanda_habilitada(config: AppConfig = Depends(obtener_config)) -> bool:
+    """Estado de IA_RUTAS_BAJO_DEMANDA (única fuente: AppConfig.aws)."""
+    return config.aws.rutas_bajo_demanda_habilitadas
+
+
+def exigir_ia_bajo_demanda(habilitada: bool = Depends(ia_bajo_demanda_habilitada)) -> None:
+    """Corta las rutas de IA bajo demanda cuando están apagadas, antes de llamar a Bedrock.
+
+    Responde 404, como si la ruta no existiera, para no anunciar funciones apagadas. La
+    lectura con IA al subir un documento no pasa por aquí y sigue funcionando.
+    """
+    if not habilitada:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
 def sagrilaft_habilitado(config: AppConfig = Depends(obtener_config)) -> bool:
     """Estado del feature flag PROVEEDOR_LISTAS_CAUTELA (única fuente: AppConfig)."""
     return config.listas_cautela.proveedor != PROVEEDOR_DESHABILITADO
