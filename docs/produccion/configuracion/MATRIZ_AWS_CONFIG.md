@@ -55,7 +55,7 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 |---|---|---|---|
 | `APP_ENV` | Nombre del ambiente que ve la aplicación | `staging` | `production` |
 | `AWS_REGION` | Región | `us-east-1` | igual |
-| `FRONTEND_URL` | Orígenes web permitidos (CORS): formulario y portal | los dos dominios de staging | los dos dominios de producción |
+| `FRONTEND_URL` | Orígenes web permitidos (CORS y revisión de `Origin` del formulario): primero el formulario, después el portal. Con el primero se arma el enlace de los correos | los dos dominios de staging | los dos dominios de producción |
 | `PORTAL_INTERNO_URL` | Dirección del portal, para enlaces en correos | `https://staging-sagrilaft.ia.blend360.com` | `https://sagrilaft.ia.blend360.com` |
 | `UVICORN_WORKERS` | Procesos del backend por copia | `4` | `4` |
 | `TRUSTED_PROXY_IPS` | Red interna desde la que se acepta la IP real del visitante (la del balanceador). Ver [runbook](../../operacion/RUNBOOK_OPERATIVO.md#ip-real) | `10.0.0.0/16` (CDK lo toma de la red) | igual |

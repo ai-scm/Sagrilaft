@@ -92,7 +92,10 @@ PostgreSQL ya existe en el harness mediante `TEST_DATABASE_ADMIN_URL` o
 ### 3. API HTTP real
 
 El fixture `cliente_api` levanta la app con Uvicorn en `127.0.0.1` y un puerto
-libre. Luego usa `httpx.Client` para llamar endpoints reales.
+libre. Luego usa `httpx.Client` para llamar endpoints reales. Como el navegador,
+manda la cabecera `Origin` del formulario y guarda las cookies con la llave de sesion
+de cada formulario. `tests/integration/soporte/sesion.py` tiene ayudantes para leer,
+quitar o reemplazar esa cookie en las pruebas de rechazo.
 
 Se usa este enfoque porque en este entorno `fastapi.testclient.TestClient` y
 `httpx.ASGITransport` quedaron bloqueados incluso con una FastAPI minima. Uvicorn
@@ -205,14 +208,13 @@ Estos tests validan el contrato de entrada del flujo principal:
 - crear acceso manual con correo valido responde `201`;
 - la respuesta incluye credenciales de acceso: `formulario_id`,
   `codigo_peticion`, `pin`, `token_diligenciamiento` y
-  `enlace_diligenciamiento`;
+  `enlace_diligenciamiento`, que termina en `/#t=<token>`;
 - `correo_enviado` queda en `true` usando `NotificadorEnMemoria`;
 - el doble de correo registra exactamente una notificacion de acceso creado.
 
 Esto confirma que el backend ya no permite crear accesos manuales nuevos sin
-correo destinatario. Los endpoints de consulta/actualizacion de correo por token
-quedan fuera del flujo principal y se consideran compatibilidad para accesos
-historicos.
+correo destinatario. Las rutas viejas de consulta y actualizacion de correo por
+token ya no existen (lo comprueba `test_enlace_un_solo_uso.py`).
 
 ### 3. Flujo principal de diligenciamiento
 
@@ -221,12 +223,14 @@ historicos.
 Este test valida el primer camino funcional completo del proyecto:
 
 - el portal interno crea un acceso manual con correo obligatorio;
-- el destinatario externo entra por el link de diligenciamiento usando
-  `token_diligenciamiento`;
-- el ingreso por link no pide codigo ni PIN;
+- el destinatario externo entra una vez con el enlace del correo: el token va en
+  el cuerpo de `POST /api/accesos-manuales/enlace/ingresar`;
+- el enlace no pide codigo ni PIN y deja la llave de sesion en la cookie del
+  formulario;
 - el formulario queda en estado `borrador`;
-- el backend acepta autoguardado remoto con `PUT /api/formularios/{id}`;
-- si el destinatario necesita retomar sesion, usa `codigo_peticion` + `pin`;
+- el backend acepta autoguardado remoto con `PUT /api/formularios/{id}` y esa llave;
+- si el destinatario necesita retomar sesion, usa `codigo_peticion` + `pin` (el
+  enlace ya se uso);
 - la recuperacion devuelve el mismo formulario con los datos autoguardados.
 
 Este test todavia no radica el formulario. El envio final requiere completar
@@ -242,7 +246,8 @@ completitud del formulario:
 - un token inexistente no resuelve ningun formulario y retorna `404`;
 - un codigo de peticion inexistente no recupera sesion y retorna `401`;
 - un PIN incorrecto no recupera sesion y retorna `401`;
-- un token incorrecto no autoriza el envio final y retorna `401`;
+- una llave de sesion incorrecta no autoriza el envio final y retorna `401` con
+  el mismo mensaje generico de cualquier llave invalida;
 - un acceso expirado bloquea tanto el link de diligenciamiento como la
   recuperacion por codigo + PIN, ambos con `410`.
 
@@ -259,7 +264,7 @@ documentos, PDF ni storage definitivo:
 
 - un formulario creado por acceso manual no puede enviarse incompleto;
 - el backend responde `valido=false` con errores de campos obligatorios;
-- un intento de envio invalido no consume el token de diligenciamiento;
+- un intento de envio invalido no consume el acceso;
 - el payload minimo de persona juridica se puede autoguardar;
 - la recuperacion con codigo de peticion + PIN devuelve ese mismo payload
   autoguardado;
@@ -339,7 +344,7 @@ En ambos casos se valida que:
 Adicionalmente, para persona juridica y persona natural se comprueba el bloqueo
 posterior del acceso:
 
-- volver a entrar por token retorna `410`;
+- volver a usar el enlace retorna `410`;
 - intentar retomar con codigo de peticion + PIN retorna `409`;
 - el listado del portal muestra `estado_acceso=consumido`.
 
@@ -393,7 +398,7 @@ Este test valida el ciclo de devolucion desde un expediente radicado:
   metadata de correccion;
 - se reactiva el acceso externo: `consumed_at` vuelve a `NULL` y se genera un
   token nuevo;
-- el token anterior deja de resolver y el token nuevo abre el formulario en
+- el enlace anterior deja de resolver (`404`) y el nuevo abre el formulario en
   correccion;
 - la recuperacion por codigo + PIN vuelve a quedar disponible;
 - se emite alerta interna `FORMULARIO_DEVUELTO` con etiquetas legibles de los
@@ -412,9 +417,9 @@ alertas del sistema.
 Este test valida que la contraparte pueda subsanar y reenviar despues de una
 devolucion:
 
-- el destinatario entra con el token nuevo de correccion;
+- el destinatario entra con el enlace nuevo de correccion;
 - autoguarda un dato corregido mientras el formulario esta en `en_correccion`;
-- reenvia con el token vigente;
+- reenvia con la llave de sesion que obtuvo al entrar;
 - el formulario vuelve a `enviado`;
 - el acceso vuelve a quedar consumido;
 - se registra un segundo evento `FORMULARIO_ENVIADO` con estado anterior
@@ -423,7 +428,7 @@ devolucion:
   version anterior;
 - el snapshot del PDF v2 contiene el dato corregido;
 - se emite alerta interna `FORMULARIO_CORREGIDO`;
-- el token de correccion queda bloqueado despues del reenvio;
+- el enlace de correccion ya no sirve despues (se uso al entrar);
 - el detalle del expediente vuelve a `modo_trabajo=""` y conserva el historial de
   versiones del PDF.
 
@@ -443,7 +448,7 @@ Este test valida la decision interna de rechazo definitivo:
 - se emite alerta interna `FORMULARIO_RECHAZADO` con el motivo interno;
 - se envia notificacion de rechazo al destinatario usando solo el mensaje
   redactado para la contraparte;
-- el token ya consumido sigue bloqueado;
+- el enlace del acceso consumido sigue bloqueado (`410`);
 - el detalle del expediente refleja `estado=rechazado` y no expone modo de
   correccion.
 
@@ -579,9 +584,11 @@ Estos tests validan límites de abuso sobre endpoints públicos sensibles:
 - cinco intentos con PIN incorrecto responden `401`;
 - el sexto intento responde `429` con mensaje controlado;
 - `POST /api/formularios/{formulario_id}/enviar` permite hasta 10 intentos por
-  minuto por cliente;
-- diez envíos con token incorrecto responden `401`;
-- el intento once responde `429`;
+  minuto por cliente: con la llave valida, diez envios de un formulario incompleto
+  responden `200` con sus errores y el once responde `429`;
+- con una llave falsa, enviar siempre responde `401`: la llave se rechaza antes de
+  llegar a la ruta, asi que no suma al limite. Enviar ya no recibe codigo ni PIN, asi
+  que no sirve para adivinarlos;
 - el harness limpia los contadores del rate limiter entre pruebas para evitar
   falsos positivos.
 
@@ -677,6 +684,71 @@ compatibilidad del código anterior con el esquema final. Falta ensayar el salto
 con datos anonimizados representativos, roles/permisos y configuración RDS, su versión
 menor concreta y collation, duración/bloqueos con volumen y recuperación.
 
+### 20. Llave de sesion, enlace de un solo uso y rutas protegidas
+
+`test_sesion_formulario_emision.py`, `test_sesion_rutas_formulario.py`,
+`test_sesion_cookie_y_origen.py`, `test_enlace_un_solo_uso.py` y
+`tests/contracts/test_rutas_protegidas.py`
+
+Cubren el acceso de la contraparte
+([como funciona](../../docs/arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes)):
+
+- el ingreso con codigo y PIN y el del enlace dejan la llave en una cookie
+  HttpOnly, SameSite=Strict, por formulario, que dura lo mismo que la llave; la
+  llave no va en el cuerpo y en la cabecera `Authorization` no sirve;
+- renovar cambia la llave; se niega sin llave, con una falsa o firmada por otro, si
+  se regenero el PIN, si vencio el acceso o si pasaron 12 horas desde el ingreso
+  (tambien al recargar la pagina);
+- cada ruta del formulario responde `401` sin su llave, con una falsa o con la de
+  otro formulario, siempre con el mismo mensaje; la llave nunca se escribe en los
+  registros;
+- toda accion que cambia algo, incluidos los ingresos, responde `403` sin la
+  cabecera `Origin` del formulario o con una ajena; las lecturas no la exigen;
+- dos formularios en el mismo navegador no se pisan, recargar recupera el
+  formulario y cerrar la sesion borra la cookie;
+- el enlace sirve una vez: el segundo uso responde `404`; si dos pestanas lo usan
+  a la vez, solo una gana; un enlace vencido no se gasta;
+- el contrato de rutas falla si una ruta `/api` no exige Keycloak, la llave o no
+  esta en la lista publica, si alguna lleva el token en la URL o si vuelven crear
+  formulario y leer por codigo.
+
+`tests/unit/test_sesion_cookie.py` revisa que en staging y produccion la cookie
+lleve el prefijo `__Host-` y Secure, que las pruebas por http no pueden ver.
+
+### 21. Formulario en navegadores reales
+
+`test_formulario_en_navegadores.py` y `tests/navegador_formulario/flujo.mjs`
+
+Levanta el backend del harness y el formulario con Vite, y recorre el formulario en
+navegadores reales: ingreso con codigo y PIN, cookie que la pagina no puede leer,
+subida de un documento desde la pantalla, recarga, dos formularios en pestanas
+distintas, salir, enlace de un solo uso (que desaparece de la direccion),
+renovacion por actividad y aviso de vencimiento (con un reloj controlado), envio y
+descarga del PDF. Ademas comprueba que el navegador manda `Origin` en cada peticion
+que cambia algo y que ninguna recibe `403`.
+
+Necesita Node y los navegadores de Playwright, asi que no corre por defecto: se
+salta si no se define `SAGRILAFT_NAVEGADORES`.
+
+```bash
+SAGRILAFT_NAVEGADORES=chromium,chrome,firefox venv/bin/pytest tests/integration/test_formulario_en_navegadores.py
+```
+
+Valores: `chromium`, `chrome` (Google Chrome instalado), `msedge` (Microsoft Edge
+instalado), `firefox`, `webkit` (el motor de Safari) e `iphone` (WebKit con pantalla
+de iPhone). Si el equipo no tiene las bibliotecas de WebKit, se usa la imagen oficial
+de Playwright, con la misma version que `frontend/package.json`:
+
+```bash
+docker run --rm --network host --init mcr.microsoft.com/playwright:v1.63.0-noble \
+    npx -y playwright@1.63.0 run-server --port 3123 --host 127.0.0.1
+PLAYWRIGHT_SERVIDOR=ws://127.0.0.1:3123/ SAGRILAFT_NAVEGADORES=webkit,iphone venv/bin/pytest tests/integration/test_formulario_en_navegadores.py
+```
+
+`SAGRILAFT_NAVEGADORES_RESULTADOS=<carpeta>` guarda un resumen por navegador
+(version, pasos y el `Origin` y la respuesta de cada peticion). Safari real (Mac e
+iPhone) y Edge se prueban a mano en staging ([P22](../../docs/produccion/PENDIENTES_PRODUCCION.md#p22)).
+
 ## De Que Forma
 
 La validacion se hizo con pruebas HTTP reales contra la aplicacion FastAPI:
@@ -685,7 +757,10 @@ La validacion se hizo con pruebas HTTP reales contra la aplicacion FastAPI:
   `httpx.Client`;
 - cada test usa una base SQLite aislada creada desde los modelos SQLAlchemy
   reales;
-- `get_db` se sobreescribe para entregar la sesion de prueba;
+- `get_db` se sobreescribe para entregar la sesion de prueba. Las pruebas que
+  mandan peticiones a la vez (subidas simultaneas, navegadores reales) usan en cambio
+  una sesion por peticion, como en produccion (`soporte/base_datos.py`): con la sesion
+  compartida, una peticion la usa mientras otra hace commit y SQLAlchemy falla;
 - `portal_interno` se sobreescribe con un usuario interno de prueba;
 - `obtener_servicio_email` se sobreescribe con `NotificadorEnMemoria`;
 - AWS, Zoho, Keycloak, SES/SNS y Bedrock no se ejecutan realmente;
@@ -701,10 +776,14 @@ Los tests agregados ejercitan endpoints reales:
 - `POST /api/formularios/{formulario_id}/documentos`;
 - `GET /api/formularios/{formulario_id}/documentos`;
 - `POST /api/formularios/sesion/recuperar-por-acceso`;
+- `GET /api/formularios/{formulario_id}/sesion`,
+  `POST /api/formularios/{formulario_id}/sesion/renovar` y
+  `DELETE /api/formularios/{formulario_id}/sesion`;
+- `GET /api/formularios/{formulario_id}/pdf`;
 - `POST /api/formularios/{formulario_id}/enviar` para validar el rechazo de
-  credenciales invalidas, formularios incompletos, documentos faltantes y la
-  radicacion valida con los seis documentos obligatorios, ademas de rate limiting
-  por token incorrecto;
+  llaves invalidas, formularios incompletos, documentos faltantes y la
+  radicacion valida con los seis documentos obligatorios, ademas del limite de
+  envios;
 - `GET /api/expedientes/`;
 - `GET /api/expedientes/{formulario_id}`;
 - `GET /api/expedientes/{formulario_id}/documentos/{doc_id}/descargar`;
