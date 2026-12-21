@@ -23,6 +23,8 @@ import tarfile
 import tempfile
 from urllib.parse import urlsplit
 
+from nomenclatura_blend import repositorio, ruta
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENTS = ("backend", "formulario-publico", "portal-interno", "keycloak")
 ACTIVE_LOCK = ContextVar("publication_lock_fd", default=None)
@@ -196,7 +198,8 @@ def build_config_from_ssm(environment, account, region, api=None):
             "Cuenta activa distinta de --account")
     keys = ("APP_ENV", "FRONTEND_URL", "PORTAL_INTERNO_URL", "KEYCLOAK_ISSUER_URL",
             "KEYCLOAK_REALM", "KEYCLOAK_CLIENT_ID")
-    names = [f"/sagrilaft/{environment}/config/{key}" for key in keys]
+    # Son parámetros del backend: /bld/<ambiente>/sagrilaft/api/<clave en minúsculas>.
+    names = [ruta(environment, "api", key) for key in keys]
     response = api.call("ssm", "get-parameters", "--names", *names)
     parameters = response.get("Parameters", [])
     require(not response.get("InvalidParameters") and len(parameters) == len(names),
@@ -261,7 +264,7 @@ def publish(environment, account, region, tag, options, manifest_path, approved=
     try:
         require(api.call("sts", "get-caller-identity").get("Account") == account, "Cuenta activa distinta de --account")
         for name in COMPONENTS:
-            repo = f"sagrilaft-{environment}-{name}"
+            repo = repositorio(environment, name)
             api.immutable(repo)
             digest = api.digest(repo, tag)
             evidence = approved["images"].get(name) if approved else None
@@ -283,7 +286,7 @@ def publish(environment, account, region, tag, options, manifest_path, approved=
                 login_ecr(region, registry)
                 with source_snapshot(tag) as source:
                     for name in missing:
-                        repo = f"sagrilaft-{environment}-{name}"
+                        repo = repositorio(environment, name)
                         uri = f"{registry}/{repo}"
                         print(f"Publicando {name}:{tag}", flush=True)
                         api.immutable(repo)
@@ -298,8 +301,8 @@ def publish(environment, account, region, tag, options, manifest_path, approved=
                                                     "inputsHash": inputs_hash(tag, options[name]), "status": "published"}
                         save_manifest(manifest_path, manifest)
         for name in COMPONENTS:
-            api.immutable(f"sagrilaft-{environment}-{name}")
-            require(api.digest(f"sagrilaft-{environment}-{name}", tag) == manifest["images"][name]["digest"], "Imagen cambió durante la publicación")
+            api.immutable(repositorio(environment, name))
+            require(api.digest(repositorio(environment, name), tag) == manifest["images"][name]["digest"], "Imagen cambió durante la publicación")
         manifest["digests"] = {name: manifest["images"][name]["digest"] for name in COMPONENTS}
         manifest["complete"] = True
         save_manifest(manifest_path, manifest)

@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "despliegue"))
 import build_and_push_ecr_images as publisher
+from nomenclatura_blend import repositorio
 
 REAL_RUN = subprocess.run
 REAL_OUTPUT = subprocess.check_output
@@ -56,8 +57,8 @@ def test_ssm_build_config_uses_selected_environment_and_account():
             values = {"APP_ENV": "staging", "FRONTEND_URL": "https://form.test,https://portal.test",
                       "PORTAL_INTERNO_URL": "https://portal.test", "KEYCLOAK_ISSUER_URL": "https://auth.test",
                       "KEYCLOAK_REALM": "sagrilaft", "KEYCLOAK_CLIENT_ID": "sagrilaft-portal"}
-            assert all(name.startswith("/sagrilaft/staging/config/") for name in args[1:])
-            return {"Parameters": [{"Name": name, "Value": values[name.rsplit("/", 1)[-1]]}
+            assert all(name.startswith("/bld/stag/sagrilaft/api/") for name in args[1:])
+            return {"Parameters": [{"Name": name, "Value": values[name.rsplit("/", 1)[-1].upper()]}
                                    for name in args[1:]]}
     result = publisher.build_config_from_ssm("staging", ACCOUNT, REGION, ConfigApi())
     assert result["VITE_KEYCLOAK_URL"] == "https://auth.test"
@@ -90,7 +91,7 @@ def test_ssm_build_config_rejects_incomplete_or_inconsistent_inputs(problem):
             names = list(args[1:])
             if problem == "missing":
                 names.pop()
-            return {"Parameters": [{"Name": name, "Value": values[name.rsplit("/", 1)[-1]]}
+            return {"Parameters": [{"Name": name, "Value": values[name.rsplit("/", 1)[-1].upper()]}
                                    for name in names]}
     with pytest.raises(publisher.PrecondicionError):
         publisher.build_config_from_ssm("prod", ACCOUNT, REGION, ConfigApi())
@@ -135,13 +136,13 @@ def approved_manifest(options):
     registry = f"{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com"
     return {"version": 1, "environment": "staging", "account": ACCOUNT, "region": REGION,
             "tag": SHA, "platform": publisher.PLATFORM, "complete": True,
-            "images": {name: {"repository": f"{registry}/sagrilaft-staging-{name}", "digest": DIGEST,
+            "images": {name: {"repository": f"{registry}/{repositorio('staging', name)}", "digest": DIGEST,
                                "inputsHash": publisher.inputs_hash(SHA, options[name])}
                        for name in publisher.COMPONENTS}}
 
 
 def seed(api):
-    api.images = {f"sagrilaft-staging-{n}": DIGEST for n in publisher.COMPONENTS}
+    api.images = {repositorio("staging", n): DIGEST for n in publisher.COMPONENTS}
 
 
 def test_publish_four_sha_images_and_manifest(rig):
@@ -172,7 +173,7 @@ def test_resume_partial_builds_only_missing(rig):
     approved = approved_manifest(options)
     approved["complete"] = False
     approved["images"] = {"backend": approved["images"]["backend"]}
-    api.images["sagrilaft-staging-backend"] = DIGEST
+    api.images[repositorio("staging", "backend")] = DIGEST
     result = publish(approved)
     assert result["complete"]
     assert len([c for c in calls if c[:2] == ["docker", "push"]]) == 3
@@ -226,7 +227,7 @@ def test_partial_failure_preserves_confirmed_digests(rig, monkeypatch):
     api, calls, options, path, publish = rig
     original = publisher.run
     def run(command, cwd=None):
-        if command[:2] == ["docker", "push"] and "formulario-publico" in command[-1]:
+        if command[:2] == ["docker", "push"] and repositorio("staging", "formulario-publico") in command[-1]:
             raise subprocess.CalledProcessError(1, command)
         original(command, cwd)
     monkeypatch.setattr(publisher, "run", run)

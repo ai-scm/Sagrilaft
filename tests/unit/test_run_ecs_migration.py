@@ -13,10 +13,10 @@ SPEC = importlib.util.spec_from_file_location("migration_launcher", ROOT / "scri
 launcher = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(launcher)
 PREFIX = "arn:aws:ecs:us-east-1:123456789012:"
-CLUSTER = PREFIX + "cluster/sagrilaft-staging"
-DEFINITION = PREFIX + "task-definition/sagrilaft-staging-migration:42"
-TASK = PREFIX + "task/sagrilaft-staging/abc123"
-IMAGE = "123456789012.dkr.ecr.us-east-1.amazonaws.com/sagrilaft-staging-backend:release-new"
+CLUSTER = PREFIX + "cluster/bld-stag-sagrilaft-ecs"
+DEFINITION = PREFIX + "task-definition/bld-stag-sagrilaft-migration:42"
+TASK = PREFIX + "task/bld-stag-sagrilaft-ecs/abc123"
+IMAGE = "123456789012.dkr.ecr.us-east-1.amazonaws.com/bld-stag-sagrilaft-api:release-new"
 DIGEST = "sha256:" + "a" * 64
 
 
@@ -24,7 +24,7 @@ DIGEST = "sha256:" + "a" * 64
 def setup(monkeypatch):
     env = {
         "AWS_REGION": "us-east-1", "AWS_ACCOUNT_ID": "123456789012",
-        "ECS_CLUSTER_NAME": "sagrilaft-staging", "ECS_MIGRATION_TASK_DEFINITION_ARN": DEFINITION,
+        "ECS_CLUSTER_NAME": "bld-stag-sagrilaft-ecs", "ECS_MIGRATION_TASK_DEFINITION_ARN": DEFINITION,
         "ECS_SECURITY_GROUP_ID": "sg-123abc", "ECS_PRIVATE_SUBNET_IDS": "subnet-123abc,subnet-456def",
         "ECS_MIGRATION_EXPECTED_IMAGE": IMAGE, "ECS_MIGRATION_EXPECTED_DIGEST": DIGEST,
         "ECS_MIGRATION_CLIENT_TOKEN": "staging-release-new-attempt-1", "ECS_MIGRATION_TIMEOUT_SECONDS": "10",

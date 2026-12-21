@@ -16,7 +16,7 @@ def plan():
             "desired_count": 1, "expected_head": "head2", "previous_revisions": ["head1"],
             "digests": {k: "sha256:" + "a" * 64 for k in release.SERVICES},
             "smoke_command": ["approved-smoke"], "context": {k: "configured" for k in (
-                "hostedZoneName", "hostedZoneId", "domainName", "portalDomainName", "keycloakDomainName",
+                "hostedZoneName", "domainName", "portalDomainName", "keycloakDomainName",
                 "certificateArn", "bedrockModelId", "zohoSecretYaExiste", "proveedorListasCautela",
                 "habilitarNatEgress", "snsAlertasSub")}}
 
@@ -39,7 +39,7 @@ def test_release_compatible_rechaza_cambio_de_proveedor_listas(phase):
     before = template()
     before["Resources"]["proveedor"] = {
         "Type": "AWS::SSM::Parameter",
-        "Properties": {"Name": "/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA",
+        "Properties": {"Name": "/bld/stag/sagrilaft/api/proveedor_listas_cautela",
                        "Type": "String", "Value": "deshabilitado"},
     }
     after = copy.deepcopy(before)
@@ -51,7 +51,7 @@ def test_release_compatible_rechaza_cambio_de_proveedor_listas(phase):
 class FakeRuntime:
     def __init__(self, directory):
         self.plan, self.directory = plan(), directory
-        self.stack = "SagrilaftStack-staging"
+        self.stack = "bld-stag-sagrilaft"
         self.calls, self.events, self.saved, self.deployments = [], [], {}, []
         self.current = template()
         self.account = self.plan["account"]
@@ -67,10 +67,10 @@ class FakeRuntime:
         self.smoked = False
         self.migration_calls = 0
         self.fail_migration = False
-        self.out = {"EcsDesiredCount": "1", "EcsClusterName": "sagrilaft-staging",
+        self.out = {"EcsDesiredCount": "1", "EcsClusterName": "bld-stag-sagrilaft-ecs",
                     "S3Bucket": "uploads", "EcsMigrationTaskDefinitionArn": "migration:2",
                     "EcsMigrationImageTag": "old", "RdsEndpoint": "db.internal", "KeycloakDbName": "sagrilaft",
-                    "DbSecretArn": "arn:db-secret", "RuntimeConfigPrefix": "/sagrilaft/staging/config/",
+                    "DbSecretArn": "arn:db-secret", "RuntimeConfigPrefix": "/bld/stag/sagrilaft/api/",
                     "EcsSecurityGroupId": "sg-123"}
         for name, output in release.SERVICES.items():
             self.out[output] = name
@@ -132,7 +132,7 @@ class FakeRuntime:
                 {"name": "DATABASE_NAME", "value": "sagrilaft"}], "secrets": [
                     {"name": "DB_USER", "valueFrom": "arn:db-secret:username::"},
                     {"name": "DB_PASSWORD", "valueFrom": "arn:db-secret:password::"},
-                    {"name": "APP_ENV", "valueFrom": "arn:aws:ssm:us-east-1:123456789012:parameter/sagrilaft/staging/config/APP_ENV"}]}]}}
+                    {"name": "APP_ENV", "valueFrom": "arn:aws:ssm:us-east-1:123456789012:parameter/bld/stag/sagrilaft/api/app_env"}]}]}}
         if operation == "describe-repositories": return {"repositories": [{"imageTagMutability": "MUTABLE" if self.mutable else "IMMUTABLE"}]}
         if operation == "describe-images": return {"imageDetails": [{"imageDigest": "bad" if self.bad_digest else "sha256:" + "a" * 64}]}
         if operation == "get-parameter": return {"Parameter": {"Value": self.app_env}}
@@ -299,8 +299,8 @@ def test_orchestrator_with_real_launcher_and_fake_aws(runtime, monkeypatch, exit
     import run_ecs_migration
     prefix = "arn:aws:ecs:us-east-1:123456789012:"
     definition = prefix + "task-definition/staging-migration:42"
-    task = prefix + "task/sagrilaft-staging/migration123"
-    cluster = prefix + "cluster/sagrilaft-staging"
+    task = prefix + "task/bld-stag-sagrilaft-ecs/migration123"
+    cluster = prefix + "cluster/bld-stag-sagrilaft-ecs"
     runtime.out["EcsMigrationTaskDefinitionArn"] = definition
     original = runtime.aws
     def aws(service, operation, *args):

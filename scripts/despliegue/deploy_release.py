@@ -39,6 +39,8 @@ import uuid
 
 from run_ecs_migration import MigrationError, run_migration
 
+from nomenclatura_blend import prefijo
+
 ROOT = Path(__file__).resolve().parents[2]
 INFRA = ROOT / "infra/sagrilaft"
 SERVICES = {"backend": "EcsBackendServiceName", "formulario-publico": "EcsFrontendServiceName",
@@ -90,7 +92,7 @@ def validate_plan(p):
                 and all(isinstance(x, str) and x for x in p["smoke_command"]), "Falta comando smoke aprobado")
     reserved = {"environment", "account", "region", "imageTag", "migrationImageTag", "desiredCount"}
     require(not reserved.intersection(p["context"]), "Contexto no puede sobrescribir ambiente/tags/capacidad")
-    required_context = {"hostedZoneName", "hostedZoneId", "domainName", "portalDomainName",
+    required_context = {"hostedZoneName", "domainName", "portalDomainName",
                         "keycloakDomainName", "certificateArn", "bedrockModelId", "zohoSecretYaExiste",
                         "proveedorListasCautela", "habilitarNatEgress", "snsAlertasSub"}
     require(required_context.issubset(p["context"]), "Falta contexto CDK explícito del ambiente")
@@ -247,7 +249,7 @@ def record_orchestrator(rt, label="orchestrator", root=ROOT):
 class Runtime:
     def __init__(self, plan, directory):
         self.plan, self.directory = plan, directory
-        self.stack = "SagrilaftStack-" + plan["environment"]
+        self.stack = prefijo(plan["environment"])  # bld-<ambiente>-sagrilaft
 
     def aws(self, service, operation, *args):
         try:
@@ -368,7 +370,8 @@ def migration_environment(rt, outputs):
     secrets = {x["name"]: x["valueFrom"] for x in container["secrets"]}
     for key, field in (("DB_USER", "username"), ("DB_PASSWORD", "password")):
         require(secrets[key] == outputs["DbSecretArn"] + f":{field}::", "Credenciales BD no corresponden al stack")
-    name = outputs["RuntimeConfigPrefix"] + "APP_ENV"
+    # Los parámetros van en minúsculas (/bld/<ambiente>/sagrilaft/api/app_env).
+    name = outputs["RuntimeConfigPrefix"] + "app_env"
     require(secrets["APP_ENV"] == f"arn:aws:ssm:{rt.plan['region']}:{rt.plan['account']}:parameter{name}", "Referencia APP_ENV incorrecta")
     parameter = rt.aws("ssm", "get-parameter", "--name", name)["Parameter"]["Value"]
     require(parameter == ("production" if rt.plan["environment"] == "prod" else "staging"), "APP_ENV no corresponde al ambiente")
