@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 const ecsExecActions = [
@@ -14,6 +15,7 @@ const ecsExecActions = [
 
 function synth(environment: 'staging' | 'prod') {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     imageTag: 'ecs-exec-test',
     proveedorListasCautela: 'deshabilitado',

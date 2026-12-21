@@ -2,6 +2,7 @@
 import * as cdk from 'aws-cdk-lib';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 import { DEFAULT_REGION, TARGET_ACCOUNT } from '../lib/deployment-constants';
+import { prefijo } from '../lib/nomenclatura';
 
 const app = new cdk.App();
 const environment = String(app.node.tryGetContext('environment') ?? 'prod');
@@ -32,7 +33,8 @@ if (
   );
 }
 
-new SagrilaftStack(app, `SagrilaftStack-${environment}`, {
+// Nombre del stack según la política de nombres de Blend: bld-<ambiente>-sagrilaft.
+new SagrilaftStack(app, prefijo(environment), {
   env: {
     account,
     region,

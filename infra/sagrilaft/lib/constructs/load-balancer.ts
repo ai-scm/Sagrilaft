@@ -5,6 +5,8 @@ import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 
+import { nombre } from '../nomenclatura';
+
 /**
  * Días que se conservan los registros de acceso del ALB. Son la única fuente
  * independiente de la aplicación con la IP real de cada petición. Ajustar si
@@ -14,6 +16,8 @@ export const DIAS_RETENCION_REGISTROS_ACCESO = 90;
 export const PREFIJO_REGISTROS_ACCESO = 'alb';
 
 export interface LoadBalancerProps {
+  /** Ambiente (prod, staging): define los nombres del balanceador y de su bucket de logs. */
+  readonly ambiente: string;
   readonly vpc: ec2.Vpc;
   readonly securityGroup: ec2.SecurityGroup;
   readonly targetFormularioPublico: elbv2.IApplicationTargetGroup;
@@ -47,6 +51,7 @@ export class LoadBalancer extends Construct {
     super(scope, id);
 
     this.alb = new elbv2.ApplicationLoadBalancer(this, 'Alb', {
+      loadBalancerName: nombre(props.ambiente, 'lb'),
       vpc: props.vpc,
       internetFacing: true,
       securityGroup: props.securityGroup,
@@ -62,6 +67,7 @@ export class LoadBalancer extends Construct {
     // El ALB solo escribe en buckets con SSE-S3 (no admite KMS propio).
     // Se conserva el bucket si se elimina el stack: es evidencia.
     this.registrosAcceso = new s3.Bucket(this, 'RegistrosAcceso', {
+      bucketName: nombre(props.ambiente, 'logs'),
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,

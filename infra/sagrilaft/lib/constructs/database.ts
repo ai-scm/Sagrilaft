@@ -5,6 +5,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 
 import { SAGRILAFT_DB_NAME } from '../deployment-constants';
+import { nombre } from '../nomenclatura';
 
 export interface DatabaseProps {
   readonly vpc: ec2.Vpc;
@@ -45,16 +46,26 @@ export class Database extends Construct {
       ? {}
       : { allocatedStorage: 20, maxAllocatedStorage: 50, storageType: rds.StorageType.GP3 };
 
+    // Grupo de subredes con nombre propio: si lo crea la instancia, AWS le pone uno al azar.
+    const grupoSubredes = new rds.SubnetGroup(this, 'GrupoSubredes', {
+      vpc: props.vpc,
+      vpcSubnets: { subnetType: props.subnetType },
+      subnetGroupName: nombre(props.ambiente, 'db'),
+      description: `Subredes de la base de datos de SAGRILAFT (${props.ambiente})`,
+    });
+
     this.instance = new rds.DatabaseInstance(this, esProd ? 'Postgres' : 'PostgresDisco20', {
       ...disco,
+      instanceIdentifier: nombre(props.ambiente, 'db'),
+      subnetGroup: grupoSubredes,
+      // Explícito: con un grupo de subredes propio, AWS haría pública la base si la red tiene
+      // salida a internet. La base solo se alcanza desde los contenedores.
+      publiclyAccessible: false,
       engine: rds.DatabaseInstanceEngine.postgres({
         version: rds.PostgresEngineVersion.VER_16,
       }),
       instanceType: rdsComputeClass,
       vpc: props.vpc,
-      vpcSubnets: {
-        subnetType: props.subnetType,
-      },
       securityGroups: [props.securityGroup],
       databaseName: SAGRILAFT_DB_NAME,
       credentials: rds.Credentials.fromSecret(props.credentialsSecret),

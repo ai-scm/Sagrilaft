@@ -3,10 +3,13 @@ import { test } from 'node:test';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
+import { nombre, ruta } from '../lib/nomenclatura';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 function synth(environment: 'staging' | 'prod') {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     imageTag: 'cloud-map-test',
     proveedorListasCautela: 'deshabilitado',
@@ -24,13 +27,13 @@ for (const environment of ['staging', 'prod'] as const) {
     const namespaceEntries = Object.entries(resources).filter(([, resource]) =>
       resource.Type === 'AWS::ServiceDiscovery::PrivateDnsNamespace');
     equal(namespaceEntries.length, 1);
-    equal(namespaceEntries[0][1].Properties.Name, `sagrilaft-${environment}.local`);
+    equal(namespaceEntries[0][1].Properties.Name, `${nombre(environment, 'ecs')}.local`);
 
     const cloudMapEntries = Object.entries(resources).filter(([, resource]) =>
       resource.Type === 'AWS::ServiceDiscovery::Service');
     equal(cloudMapEntries.length, 1);
     const [keycloakRegistryId, keycloakRegistry] = cloudMapEntries[0];
-    equal(keycloakRegistry.Properties.Name, 'keycloak');
+    equal(keycloakRegistry.Properties.Name, 'auth');
     deepStrictEqual(keycloakRegistry.Properties.NamespaceId, {
       'Fn::GetAtt': [namespaceEntries[0][0], 'Id'],
     });
@@ -41,11 +44,11 @@ for (const environment of ['staging', 'prod'] as const) {
     const serviceFamilies = ecsServices.map((service) =>
       resources[service.Properties.TaskDefinition.Ref].Properties.Family).sort();
     deepStrictEqual(serviceFamilies, [
-      `sagrilaft-${environment}-backend`,
-      `sagrilaft-${environment}-frontend`,
-      `sagrilaft-${environment}-keycloak`,
-      `sagrilaft-${environment}-listas-worker`,
-      `sagrilaft-${environment}-portal`,
+      nombre(environment, 'api'),
+      nombre(environment, 'form'),
+      nombre(environment, 'auth'),
+      nombre(environment, 'worker'),
+      nombre(environment, 'portal'),
     ].sort());
     const servicesWithRegistry = ecsServices.filter((service) =>
       (service.Properties.ServiceRegistries ?? []).length > 0);
@@ -58,10 +61,10 @@ for (const environment of ['staging', 'prod'] as const) {
       resource.Type === 'AWS::ElasticLoadBalancingV2::TargetGroup') as any[];
     equal(targetGroups.length, 4);
     deepStrictEqual(targetGroups.map((targetGroup) => targetGroup.Properties.Name).sort(), [
-      `sagrilaft-${environment}-backend-ecs`,
-      `sagrilaft-${environment}-frontend-ecs`,
-      `sagrilaft-${environment}-keycloak-ecs`,
-      `sagrilaft-${environment}-portal-ecs`,
+      nombre(environment, 'api'),
+      nombre(environment, 'form'),
+      nombre(environment, 'auth'),
+      nombre(environment, 'portal'),
     ].sort());
 
     const backendTask = Object.values(resources).find((resource: any) =>
@@ -76,10 +79,10 @@ for (const environment of ['staging', 'prod'] as const) {
     );
     const keycloakUrlParameter = Object.values(resources).find((resource: any) =>
       resource.Type === 'AWS::SSM::Parameter'
-      && resource.Properties.Name === `/sagrilaft/${environment}/config/KEYCLOAK_URL`) as any;
+      && resource.Properties.Name === ruta(environment, 'api', 'keycloak_url')) as any;
     equal(
       keycloakUrlParameter.Properties.Value,
-      `http://keycloak.sagrilaft-${environment}.local:8080`,
+      `http://auth.${nombre(environment, 'ecs')}.local:8080`,
     );
   });
 }

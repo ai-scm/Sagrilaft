@@ -2,6 +2,20 @@ import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 
 import { DEFAULT_REGION } from '../deployment-constants';
+import { nombre, ruta } from '../nomenclatura';
+
+/** Parámetros que lee Keycloak; todos los demás son del backend (y de sus tareas). */
+const CLAVES_DE_KEYCLOAK = new Set(['KEYCLOAK_HOSTNAME']);
+
+/** Componente al que pertenece cada parámetro: define su ruta y su etiqueta Component. */
+export function componenteDeParametro(clave: string): 'api' | 'auth' {
+  return CLAVES_DE_KEYCLOAK.has(clave) ? 'auth' : 'api';
+}
+
+/** Nombre del espacio privado de Cloud Map donde el backend encuentra a Keycloak. */
+export function espacioPrivado(ambiente: string): string {
+  return `${nombre(ambiente, 'ecs')}.local`;
+}
 
 export interface ConfigParametersProps {
   readonly ambiente: string;
@@ -35,7 +49,6 @@ export class ConfigParameters extends Construct {
   constructor(scope: Construct, id: string, props: ConfigParametersProps) {
     super(scope, id);
 
-    const prefix = `/sagrilaft/${props.ambiente}`;
     const sagrilaftApiUrl = props.sagrilaftApiUrl || 'dummy://listas-cautela';
     const values: Record<string, string> = {
       APP_ENV: props.ambiente === 'prod' ? 'production' : props.ambiente,
@@ -53,7 +66,7 @@ export class ConfigParameters extends Construct {
       BEDROCK_PDF_MAX_PAGES: '7',
       BEDROCK_DEFAULT_CONFIDENCE: '0.90',
       BEDROCK_RESPONSE_LOG_CHARS: '800',
-      KEYCLOAK_URL: `http://keycloak.sagrilaft-${props.ambiente}.local:8080`,
+      KEYCLOAK_URL: `http://auth.${espacioPrivado(props.ambiente)}:8080`,
       KEYCLOAK_REALM: 'sagrilaft',
       KEYCLOAK_CLIENT_ID: 'sagrilaft-portal',
       KEYCLOAK_ISSUER_URL: `https://${props.dominioKeycloak}`,
@@ -99,7 +112,7 @@ export class ConfigParameters extends Construct {
     this.parameterByKey = {};
     this.parameterNames = Object.entries(values).map(([key, value]) => {
       const parameter = new ssm.StringParameter(this, this.toId(key), {
-        parameterName: `${prefix}/config/${key}`,
+        parameterName: ruta(props.ambiente, componenteDeParametro(key), key.toLowerCase()),
         stringValue: value,
         description: `SAGRILAFT ${props.ambiente} runtime config: ${key}`,
       });

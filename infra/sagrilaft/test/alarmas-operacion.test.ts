@@ -9,10 +9,13 @@ import {
   UMBRAL_CONEXIONES_BASE_DATOS,
   UMBRAL_CPU_BASE_DATOS,
 } from '../lib/constructs/observabilidad-alarmas';
+import { nombre, ruta } from '../lib/nomenclatura';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 function synth(environment: 'staging' | 'prod') {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     imageTag: 'alarmas-test',
     proveedorListasCautela: 'deshabilitado',
@@ -120,7 +123,7 @@ for (const environment of ['staging', 'prod'] as const) {
       equal(f.MetricTransformations[0].MetricNamespace, `Sagrilaft/Operacion/${environment}`);
       equal(f.MetricTransformations[0].DefaultValue, 0);
       const grupo = resources[f.LogGroupName.Ref];
-      equal(grupo.Properties.LogGroupName, `/sagrilaft/${environment}/ecs/backend`);
+      equal(grupo.Properties.LogGroupName, ruta(environment, 'api'));
     }
     equal(alarma(resources, 'AlarmaFirmaFallida').MetricName, 'FirmaZohoFallida');
     equal(alarma(resources, 'AlarmaCorreoFallido').MetricName, 'CorreoContraparteFallido');

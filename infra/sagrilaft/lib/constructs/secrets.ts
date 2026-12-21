@@ -2,10 +2,12 @@
   import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
   import { Construct } from 'constructs';
 
+  import { ruta } from '../nomenclatura';
+
   export interface SecretsProps {
     readonly ambiente: string;
     /**
-     * true si `sagrilaft/${ambiente}/zoho_credentials` ya fue creado
+     * true si el secreto de Zoho (`/bld/<ambiente>/sagrilaft/zoho`) ya fue creado
      * manualmente por fuera de CDK (ej. para cargar credenciales reales de
      * Zoho antes del primer bootstrap del stack). En ese caso se IMPORTA en
      * vez de crearse — un secreto que ya existe no puede "crearse" de nuevo
@@ -39,7 +41,7 @@
       const { ambiente, zohoSecretYaExiste } = props;
 
       this.dbSecret = new secretsmanager.Secret(this, 'DbSecret', {
-        secretName: `sagrilaft/${ambiente}/db_credentials`,
+        secretName: ruta(ambiente, 'db'),
         generateSecretString: {
           secretStringTemplate: '{"username": "sagrilaft_user"}',
           generateStringKey: 'password',
@@ -49,7 +51,7 @@
       });
 
       this.appSecret = new secretsmanager.Secret(this, 'AppSecret', {
-        secretName: `sagrilaft/${ambiente}/app_secret`,
+        secretName: ruta(ambiente, 'api'),
         generateSecretString: {
           secretStringTemplate: '{}',
           generateStringKey: 'secret_key',
@@ -60,10 +62,10 @@
 
       this.zohoSecret = zohoSecretYaExiste
         ? secretsmanager.Secret.fromSecretNameV2(
-          this, 'ZohoCredentialsSecret', `sagrilaft/${ambiente}/zoho_credentials`,
+          this, 'ZohoCredentialsSecret', ruta(ambiente, 'zoho'),
         )
         : new secretsmanager.Secret(this, 'ZohoCredentialsSecret', {
-          secretName: `sagrilaft/${ambiente}/zoho_credentials`,
+          secretName: ruta(ambiente, 'zoho'),
           secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
             client_id: '',
             client_secret: '',
@@ -73,7 +75,7 @@
         });
 
       this.keycloakAdminSecret = new secretsmanager.Secret(this, 'KeycloakAdminSecret', {
-        secretName: `sagrilaft/${ambiente}/keycloak_admin`,
+        secretName: ruta(ambiente, 'auth'),
         generateSecretString: {
           secretStringTemplate: '{"username": "admin"}',
           generateStringKey: 'password',
@@ -83,7 +85,7 @@
       });
 
       this.smtpSecret = new secretsmanager.Secret(this, 'SmtpCredentialsSecret', {
-        secretName: `sagrilaft/${ambiente}/smtp_credentials`,
+        secretName: ruta(ambiente, 'smtp'),
         secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
           username: '',
           password: '',
@@ -94,7 +96,7 @@
       // para no borrar en el despliegue un secreto que pudo haberse rellenado; las
       // credenciales vigentes de Tusdatos están en tusdatosSecret.
       this.sagrilaftSecret = new secretsmanager.Secret(this, 'SagrilaftCredentialsSecret', {
-        secretName: `sagrilaft/${ambiente}/sagrilaft_listas_cautela_credentials`,
+        secretName: ruta(ambiente, 'listas'),
         secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
           api_key: '',
         })),
@@ -104,7 +106,7 @@
       // Producción usa `token` (API Token Bearer); el sandbox usa `usuario` y `clave`.
       // Nace vacío: el backend no arranca en modo externo hasta rellenar uno de los dos.
       this.tusdatosSecret = new secretsmanager.Secret(this, 'TusdatosCredentialsSecret', {
-        secretName: `sagrilaft/${ambiente}/tusdatos_credentials`,
+        secretName: ruta(ambiente, 'tusdatos'),
         secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
           token: '',
           usuario: '',

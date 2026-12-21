@@ -3,10 +3,13 @@ import { test } from 'node:test';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
+import { nombre, ruta } from '../lib/nomenclatura';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 function synth(context: Record<string, unknown> = {}) {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment: 'staging',
     imageTag: 'release-old',
     proveedorListasCautela: 'deshabilitado',
@@ -39,13 +42,13 @@ function assertMigrationTag(template: ReturnType<typeof synth>, tag: string) {
 for (const environment of ['staging', 'prod']) {
   test(`${environment}: technical dashboard queries the ECS backend log group`, () => {
     const resources = Object.values(synth({ environment }).Resources) as any[];
-    const expectedLogGroup = `/sagrilaft/${environment}/ecs/backend`;
+    const expectedLogGroup = ruta(environment, 'api');
     const backendLogGroup = resources.find(resource =>
       resource.Type === 'AWS::Logs::LogGroup'
       && resource.Properties.LogGroupName === expectedLogGroup);
     const dashboard = resources.find(resource =>
       resource.Type === 'AWS::CloudWatch::Dashboard'
-      && resource.Properties.DashboardName === `Sagrilaft-Operativo-${environment}`);
+      && resource.Properties.DashboardName === nombre(environment, 'monitor', 1));
 
     equal(backendLogGroup?.Properties.LogGroupName, expectedLogGroup);
     equal(JSON.stringify(dashboard?.Properties.DashboardBody).includes(expectedLogGroup), true);

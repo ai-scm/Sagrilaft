@@ -13,6 +13,8 @@ import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 
 import { SAGRILAFT_DB_NAME } from '../deployment-constants';
+import { nombre, ruta, rutaAplicacion } from '../nomenclatura';
+import { espacioPrivado } from './config-parameters';
 
 export interface EcsFargateProps {
   readonly ambiente: string;
@@ -61,6 +63,8 @@ interface AppService {
  */
 export class EcsFargate extends Construct {
   public readonly cluster: ecs.Cluster;
+  /** Grupo de logs de Container Insights, creado aquí para que nazca con sus etiquetas. */
+  public readonly containerInsightsLogGroup: logs.LogGroup;
   public readonly executionRole: iam.Role;
   public readonly frontendTaskRole: iam.Role;
   public readonly portalTaskRole: iam.Role;
@@ -77,18 +81,29 @@ export class EcsFargate extends Construct {
   constructor(scope: Construct, id: string, props: EcsFargateProps) {
     super(scope, id);
 
-    this.cluster = new ecs.Cluster(this, 'Cluster', {
-      vpc: props.vpc,
-      clusterName: `sagrilaft-${props.ambiente}`,
-      containerInsightsV2: ecs.ContainerInsights.ENABLED,
-      defaultCloudMapNamespace: {
-        name: `sagrilaft-${props.ambiente}.local`,
-      },
+    // Container Insights guarda sus métricas en un grupo de logs con nombre fijo de AWS.
+    // Si no existe, ECS lo crea solo y sin etiquetas. Creándolo aquí antes que el clúster,
+    // ECS usa este, que ya nace con las etiquetas de Blend. Retención de 1 día: la misma
+    // que AWS le pone cuando lo crea solo.
+    this.containerInsightsLogGroup = new logs.LogGroup(this, 'ContainerInsightsLogGroup', {
+      logGroupName: `/aws/ecs/containerinsights/${nombre(props.ambiente, 'ecs')}/performance`,
+      retention: logs.RetentionDays.ONE_DAY,
+      removalPolicy: RemovalPolicy.DESTROY,
     });
 
+    this.cluster = new ecs.Cluster(this, 'Cluster', {
+      vpc: props.vpc,
+      clusterName: nombre(props.ambiente, 'ecs'),
+      containerInsightsV2: ecs.ContainerInsights.ENABLED,
+      defaultCloudMapNamespace: {
+        name: espacioPrivado(props.ambiente),
+      },
+    });
+    this.cluster.node.addDependency(this.containerInsightsLogGroup);
+
     this.executionRole = this.buildExecutionRole(props);
-    this.frontendTaskRole = this.buildFrontendRole('FrontendTaskRole', props);
-    this.portalTaskRole = this.buildFrontendRole('PortalTaskRole', props);
+    this.frontendTaskRole = this.buildFrontendRole('FrontendTaskRole', 'form', props);
+    this.portalTaskRole = this.buildFrontendRole('PortalTaskRole', 'portal', props);
     this.backendTaskRole = this.buildBackendRole(props);
     this.keycloakTaskRole = this.buildKeycloakRole(props);
 
@@ -101,6 +116,26 @@ export class EcsFargate extends Construct {
     this.frontend = this.buildFrontendService(props);
     this.portal = this.buildPortalService(props);
     this.listasWorker = this.buildListasWorkerService(props);
+    this.nombrarPoliticasDeRoles(props);
+  }
+
+  /**
+   * Cada rol tiene una política interna con sus permisos. CDK le pone un nombre propio
+   * (`EcsFargate...DefaultPolicy1A2B`); aquí lleva el mismo nombre de su rol.
+   */
+  private nombrarPoliticasDeRoles(props: EcsFargateProps): void {
+    const roles: Array<[iam.IRole, string]> = [
+      [this.executionRole, 'ecs'],
+      [this.frontendTaskRole, 'form'],
+      [this.portalTaskRole, 'portal'],
+      [this.backendTaskRole, 'api'],
+      [this.keycloakTaskRole, 'auth'],
+      [this.listasWorker.taskDefinition.taskRole, 'worker'],
+    ];
+    for (const [rol, componente] of roles) {
+      const politica = rol.node.tryFindChild('DefaultPolicy') as iam.Policy | undefined;
+      if (politica) (politica.node.defaultChild as iam.CfnPolicy).policyName = nombre(props.ambiente, componente);
+    }
   }
 
   /**
@@ -111,13 +146,13 @@ export class EcsFargate extends Construct {
    * lanzamientos.
    */
   private buildListasWorkerService(props: EcsFargateProps) {
-    const logGroup = this.buildLogGroup('ListasWorkerLogGroup', props.ambiente, 'listas-worker', logs.RetentionDays.ONE_MONTH);
+    const logGroup = this.buildLogGroup('ListasWorkerLogGroup', props.ambiente, 'worker', logs.RetentionDays.ONE_MONTH);
     const taskDefinition = new ecs.FargateTaskDefinition(this, 'ListasWorkerTaskDefinition', {
       cpu: 256,
       memoryLimitMiB: 512,
       executionRole: this.executionRole,
       taskRole: this.buildListasWorkerRole(props),
-      family: `sagrilaft-${props.ambiente}-listas-worker`,
+      family: nombre(props.ambiente, 'worker'),
     });
     taskDefinition.addContainer('listas-worker', {
       image: ecs.ContainerImage.fromEcrRepository(props.backendRepo, props.imageTag),
@@ -134,13 +169,13 @@ export class EcsFargate extends Construct {
       ],
       stopTimeout: Duration.seconds(60),
     });
-    const service = this.buildService('ListasWorkerService', props, taskDefinition, props.listasWorkerCount, undefined);
+    const service = this.buildService('ListasWorkerService', 'worker', props, taskDefinition, props.listasWorkerCount, undefined);
     service.node.addDependency(props.db);
     return { taskDefinition, service, logGroup };
   }
 
   private buildBackendService(props: EcsFargateProps): AppService {
-    const logGroup = this.buildLogGroup('BackendLogGroup', props.ambiente, 'backend', logs.RetentionDays.ONE_MONTH);
+    const logGroup = this.buildLogGroup('BackendLogGroup', props.ambiente, 'api', logs.RetentionDays.ONE_MONTH);
     // 2 GB: con 1 GB los 4 workers ocupan ~62% en reposo, y cada subida de documento
     // (hasta 15 MB, leída a memoria y enviada a Bedrock) suma varias veces su tamaño.
     // Unas pocas subidas grandes simultáneas podían agotar la memoria y tumbar la copia
@@ -150,7 +185,7 @@ export class EcsFargate extends Construct {
       memoryLimitMiB: 2048,
       executionRole: this.executionRole,
       taskRole: this.backendTaskRole,
-      family: `sagrilaft-${props.ambiente}-backend`,
+      family: nombre(props.ambiente, 'api'),
     });
 
     const container = taskDefinition.addContainer('backend', {
@@ -182,8 +217,8 @@ export class EcsFargate extends Construct {
     // tarea sana antes de que el target group llegue a confirmarlo (encontrado
     // 2026-09-21 al redesplegar staging: el contenedor respondía 200 OK y de
     // todos modos fue terminado por el rollback).
-    const targetGroup = this.buildTargetGroup('BackendTargetGroup', props, 'backend', 8000, '/health');
-    const service = this.buildService('BackendService', props, taskDefinition, props.desiredCount, undefined, {
+    const targetGroup = this.buildTargetGroup('BackendTargetGroup', props, 'api', 8000, '/health');
+    const service = this.buildService('BackendService', 'api', props, taskDefinition, props.desiredCount, undefined, {
       healthCheckGracePeriod: Duration.seconds(180),
     });
     service.attachToApplicationTargetGroup(targetGroup);
@@ -213,12 +248,14 @@ export class EcsFargate extends Construct {
     });
 
     scaling.scaleOnCpuUtilization('CpuScaling', {
+      policyName: nombre(props.ambiente, 'api', 1),
       targetUtilizationPercent: 60,
       scaleInCooldown: Duration.seconds(300),
       scaleOutCooldown: Duration.seconds(60),
     });
 
     scaling.scaleOnMemoryUtilization('MemoryScaling', {
+      policyName: nombre(props.ambiente, 'api', 2),
       targetUtilizationPercent: 70,
       scaleInCooldown: Duration.seconds(300),
       scaleOutCooldown: Duration.seconds(60),
@@ -239,7 +276,7 @@ export class EcsFargate extends Construct {
       memoryLimitMiB: 1024,
       executionRole: this.executionRole,
       taskRole: this.backendTaskRole,
-      family: `sagrilaft-${props.ambiente}-migration`,
+      family: nombre(props.ambiente, 'migration'),
     });
 
     taskDefinition.addContainer('migration', {
@@ -265,13 +302,13 @@ export class EcsFargate extends Construct {
   }
 
   private buildKeycloakService(props: EcsFargateProps): AppService {
-    const logGroup = this.buildLogGroup('KeycloakLogGroup', props.ambiente, 'keycloak', logs.RetentionDays.TWO_WEEKS);
+    const logGroup = this.buildLogGroup('KeycloakLogGroup', props.ambiente, 'auth', logs.RetentionDays.TWO_WEEKS);
     const taskDefinition = new ecs.FargateTaskDefinition(this, 'KeycloakTaskDefinition', {
       cpu: 512,
       memoryLimitMiB: 1024,
       executionRole: this.executionRole,
       taskRole: this.keycloakTaskRole,
-      family: `sagrilaft-${props.ambiente}-keycloak`,
+      family: nombre(props.ambiente, 'auth'),
     });
 
     const container = taskDefinition.addContainer('keycloak', {
@@ -302,8 +339,8 @@ export class EcsFargate extends Construct {
     });
     container.addPortMappings({ containerPort: 8080 });
 
-    const targetGroup = this.buildTargetGroup('KeycloakTargetGroup', props, 'keycloak', 8080, '/');
-    const service = this.buildService('KeycloakService', props, taskDefinition, props.desiredCount, 'keycloak', {
+    const targetGroup = this.buildTargetGroup('KeycloakTargetGroup', props, 'auth', 8080, '/');
+    const service = this.buildService('KeycloakService', 'auth', props, taskDefinition, props.desiredCount, 'auth', {
       healthCheckGracePeriod: Duration.seconds(300),
     });
     service.attachToApplicationTargetGroup(targetGroup);
@@ -316,6 +353,7 @@ export class EcsFargate extends Construct {
     return this.buildStaticFrontendService({
       idPrefix: 'Frontend',
       serviceName: 'frontend',
+      componente: 'form',
       repo: props.formularioPublicoRepo,
       taskRole: this.frontendTaskRole,
       props,
@@ -326,6 +364,7 @@ export class EcsFargate extends Construct {
     return this.buildStaticFrontendService({
       idPrefix: 'Portal',
       serviceName: 'portal',
+      componente: 'portal',
       repo: props.portalInternoRepo,
       taskRole: this.portalTaskRole,
       props,
@@ -335,18 +374,20 @@ export class EcsFargate extends Construct {
   private buildStaticFrontendService(input: {
     readonly idPrefix: string;
     readonly serviceName: string;
+    /** Componente de la política de nombres de Blend (form, portal). */
+    readonly componente: string;
     readonly repo: ecr.Repository;
     readonly taskRole: iam.Role;
     readonly props: EcsFargateProps;
   }): AppService {
-    const { idPrefix, serviceName, repo, taskRole, props } = input;
-    const logGroup = this.buildLogGroup(`${idPrefix}LogGroup`, props.ambiente, serviceName, logs.RetentionDays.TWO_WEEKS);
+    const { idPrefix, serviceName, componente, repo, taskRole, props } = input;
+    const logGroup = this.buildLogGroup(`${idPrefix}LogGroup`, props.ambiente, componente, logs.RetentionDays.TWO_WEEKS);
     const taskDefinition = new ecs.FargateTaskDefinition(this, `${idPrefix}TaskDefinition`, {
       cpu: 256,
       memoryLimitMiB: 512,
       executionRole: this.executionRole,
       taskRole,
-      family: `sagrilaft-${props.ambiente}-${serviceName}`,
+      family: nombre(props.ambiente, componente),
     });
 
     const container = taskDefinition.addContainer(serviceName, {
@@ -366,8 +407,8 @@ export class EcsFargate extends Construct {
     // chequeos ELB exitosos (~131s de vida) terminada por el Circuit Breaker antes
     // de completar los 5 consecutivos (~150s) que exige el target group. Se sube a
     // 300s (mismo valor ya probado exitosamente en Keycloak) para dar margen real.
-    const targetGroup = this.buildTargetGroup(`${idPrefix}TargetGroup`, props, serviceName, 8080, '/');
-    const service = this.buildService(`${idPrefix}Service`, props, taskDefinition, props.desiredCount, undefined, {
+    const targetGroup = this.buildTargetGroup(`${idPrefix}TargetGroup`, props, componente, 8080, '/');
+    const service = this.buildService(`${idPrefix}Service`, componente, props, taskDefinition, props.desiredCount, undefined, {
       healthCheckGracePeriod: Duration.seconds(300),
     });
     service.attachToApplicationTargetGroup(targetGroup);
@@ -377,6 +418,7 @@ export class EcsFargate extends Construct {
 
   private buildService(
     id: string,
+    componente: string,
     props: EcsFargateProps,
     taskDefinition: ecs.FargateTaskDefinition,
     desiredCount: number,
@@ -384,6 +426,7 @@ export class EcsFargate extends Construct {
     options: { readonly healthCheckGracePeriod?: Duration } = {},
   ): ecs.FargateService {
     return new ecs.FargateService(this, id, {
+      serviceName: nombre(props.ambiente, componente),
       cluster: this.cluster,
       taskDefinition,
       desiredCount,
@@ -394,8 +437,8 @@ export class EcsFargate extends Construct {
       minHealthyPercent: 100,
       maxHealthyPercent: 200,
       enableExecuteCommand: true,
-      // Las tareas heredan Project/Environment: sin esto, el costo de Fargate
-      // no aparece en Cost Explorer al filtrar por Project=sagrilaft.
+      // Las tareas heredan las etiquetas del servicio (App, Env, Component...): sin esto,
+      // el costo de Fargate no aparece en Cost Explorer al filtrar por App=SAGRILAFT.
       propagateTags: ecs.PropagatedTagSource.SERVICE,
       circuitBreaker: { rollback: true },
       cloudMapOptions: cloudMapName ? { name: cloudMapName } : undefined,
@@ -491,6 +534,7 @@ export class EcsFargate extends Construct {
 
   private buildExecutionRole(props: EcsFargateProps): iam.Role {
     const role = new iam.Role(this, 'TaskExecutionRole', {
+      roleName: nombre(props.ambiente, 'ecs'),
       assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com'),
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AmazonECSTaskExecutionRolePolicy'),
@@ -499,19 +543,19 @@ export class EcsFargate extends Construct {
 
     props.grantEcrPull(role);
     props.grantSecretsRead(role);
-    this.grantParameterRead(role, props.configParameterNames);
+    this.grantParameterRead(role, props.ambiente);
 
     return role;
   }
 
-  private buildFrontendRole(id: string, props: EcsFargateProps): iam.Role {
-    const role = this.buildTaskRole(id);
-    this.grantParameterRead(role, props.configParameterNames);
+  private buildFrontendRole(id: string, componente: string, props: EcsFargateProps): iam.Role {
+    const role = this.buildTaskRole(id, nombre(props.ambiente, componente));
+    this.grantParameterRead(role, props.ambiente);
     return role;
   }
 
   private buildBackendRole(props: EcsFargateProps): iam.Role {
-    const role = this.buildTaskRole('BackendTaskRole');
+    const role = this.buildTaskRole('BackendTaskRole', nombre(props.ambiente, 'api'));
 
     role.addToPolicy(new iam.PolicyStatement({
       sid: 'EcsExec',
@@ -527,7 +571,7 @@ export class EcsFargate extends Construct {
 
     props.bucket.grantReadWrite(role);
     props.grantSecretsRead(role);
-    this.grantParameterRead(role, props.configParameterNames);
+    this.grantParameterRead(role, props.ambiente);
 
     role.addToPolicy(new iam.PolicyStatement({
       sid: 'Ses',
@@ -565,10 +609,10 @@ export class EcsFargate extends Construct {
   }
 
   private buildKeycloakRole(props: EcsFargateProps): iam.Role {
-    const role = this.buildTaskRole('KeycloakTaskRole');
+    const role = this.buildTaskRole('KeycloakTaskRole', nombre(props.ambiente, 'auth'));
     props.dbSecret.grantRead(role);
     props.keycloakAdminSecret.grantRead(role);
-    this.grantParameterRead(role, props.configParameterNames);
+    this.grantParameterRead(role, props.ambiente);
     return role;
   }
 
@@ -578,20 +622,21 @@ export class EcsFargate extends Construct {
    * ejecución; las métricas salen por los logs (EMF). ECS Exec añade sus permisos.
    */
   private buildListasWorkerRole(props: EcsFargateProps): iam.Role {
-    const role = this.buildTaskRole('ListasWorkerTaskRole');
+    const role = this.buildTaskRole('ListasWorkerTaskRole', nombre(props.ambiente, 'worker'));
     props.bucket.grantReadWrite(role, 'listas/custodia/*');
     return role;
   }
 
-  private buildTaskRole(id: string): iam.Role {
+  private buildTaskRole(id: string, roleName: string): iam.Role {
     return new iam.Role(this, id, {
+      roleName,
       assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com'),
     });
   }
 
-  private buildLogGroup(id: string, ambiente: string, service: string, retention: logs.RetentionDays): logs.LogGroup {
+  private buildLogGroup(id: string, ambiente: string, componente: string, retention: logs.RetentionDays): logs.LogGroup {
     return new logs.LogGroup(this, id, {
-      logGroupName: `/sagrilaft/${ambiente}/ecs/${service}`,
+      logGroupName: ruta(ambiente, componente),
       retention,
       removalPolicy: RemovalPolicy.DESTROY,
     });
@@ -600,7 +645,7 @@ export class EcsFargate extends Construct {
   private buildTargetGroup(
     id: string,
     props: EcsFargateProps,
-    service: string,
+    componente: string,
     port: number,
     healthPath: string,
   ): elbv2.ApplicationTargetGroup {
@@ -609,7 +654,7 @@ export class EcsFargate extends Construct {
       targetType: elbv2.TargetType.IP,
       protocol: elbv2.ApplicationProtocol.HTTP,
       port,
-      targetGroupName: `sagrilaft-${props.ambiente}-${service}-ecs`,
+      targetGroupName: nombre(props.ambiente, componente),
       deregistrationDelay: Duration.seconds(30),
       healthCheck: {
         path: healthPath,
@@ -624,21 +669,42 @@ export class EcsFargate extends Construct {
       throw new Error(`Parametro SSM no encontrado para ${key}`);
     }
 
-    return ecs.Secret.fromSsmParameter(parameter);
+    return new ParametroSsm(parameter.parameterArn);
   }
 
-  private grantParameterRead(role: iam.Role, parameterNames: string[]): void {
+  /**
+   * Lectura de la configuración del ambiente con un solo permiso por ruta
+   * (`/bld/<ambiente>/sagrilaft/*`). Listar los 50 parámetros uno por uno no cabía en la
+   * política del rol, y CDK creaba políticas extra con nombres fuera del formato de Blend.
+   */
+  private grantParameterRead(role: iam.Role, ambiente: string): void {
     role.addToPolicy(new iam.PolicyStatement({
       sid: 'RuntimeConfigParameters',
       effect: iam.Effect.ALLOW,
       actions: ['ssm:GetParameter', 'ssm:GetParameters'],
-      resources: parameterNames.map(name =>
-        `arn:aws:ssm:${Stack.of(this).region}:${Stack.of(this).account}:parameter${name}`,
-      ),
+      resources: [
+        `arn:aws:ssm:${Stack.of(this).region}:${Stack.of(this).account}:parameter${rutaAplicacion(ambiente)}/*`,
+      ],
     }));
   }
 
   private toId(key: string): string {
     return key.toLowerCase().replace(/_/g, '-');
+  }
+}
+
+/**
+ * Parámetro de SSM que se entrega a un contenedor sin agregar un permiso por parámetro.
+ * El permiso lo da una sola vez grantParameterRead, por ruta.
+ */
+class ParametroSsm extends ecs.Secret {
+  public readonly hasField = false;
+
+  constructor(public readonly arn: string) {
+    super();
+  }
+
+  public grantRead(grantee: iam.IGrantable): iam.Grant {
+    return iam.Grant.drop(grantee, 'la lectura de parámetros se da por ruta en grantParameterRead');
   }
 }

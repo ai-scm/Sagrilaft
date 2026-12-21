@@ -5,10 +5,13 @@ import { test } from 'node:test';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
+import { nombre, ruta } from '../lib/nomenclatura';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 function synth(environment: 'staging' | 'prod', proveedorListasCautela: string) {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     proveedorListasCautela,
     imageTag: 'listas-cautela-test',
@@ -28,7 +31,7 @@ test('staging: habilitar dummy solo cambia el parámetro del proveedor y enciend
   const parameterKey = changed.find(key => after.Resources[key].Type === 'AWS::SSM::Parameter')!;
   const workerKey = changed.find(key => after.Resources[key].Type === 'AWS::ECS::Service')!;
   const parameter = after.Resources[parameterKey];
-  equal(parameter.Properties.Name, '/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA');
+  equal(parameter.Properties.Name, ruta('staging', 'api', 'proveedor_listas_cautela'));
   equal(parameter.Properties.Value, 'dummy');
   equal(JSON.stringify(after.Resources[workerKey].Properties.TaskDefinition).includes('ListasWorkerTaskDefinition'), true);
   equal(before.Resources[workerKey].Properties.DesiredCount, 0);
@@ -53,7 +56,7 @@ test('comandos de staging usan el sandbox de Tusdatos y los de producción manti
 test('producción conserva el parámetro deshabilitado y rechaza dummy', () => {
   const resources = Object.values(synth('prod', 'deshabilitado').Resources) as any[];
   const parameter = resources.find(resource => resource.Type === 'AWS::SSM::Parameter'
-    && resource.Properties.Name === '/sagrilaft/prod/config/PROVEEDOR_LISTAS_CAUTELA');
+    && resource.Properties.Name === ruta('prod', 'api', 'proveedor_listas_cautela'));
   equal(parameter.Properties.Value, 'deshabilitado');
   throws(() => synth('prod', 'dummy'), /prod no permite.*dummy/);
 });
@@ -62,6 +65,7 @@ test('producción conserva el parámetro deshabilitado y rechaza dummy', () => {
 
 function synthCon(context: Record<string, string>) {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment: 'staging', imageTag: 'listas-cautela-test', snsAlertasSub: 'pruebas@example.com', ...context,
   } });
   return Template.fromStack(new SagrilaftStack(app, 'TestStack', {
@@ -83,16 +87,16 @@ function contenedor(plantilla: any, familia: string): any {
 
 test('staging: el trabajador de listas corre como servicio y usa la custodia en S3', () => {
   const plantilla = synthCon({ proveedorListasCautela: 'dummy' });
-  const trabajador = contenedor(plantilla, 'sagrilaft-staging-listas-worker');
+  const trabajador = contenedor(plantilla, nombre('staging', 'worker'));
   equal(JSON.stringify(trabajador.Command).includes('python -m infrastructure.listas.trabajador_servicio'), true);
   equal(trabajador.PortMappings, undefined);
   const servicio = (Object.values(plantilla.Resources) as any[]).find(r => r.Type === 'AWS::ECS::Service'
     && JSON.stringify(r.Properties.TaskDefinition).includes('ListasWorkerTaskDefinition'));
   equal(servicio.Properties.DesiredCount, 1);
   equal(servicio.Properties.LoadBalancers, undefined);
-  equal(parametro(plantilla, '/sagrilaft/staging/config/LISTAS_CUSTODIA_BACKEND'), 's3');
-  equal(parametro(plantilla, '/sagrilaft/staging/config/LISTAS_CUSTODIA_S3_PREFIJO'), 'listas/custodia/');
-  for (const familia of ['sagrilaft-staging-backend', 'sagrilaft-staging-listas-worker']) {
+  equal(parametro(plantilla, ruta('staging', 'api', 'listas_custodia_backend')), 's3');
+  equal(parametro(plantilla, ruta('staging', 'api', 'listas_custodia_s3_prefijo')), 'listas/custodia/');
+  for (const familia of [nombre('staging', 'api'), nombre('staging', 'worker')]) {
     const nombres = contenedor(plantilla, familia).Secrets.map((s: any) => s.Name);
     for (const variable of ['LISTAS_CUSTODIA_BACKEND', 'LISTAS_TUSDATOS_URL', 'LISTAS_TUSDATOS_TOKEN',
       'LISTAS_TUSDATOS_USUARIO', 'LISTAS_TUSDATOS_CLAVE', 'PROVEEDOR_LISTAS_CAUTELA']) {
@@ -110,13 +114,13 @@ test('el bootstrap no levanta el trabajador', () => {
 test('staging: la modalidad externa exige salida a Internet y usa el secreto de Tusdatos', () => {
   throws(() => synthCon({ proveedorListasCautela: 'externo' }), /habilitarNatEgress/);
   const plantilla = synthCon({ proveedorListasCautela: 'externo', habilitarNatEgress: 'true' });
-  equal(parametro(plantilla, '/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA'), 'sagrilaft');
-  equal(parametro(plantilla, '/sagrilaft/staging/config/LISTAS_TUSDATOS_URL'), 'https://dash-board.tusdatos.co');
+  equal(parametro(plantilla, ruta('staging', 'api', 'proveedor_listas_cautela')), 'sagrilaft');
+  equal(parametro(plantilla, ruta('staging', 'api', 'listas_tusdatos_url')), 'https://dash-board.tusdatos.co');
   const secreto = (Object.values(plantilla.Resources) as any[]).find(r => r.Type === 'AWS::SecretsManager::Secret'
-    && r.Properties.Name === 'sagrilaft/staging/tusdatos_credentials');
+    && r.Properties.Name === ruta('staging', 'tusdatos'));
   deepEqual(JSON.parse(secreto.Properties.SecretString), { token: '', usuario: '', clave: '' });
   const sandbox = synthCon({ proveedorListasCautela: 'externo', habilitarNatEgress: 'true', tusdatosUrl: 'http://docs.tusdatos.co' });
-  equal(parametro(sandbox, '/sagrilaft/staging/config/LISTAS_TUSDATOS_URL'), 'http://docs.tusdatos.co');
+  equal(parametro(sandbox, ruta('staging', 'api', 'listas_tusdatos_url')), 'http://docs.tusdatos.co');
 });
 
 test('URL de Tusdatos inválida o modalidad desconocida no sintetizan', () => {
@@ -127,12 +131,12 @@ test('URL de Tusdatos inválida o modalidad desconocida no sintetizan', () => {
 
 test('producción: deshabilitado por defecto; admite Tusdatos real o su sandbox, pero no sin salida a Internet', () => {
   const base = { environment: 'prod', habilitarNatEgress: 'true' };
-  equal(parametro(synthCon(base), '/sagrilaft/prod/config/PROVEEDOR_LISTAS_CAUTELA'), 'deshabilitado');
+  equal(parametro(synthCon(base), ruta('prod', 'api', 'proveedor_listas_cautela')), 'deshabilitado');
   const encendida = synthCon({ ...base, proveedorListasCautela: 'externo' });
-  equal(parametro(encendida, '/sagrilaft/prod/config/PROVEEDOR_LISTAS_CAUTELA'), 'sagrilaft');
-  equal(parametro(encendida, '/sagrilaft/prod/config/LISTAS_TUSDATOS_URL'), 'https://dash-board.tusdatos.co');
+  equal(parametro(encendida, ruta('prod', 'api', 'proveedor_listas_cautela')), 'sagrilaft');
+  equal(parametro(encendida, ruta('prod', 'api', 'listas_tusdatos_url')), 'https://dash-board.tusdatos.co');
   const sandbox = synthCon({ ...base, proveedorListasCautela: 'externo', tusdatosUrl: 'http://docs.tusdatos.co' });
-  equal(parametro(sandbox, '/sagrilaft/prod/config/LISTAS_TUSDATOS_URL'), 'http://docs.tusdatos.co');
+  equal(parametro(sandbox, ruta('prod', 'api', 'listas_tusdatos_url')), 'http://docs.tusdatos.co');
   throws(() => synthCon({ environment: 'prod', proveedorListasCautela: 'externo' }), /habilitarNatEgress/);
 });
 
@@ -151,8 +155,8 @@ test('staging: pasar del simulador al sandbox de Tusdatos solo cambia dos parám
   const cambiados = Object.keys(despues.Resources).filter(key =>
     JSON.stringify(antes.Resources[key]) !== JSON.stringify(despues.Resources[key]));
   deepEqual(cambiados.map(key => despues.Resources[key].Properties.Name).sort(), [
-    '/sagrilaft/staging/config/LISTAS_TUSDATOS_URL',
-    '/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA',
+    ruta('staging', 'api', 'listas_tusdatos_url'),
+    ruta('staging', 'api', 'proveedor_listas_cautela'),
   ]);
-  equal(parametro(despues, '/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA'), 'sagrilaft');
+  equal(parametro(despues, ruta('staging', 'api', 'proveedor_listas_cautela')), 'sagrilaft');
 });

@@ -3,6 +3,8 @@ import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as ses from 'aws-cdk-lib/aws-ses';
 import { Construct } from 'constructs';
 
+import { nombre } from '../nomenclatura';
+
 export interface NotificationsProps {
   readonly ambiente: string;
   /** Email verificado como remitente en SES (usado solo si no hay dominioSesVerificado). */
@@ -47,7 +49,7 @@ export class Notifications extends Construct {
 
     this.alertasTopic = new sns.Topic(this, 'AlertasTopic', {
       displayName: `Sagrilaft Alertas (${ambiente})`,
-      topicName: `sagrilaft-alertas-${ambiente}`,
+      topicName: nombre(ambiente, 'monitor'),
     });
 
     snsAlertasSub

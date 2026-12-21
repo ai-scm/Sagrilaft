@@ -5,10 +5,13 @@ import { test } from 'node:test';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
+import { nombre, ruta } from '../lib/nomenclatura';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 function synth(environment: 'staging' | 'prod', zohoSignTesting?: string) {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     proveedorListasCautela: environment === 'prod' ? 'deshabilitado' : 'dummy',
     imageTag: 'zoho-testing-test',
@@ -22,7 +25,7 @@ function synth(environment: 'staging' | 'prod', zohoSignTesting?: string) {
 
 function parametro(plantilla: any, environment: string) {
   const [clave] = Object.keys(plantilla.Resources).filter(key => plantilla.Resources[key].Type === 'AWS::SSM::Parameter'
-    && plantilla.Resources[key].Properties.Name === `/sagrilaft/${environment}/config/ZOHO_SIGN_TESTING`);
+    && plantilla.Resources[key].Properties.Name === ruta(environment, 'api', 'zoho_sign_testing'));
   return clave;
 }
 

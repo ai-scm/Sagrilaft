@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
+import { nombre, ruta } from '../lib/nomenclatura';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 const buildTimeOnlyKeys = [
@@ -14,6 +16,7 @@ const buildTimeOnlyKeys = [
 
 function synth(environment: 'staging' | 'prod') {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     imageTag: 'build-time-config-test',
     proveedorListasCautela: 'deshabilitado',
@@ -34,13 +37,13 @@ for (const environment of ['staging', 'prod'] as const) {
     const serializedResources = JSON.stringify(resources);
 
     for (const key of buildTimeOnlyKeys) {
-      equal(parameterNames.includes(`/sagrilaft/${environment}/config/${key}`), false);
-      equal(serializedResources.includes(`/sagrilaft/${environment}/config/${key}`), false);
+      equal(parameterNames.includes(ruta(environment, 'api', key.toLowerCase())), false);
+      equal(serializedResources.includes(ruta(environment, 'api', key.toLowerCase())), false);
       equal(serializedResources.includes(key), false);
     }
 
     // The backend's runtime Keycloak URL remains a real SSM-backed task secret.
-    ok(parameterNames.includes(`/sagrilaft/${environment}/config/KEYCLOAK_URL`));
+    ok(parameterNames.includes(ruta(environment, 'api', 'keycloak_url')));
     const backendTask = Object.values(resources).find((resource: any) =>
       resource.Type === 'AWS::ECS::TaskDefinition'
       && resource.Properties.ContainerDefinitions.some((container: any) => container.Name === 'backend')) as any;

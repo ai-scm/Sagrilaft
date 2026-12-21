@@ -5,11 +5,13 @@ import { test } from 'node:test';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 // Sistema mínimo: ver docs/produccion/ESTIMACION_COSTOS_AWS.md.
 function synth(context: Record<string, string>) {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     imageTag: 'costos-test',
     snsAlertasSub: 'pruebas@example.com',
     ...context,

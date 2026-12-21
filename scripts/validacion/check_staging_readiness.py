@@ -120,7 +120,8 @@ def check_phase1_cdk_contract() -> Check:
         "staging/prod bloquean cuenta vieja": "TARGET_ACCOUNT" in app and "CDK_DEFAULT_ACCOUNT" in app and "No usar la cuenta anterior" in app,
         "stack instancia EcsFargate": "new EcsFargate" in stack,
         "stack no usa HostedZone.fromLookup": "HostedZone.fromLookup" not in stack,
-        "stack soporta hostedZoneId explicito": "hostedZoneId" in stack and "fromHostedZoneAttributes" in stack,
+        "stack no crea registros DNS (zona compartida en la cuenta de Cloud)": "route53.ARecord" not in stack,
+        "stack exige certificado externo en staging/prod": "requiere -c certificateArn" in stack,
         "networking define sgEcs": "public readonly sgEcs" in networking,
         "networking permite ALB hacia ECS 8080": "Port.tcp(8080)" in networking,
         "networking permite ALB hacia ECS 8000": "Port.tcp(8000)" in networking,
@@ -132,7 +133,7 @@ def check_phase1_cdk_contract() -> Check:
         "ECS usa target groups IP": "TargetType.IP" in ecs,
         "ECS define execution role": "TaskExecutionRole" in ecs,
         "ECS define task roles por servicio": all(item in ecs for item in ["FrontendTaskRole", "PortalTaskRole", "BackendTaskRole", "KeycloakTaskRole"]),
-        "ECS define log groups por servicio": "LogGroup" in ecs and "/sagrilaft/${ambiente}/ecs/" in ecs,
+        "ECS define log groups por servicio": "LogGroup" in ecs and "logGroupName: ruta(ambiente, componente)" in ecs,
         "ALB recibe target groups ECS": all(item in lb for item in ["targetFormularioPublico", "targetPortalInterno", "targetBackend", "targetKeycloak"]),
     }
     failed = [name for name, ok in required.items() if not ok]
@@ -282,15 +283,16 @@ def check_phase0_domain_contract() -> Check:
     }
     all_text = "\n".join(files.values())
     missing_domains = sorted(domain for domain in EXPECTED_DOMAINS if domain not in all_text)
-    hosted_zone_missing = [
+    # El DNS lo administra Cloud en la zona compartida; el stack solo exige el certificado.
+    certificate_missing = [
         path for path, content in files.items()
-        if path == "infra/sagrilaft/package.json" and "${HOSTED_ZONE_ID:?" not in content
+        if path == "infra/sagrilaft/package.json" and "${CERTIFICATE_ARN:?" not in content
     ]
-    ok = not missing_domains and not hosted_zone_missing
+    ok = not missing_domains and not certificate_missing
     detail = (
-        "domain and hosted zone contract configured"
+        "domain and certificate contract configured"
         if ok
-        else f"missing-domains={missing_domains} hosted-zone-missing={hosted_zone_missing}"
+        else f"missing-domains={missing_domains} certificate-missing={certificate_missing}"
     )
     return Check("phase0-domain-contract", ok, detail)
 

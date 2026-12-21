@@ -4,10 +4,13 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
 import { DIAS_RETENCION_REGISTROS_ACCESO, PREFIJO_REGISTROS_ACCESO } from '../lib/constructs/load-balancer';
+import { nombre, ruta } from '../lib/nomenclatura';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 function synth(environment: 'staging' | 'prod') {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     imageTag: 'ip-cliente-test',
     proveedorListasCautela: 'deshabilitado',
@@ -28,7 +31,7 @@ for (const environment of ['staging', 'prod'] as const) {
 
   test(`${environment}: TRUSTED_PROXY_IPS es el CIDR de la VPC, no 172.0.0.0/8`, () => {
     const [[, param]] = porTipo(resources, 'AWS::SSM::Parameter')
-      .filter(([, r]) => r.Properties.Name === `/sagrilaft/${environment}/config/TRUSTED_PROXY_IPS`);
+      .filter(([, r]) => r.Properties.Name === ruta(environment, 'api', 'trusted_proxy_ips'));
     const [[vpcId]] = porTipo(resources, 'AWS::EC2::VPC');
     deepStrictEqual(param.Properties.Value, { 'Fn::GetAtt': [vpcId, 'CidrBlock'] });
   });
@@ -67,14 +70,16 @@ for (const environment of ['staging', 'prod'] as const) {
     equal(buckets.length, 2);
   });
 
-  test(`${environment}: el bucket de registros lleva Component=balanceador`, () => {
+  test(`${environment}: el bucket de registros lleva su propio componente y nombre (logs)`, () => {
     const [[, alb]] = porTipo(resources, 'AWS::ElasticLoadBalancingV2::LoadBalancer');
     const bucketId = alb.Properties.LoadBalancerAttributes
       .find((a: any) => a.Key === 'access_logs.s3.bucket').Value.Ref;
     const tags = Object.fromEntries(
       resources[bucketId].Properties.Tags.map((t: any) => [t.Key, t.Value]),
     );
-    equal(tags.Component, 'balanceador');
-    equal(tags.Project, 'sagrilaft');
+    equal(tags.Component, 'logs');
+    equal(tags.Name, nombre(environment, 'logs'));
+    equal(tags.App, 'SAGRILAFT');
+    equal(resources[bucketId].Properties.BucketName, nombre(environment, 'logs'));
   });
 }
