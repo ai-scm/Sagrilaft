@@ -64,7 +64,7 @@ que las claves existan, no sus valores ni lo que hay en AWS.
 
 | Variable | Para qué sirve | De dónde sale | ¿Obligatoria? |
 |---|---|---|---|
-| `FRONTEND_URL` | Direcciones web que pueden llamar al backend, separadas por coma. La primera también se usa al construir la imagen de Keycloak | Local: `.env`. AWS: parámetro | Sí en AWS. En local, `http://localhost:5173` |
+| `FRONTEND_URL` | Direcciones web del formulario y del portal, separadas por coma. Sirven para CORS y para la revisión de `Origin`: el formulario solo acepta acciones que vengan de una de ellas ([acceso de las contrapartes](../../arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes)). La primera es la del formulario: con ella se arma el enlace de los correos y se construye la imagen de Keycloak | Local: `.env`. AWS: parámetro | Sí en AWS. En local, `http://localhost:5173` |
 | `PORTAL_INTERNO_URL` | Dirección del portal, para los enlaces de los correos | Local: `.env`. AWS: parámetro | Sí |
 | `VITE_BACKEND_URL` | Dónde buscan los frontends el backend. Vacía en AWS: llaman a `/api` en el mismo dominio. En local, la dirección del backend | `.env` y `.env.staging`/`.env.prod` al construir | La clave debe existir; puede ir vacía |
 | `VITE_PORTAL_INTERNO_URL` | Dirección del portal dentro del formulario | Igual que la anterior, o el parámetro con `--from-ssm` | Sí al construir |

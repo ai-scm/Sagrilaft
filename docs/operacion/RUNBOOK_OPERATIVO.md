@@ -308,8 +308,9 @@ rol actual no se puede tomar.
 Hay dos fuentes:
 
 - **Registros de la aplicación** (`/sagrilaft/<ambiente>/ecs/backend`). Los avisos de
-  seguridad (`RATE_LIMIT_EXCEEDED`, `CREDENTIALS_INVALID`, `ACCESS_DENIED`,
-  `AUTH_FAILED`) traen `ip=` con la IP real del visitante. Si en cambio aparece una
+  seguridad (`RATE_LIMIT_EXCEEDED`, `CREDENTIALS_INVALID`, `SESSION_INVALID`,
+  `ORIGIN_REJECTED`, `ACCESS_DENIED`, `AUTH_FAILED`) traen `ip=` con la IP real del
+  visitante. Si en cambio aparece una
   dirección `10.0.x.x`, el backend no está leyendo la IP real: revisar que
   `TRUSTED_PROXY_IPS` sea la red de la VPC. Las líneas de acceso del servidor web
   (`INFO:     10.0.x.x:puerto - "POST /api/..."`) siempre muestran la IP del
@@ -355,6 +356,29 @@ Si una contraparte no recibe el correo:
 - **Procesos largos:** para algo que dura muchos minutos (una prueba de carga, por
   ejemplo), lanzarlo con `nohup … > log 2>&1 < /dev/null &` para que siga aunque se cierre
   la sesión.
+
+<a id="acceso-contraparte"></a>
+## 11. La contraparte no puede entrar o el formulario la saca
+
+Cómo funciona el acceso: [Arquitectura de la aplicación](../arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes).
+
+| Lo que cuenta la contraparte | Qué pasa | Qué hacer |
+|---|---|---|
+| «Este enlace ya se usó o no es válido» | El enlace del correo sirve una sola vez. También pasa si lo abrió otra persona, si se reenvió el correo o si alguien del equipo lo abrió para probarlo | Que entre con el código de petición y el PIN del mismo correo |
+| «Su sesión se cerró por inactividad» o «Su sesión terminó» | La sesión dura 60 minutos sin actividad y nunca más de 12 horas. También se cierra si se reenvió el acceso con un PIN nuevo | Que vuelva a entrar con código y PIN (el PIN más reciente). Lo que guardó no se pierde |
+| Al cerrar la pestaña y volver, le pide código y PIN | Es lo esperado: la pestaña olvida el formulario al cerrarse y el enlace ya se usó. Recargar la página sí la mantiene adentro | Que entre con código y PIN |
+| «El acceso ha expirado» | Venció el plazo de 15 días hábiles, o el formulario ya se envió | Revisar el acceso en el portal; si venció, generar uno nuevo |
+| No puede descargar el PDF después de enviar | La sesión terminó | El equipo lo descarga desde el portal y se lo hace llegar |
+
+En los registros del backend:
+
+- `SECURITY event=SESSION_INVALID`: una petición llegó sin la llave del formulario, con
+  una falsa, de otro formulario o vencida. Unos pocos son normales (sesiones que
+  vencieron). Muchos desde una misma IP pueden ser alguien probando formularios ajenos.
+- `SECURITY event=ORIGIN_REJECTED`: una acción llegó sin la cabecera `Origin` del
+  formulario. Los navegadores la mandan siempre, así que no debería verse con usuarios
+  reales. Si aparece con ellos, revisar que `FRONTEND_URL` tenga exactamente la dirección
+  con que se abre el formulario (con `https://`).
 
 <a id="historial"></a>
 ## Historial de simulacros e incidentes
