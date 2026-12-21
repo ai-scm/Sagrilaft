@@ -2,7 +2,7 @@ import pytest
 
 from soporte.accesos import crear_acceso_manual
 from soporte.formularios import formulario_minimo_juridica_para_envio
-from soporte.sesion import con_sesion
+from soporte.sesion import con_sesion, usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -33,9 +33,7 @@ def test_envio_de_formulario_incompleto_retorna_errores_sin_consumir_acceso(
         "declaracion_origen_fondos",
     }.issubset(_campos_con_error(resultado))
 
-    respuesta_token = cliente_api.get(
-        f"/api/accesos-manuales/token/{acceso['token_diligenciamiento']}"
-    )
+    respuesta_token = usar_enlace(cliente_api, acceso['token_diligenciamiento'])
     assert respuesta_token.status_code == 200, respuesta_token.text
     assert respuesta_token.json()["estado"] == "borrador"
 

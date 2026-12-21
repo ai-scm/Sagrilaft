@@ -293,7 +293,7 @@ class AccesoManualService:
         accesos = self._repo.listar_accesos()
         acceso = next((a for a in accesos if a.id == acceso_id), None)
         if not acceso:
-            raise TokenDiligenciamientoInvalidoError("Acceso no encontrado")
+            raise TokenDiligenciamientoInvalidoError()
 
         _exigir_contraparte_permitida(
             acceso.tipo_contraparte,
@@ -354,53 +354,23 @@ class AccesoManualService:
         if not es_estado_editable(acceso.estado_formulario):
             raise TokenConsumidoError()
 
-    def resolver_token(self, token: str) -> Dict[str, Any]:
+    def ingresar_con_enlace(self, token: str) -> Dict[str, Any]:
         """
-        Valida el token de diligenciamiento y devuelve el Formulario vinculado.
+        Cambia el token del enlace del correo por el formulario vinculado. Sirve una sola vez.
 
-        Usado cuando el destinatario externo accede desde el enlace recibido por correo.
+        Al usarse, el token se reemplaza por uno nuevo que nadie conoce: el mismo enlace ya
+        no vuelve a abrir el formulario (un correo reenviado o un enlace copiado no sirven).
+        Después, la contraparte entra con código y PIN, que vienen en el mismo correo.
         """
         acceso = self._repo.obtener_acceso_por_token(token)
         if not acceso:
-            raise TokenDiligenciamientoInvalidoError(token)
+            raise TokenDiligenciamientoInvalidoError()
 
         self._validar_acceso_para_token(acceso)
+        if not self._repo.reemplazar_token_diligenciamiento(acceso.id, token, _generar_token_diligenciamiento()):
+            raise TokenDiligenciamientoInvalidoError()  # otra pestaña lo usó primero
         formulario = self._repo.obtener_formulario_completo(acceso.formulario_id)
         return construir_snapshot_formulario(formulario)
-
-    def registrar_correo_desde_token(self, token: str, correo: str) -> None:
-        """
-        Registra el correo del destinatario en un acceso historico asociado al token.
-
-        En el flujo principal actual el correo es obligatorio al crear el acceso
-        manual. Este metodo queda para compatibilidad con enlaces antiguos.
-        """
-        acceso = self._repo.obtener_acceso_por_token(token)
-        if not acceso:
-            raise TokenDiligenciamientoInvalidoError(token)
-
-        self._validar_acceso_para_token(acceso)
-        self._repo.actualizar_correo_por_token(token, correo)
-
-    def verificar_estado_correo(self, token: str) -> bool:
-        """
-        Verifica si el acceso asociado al token tiene correo registrado.
-
-        Endpoint liviano de compatibilidad: no carga el snapshot completo del
-        formulario. Para accesos nuevos debe retornar True porque el correo es
-        obligatorio desde la creacion.
-
-        Raises:
-            TokenDiligenciamientoInvalidoError: si el token no existe.
-            AccesoExpiradoError: si el acceso ya venció.
-            TokenConsumidoError: si el formulario ya fue enviado.
-        """
-        acceso = self._repo.obtener_acceso_por_token(token)
-        if not acceso:
-            raise TokenDiligenciamientoInvalidoError(token)
-
-        self._validar_acceso_para_token(acceso)
-        return bool(acceso.correo_destinatario and acceso.correo_destinatario.strip())
 
     # ─── Verificación de credenciales ────────────────────────────────────────
 

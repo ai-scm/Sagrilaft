@@ -61,10 +61,9 @@ class CredencialesAccesoInvalidasError(Exception):
 
 
 class TokenDiligenciamientoInvalidoError(Exception):
-    """El token nunca existió en el sistema."""
+    """El enlace no existe o ya se usó. No guarda el token, para que no termine en registros."""
 
-    def __init__(self, token: str) -> None:
-        self.token = token
+    def __init__(self) -> None:
         super().__init__("El enlace de diligenciamiento no es válido.")
 
 

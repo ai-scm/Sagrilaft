@@ -9,7 +9,7 @@ from domain.puertos.alertas_portal import TipoAlerta
 from infrastructure.persistencia.models import AccesoManual, DocumentoAdjunto, EventoFormulario, Formulario
 from soporte.formularios import formulario_minimo_juridica_para_envio
 from soporte.radicacion import radicar_formulario_juridico_con_documentos
-from soporte.sesion import con_sesion, ingresar_con_enlace
+from soporte.sesion import con_sesion, ingresar_con_enlace, usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -102,7 +102,8 @@ def test_reenviar_correccion_genera_nueva_version_y_alerta_formulario_corregido(
     assert formulario.numero_correccion == 1
     assert json.loads(formulario.campos_a_corregir)["campos"] == ["telefono"]
     assert acceso_consumido.consumed_at is not None
-    assert acceso_consumido.token_diligenciamiento == token_correccion
+    # Al usar el enlace de corrección, el token se reemplazó: el enlace no vuelve a servir.
+    assert acceso_consumido.token_diligenciamiento != token_correccion
     assert len(eventos_reenvio) == 2
     assert eventos_reenvio[-1].estado_anterior == EstadoFormulario.EN_CORRECCION.value
     assert eventos_reenvio[-1].estado_nuevo == EstadoFormulario.ENVIADO.value
@@ -122,8 +123,9 @@ def test_reenviar_correccion_genera_nueva_version_y_alerta_formulario_corregido(
     assert alerta_corregido["formulario_id"] == acceso["formulario_id"]
     assert alerta_corregido["razon_social"] == "Proveedor Integracion SAS"
 
-    respuesta_token_consumido = cliente_api.get(f"/api/accesos-manuales/token/{token_correccion}")
-    assert respuesta_token_consumido.status_code == 410, respuesta_token_consumido.text
+    # El enlace de corrección ya se usó para entrar: es de un solo uso, así que ya no existe.
+    respuesta_token_usado = usar_enlace(cliente_api, token_correccion)
+    assert respuesta_token_usado.status_code == 404, respuesta_token_usado.text
 
     respuesta_detalle = cliente_api.get(f"/api/expedientes/{acceso['formulario_id']}")
     assert respuesta_detalle.status_code == 200, respuesta_detalle.text

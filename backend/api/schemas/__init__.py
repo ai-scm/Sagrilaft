@@ -8,9 +8,8 @@ Los módulos están nombrados con intención y organizados por contexto.
 from .acceso_manual import (
     AccesoManualCreado,
     AccesoManualResumen,
-    ActualizarCorreoAcceso,
     CredencialesAccesoManual,
-    EstadoCorreoAcceso,
+    IngresoConEnlace,
     SolicitudAccesoManual,
 )
 from .documentos import AlertaInconsistenciaResponse, DocumentoResponse
@@ -60,9 +59,8 @@ __all__ = [
     # Acceso manual
     "AccesoManualCreado",
     "AccesoManualResumen",
-    "ActualizarCorreoAcceso",
     "CredencialesAccesoManual",
-    "EstadoCorreoAcceso",
+    "IngresoConEnlace",
     "SolicitudAccesoManual",
     # Documentos
     "AlertaInconsistenciaResponse",

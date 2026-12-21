@@ -14,6 +14,7 @@ from infrastructure.persistencia.models import AccesoManual
 from infrastructure.seguridad import sesion_formulario as llave_sesion
 from main import app as aplicacion_sagrilaft
 from soporte.accesos import crear_acceso_manual
+from soporte.sesion import usar_enlace
 
 pytestmark = pytest.mark.integration
 
@@ -57,7 +58,7 @@ def test_ingreso_con_codigo_y_pin_entrega_la_llave_del_formulario(cliente_api, s
 
 def test_enlace_del_correo_entrega_la_llave(cliente_api):
     acceso = crear_acceso_manual(cliente_api)
-    respuesta = cliente_api.get(f"/api/accesos-manuales/token/{acceso['token_diligenciamiento']}")
+    respuesta = usar_enlace(cliente_api, acceso['token_diligenciamiento'])
     assert respuesta.status_code == 200, respuesta.text
     sesion = llave_sesion.validar(_llave_del_backend(), respuesta.json()["sesion"]["token"])
     assert sesion.formulario_id == acceso["formulario_id"]

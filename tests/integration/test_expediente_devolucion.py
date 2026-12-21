@@ -7,6 +7,7 @@ from domain.formulario.tipos import EstadoFormulario
 from domain.puertos.alertas_portal import TipoAlerta
 from infrastructure.persistencia.models import AccesoManual, EventoFormulario, Formulario
 from soporte.radicacion import radicar_formulario_juridico_con_documentos
+from soporte.sesion import usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -90,14 +91,10 @@ def test_devolver_expediente_reactiva_acceso_notifica_y_expone_correccion(
         }
     ]
 
-    respuesta_token_viejo = cliente_api.get(
-        f"/api/accesos-manuales/token/{acceso['token_diligenciamiento']}"
-    )
+    respuesta_token_viejo = usar_enlace(cliente_api, acceso['token_diligenciamiento'])
     assert respuesta_token_viejo.status_code == 404, respuesta_token_viejo.text
 
-    respuesta_token_nuevo = cliente_api.get(
-        f"/api/accesos-manuales/token/{acceso_reactivado.token_diligenciamiento}"
-    )
+    respuesta_token_nuevo = usar_enlace(cliente_api, acceso_reactivado.token_diligenciamiento)
     assert respuesta_token_nuevo.status_code == 200, respuesta_token_nuevo.text
     formulario_por_token = respuesta_token_nuevo.json()
     assert formulario_por_token["id"] == acceso["formulario_id"]
