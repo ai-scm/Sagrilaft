@@ -17,7 +17,7 @@ Rutas de la contraparte (no usan esta dependency):
 Rutas publicas (sin ninguna llave; lista cerrada en
 tests/contracts/test_rutas_protegidas.py):
   - POST /api/formularios/sesion/recuperar-por-acceso  (ingreso con código + PIN)
-  - GET  /api/accesos-manuales/token/{token}          (ingreso con el enlace del correo)
+  - POST /api/accesos-manuales/enlace/ingresar        (ingreso con el enlace del correo, un solo uso)
   - POST /api/formularios/sesion/renovar              (revisa la llave por su cuenta)
   - POST /api/webhooks/zoho-sign                      (avisos de Zoho, firmados con HMAC)
 """

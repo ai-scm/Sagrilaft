@@ -696,7 +696,7 @@ Los tests agregados ejercitan endpoints reales:
 - `POST /api/accesos-manuales/`;
 - `GET /api/accesos-manuales/`;
 - `POST /api/accesos-manuales/{acceso_id}/reenviar`;
-- `GET /api/accesos-manuales/token/{token}`;
+- `POST /api/accesos-manuales/enlace/ingresar` (token en el cuerpo, un solo uso);
 - `PUT /api/formularios/{formulario_id}`;
 - `POST /api/formularios/{formulario_id}/documentos`;
 - `GET /api/formularios/{formulario_id}/documentos`;

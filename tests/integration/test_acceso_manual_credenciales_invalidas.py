@@ -5,6 +5,7 @@ import pytest
 from domain.utils.fechas import ahora_utc
 from infrastructure.persistencia.models import AccesoManual
 from soporte.accesos import crear_acceso_manual
+from soporte.sesion import usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -28,7 +29,7 @@ def _credenciales_por_codigo_pin(codigo_peticion: str, pin: str) -> dict:
 
 
 def test_token_inexistente_no_resuelve_formulario(cliente_api):
-    respuesta = cliente_api.get("/api/accesos-manuales/token/token-inexistente")
+    respuesta = usar_enlace(cliente_api, "enlace-que-nunca-existio-0123456789abcdefghij")
 
     assert respuesta.status_code == 404
     assert respuesta.json()["detail"] == "El enlace de diligenciamiento no es válido."
@@ -75,9 +76,7 @@ def test_acceso_expirado_bloquea_link_y_recuperacion(
     acceso = crear_acceso_manual(cliente_api)
     _expirar_acceso(sesion_bd, acceso["formulario_id"])
 
-    respuesta_link = cliente_api.get(
-        f"/api/accesos-manuales/token/{acceso['token_diligenciamiento']}"
-    )
+    respuesta_link = usar_enlace(cliente_api, acceso['token_diligenciamiento'])
     respuesta_recuperacion = cliente_api.post(
         "/api/formularios/sesion/recuperar-por-acceso",
         json=_credenciales_por_codigo_pin(acceso["codigo_peticion"], acceso["pin"]),

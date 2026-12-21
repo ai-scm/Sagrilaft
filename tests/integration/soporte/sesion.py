@@ -27,9 +27,17 @@ def con_sesion(formulario_id: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {_llaves[formulario_id]}"}
 
 
+RUTA_ENLACE = "/api/accesos-manuales/enlace/ingresar"
+
+
+def usar_enlace(cliente_api, token_diligenciamiento: str):
+    """Manda el token del enlace en el cuerpo, como lo hace el formulario. Devuelve la respuesta."""
+    return cliente_api.post(RUTA_ENLACE, json={"token": token_diligenciamiento})
+
+
 def ingresar_con_enlace(cliente_api, token_diligenciamiento: str) -> dict:
     """Ingresa con el enlace del correo (por ejemplo, el de corrección) y guarda la llave."""
-    respuesta = cliente_api.get(f"/api/accesos-manuales/token/{token_diligenciamiento}")
+    respuesta = usar_enlace(cliente_api, token_diligenciamiento)
     assert respuesta.status_code == 200, respuesta.text
     cuerpo = respuesta.json()
     _llaves[cuerpo["id"]] = cuerpo["sesion"]["token"]

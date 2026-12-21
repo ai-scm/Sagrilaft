@@ -15,9 +15,7 @@ PUBLICAS = {
     ("GET", "/api/formularios/fecha-servidor"): "solo devuelve la fecha del servidor",
     ("POST", "/api/formularios/sesion/recuperar-por-acceso"): "es el ingreso con código + PIN: aquí se obtiene la llave",
     ("POST", "/api/formularios/sesion/renovar"): "revisa la llave por su cuenta (obtener_token_sesion + validar)",
-    ("GET", "/api/accesos-manuales/token/{token}"): "es el ingreso con el enlace del correo: aquí se obtiene la llave",
-    ("GET", "/api/accesos-manuales/token/{token}/estado-correo"): "la protege el token largo y aleatorio del enlace",
-    ("PATCH", "/api/accesos-manuales/token/{token}/correo"): "la protege el token largo y aleatorio del enlace",
+    ("POST", "/api/accesos-manuales/enlace/ingresar"): "es el ingreso con el enlace del correo (un solo uso): aquí se obtiene la llave",
     ("POST", "/api/webhooks/zoho-sign"): "avisos de Zoho Sign, firmados con HMAC",
 }
 
@@ -79,6 +77,12 @@ def test_todas_las_rutas_del_formulario_con_id_exigen_la_llave(rutas_api):
         and _grupo(r) != "formulario"
     ]
     assert sin_llave == []
+
+
+def test_ninguna_ruta_lleva_el_token_del_enlace_en_la_url(rutas_api):
+    # El token del enlace va en el cuerpo: en una URL quedaría en los registros del balanceador.
+    con_token = [r.path for r in rutas_api if "{token}" in r.path]
+    assert con_token == []
 
 
 def test_no_existen_crear_formulario_ni_leer_por_codigo(rutas_api):

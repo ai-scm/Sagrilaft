@@ -7,6 +7,7 @@ from domain.formulario.tipos import EstadoFormulario
 from domain.puertos.alertas_portal import TipoAlerta
 from infrastructure.persistencia.models import AccesoManual, EventoFormulario, Formulario
 from soporte.radicacion import radicar_formulario_juridico_con_documentos
+from soporte.sesion import usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -81,9 +82,7 @@ def test_rechazar_expediente_cierra_flujo_registra_trazabilidad_y_notifica(
     ]
     assert dependencias_dobles["notificador"].devoluciones == []
 
-    respuesta_token_consumido = cliente_api.get(
-        f"/api/accesos-manuales/token/{acceso['token_diligenciamiento']}"
-    )
+    respuesta_token_consumido = usar_enlace(cliente_api, acceso['token_diligenciamiento'])
     assert respuesta_token_consumido.status_code == 410, respuesta_token_consumido.text
 
     detalle = cliente_api.get(f"/api/expedientes/{acceso['formulario_id']}").json()
