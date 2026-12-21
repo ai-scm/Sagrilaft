@@ -245,10 +245,6 @@ class FormularioBase(BaseModel):
         return valor.isoformat() if valor else None
 
 
-class FormularioCreate(FormularioBase):
-    pass
-
-
 class FormularioUpdate(FormularioBase):
     pass
 
@@ -290,17 +286,6 @@ class ResultadoValidacionEnvio(BaseModel):
     errores: List[ErrorValidacion] = Field(default_factory=list)
 
 
-class CredencialesEnvioFormulario(BaseModel):
-    """
-    Credenciales opcionales para radicar un formulario con acceso manual.
-
-    Acepta token O código+PIN.
-    """
-
-    token_diligenciamiento: Optional[str] = None
-    codigo_peticion: Optional[str] = None
-    pin: Optional[str] = None
-
 class AlertaInconsistenciaBase(BaseModel):
     tipo_campo: str
     nombre_documento: str
@@ -326,5 +311,5 @@ class AlertaInconsistenciaResponse(AlertaInconsistenciaBase):
         return a_iso_utc(valor) or ""
 
 class SolicitudEnvioFormulario(BaseModel):
-    credenciales: Optional[CredencialesEnvioFormulario] = None
+    """Cuerpo de enviar. La autorización la da la llave de sesión, no el cuerpo."""
     alertas_ignoradas: List[AlertaInconsistenciaCreate] = Field(default_factory=list)

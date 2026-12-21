@@ -12,7 +12,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends
 
-from api.dependencies import exigir_ia_bajo_demanda, obtener_servicio_validacion
+from api.dependencies import exigir_ia_bajo_demanda, obtener_servicio_validacion, sesion_del_formulario
 from api.schemas import ValidacionResponse
 from domain.validacion.resultado import ResultadoValidacionDominio
 from services.validacion.validacion_service import ValidacionService
@@ -28,7 +28,7 @@ enrutador = APIRouter(prefix="/api/validar", tags=["validación"])
 @enrutador.post(
     "/{formulario_id}",
     response_model=List[ValidacionResponse],
-    dependencies=[Depends(exigir_ia_bajo_demanda)],
+    dependencies=[Depends(exigir_ia_bajo_demanda), Depends(sesion_del_formulario)],
 )
 async def validar_formulario(
     formulario_id: str,

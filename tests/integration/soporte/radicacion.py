@@ -1,6 +1,7 @@
 from soporte.accesos import crear_acceso_manual
 from soporte.documentos import subir_documentos_requeridos
 from soporte.formularios import formulario_minimo_juridica_para_envio
+from soporte.sesion import con_sesion
 
 
 def autoguardar_formulario_juridico_completo(
@@ -11,19 +12,17 @@ def autoguardar_formulario_juridico_completo(
     respuesta = cliente_api.put(
         f"/api/formularios/{formulario_id}",
         json=formulario_minimo_juridica_para_envio(**sobrescrituras),
+        headers=con_sesion(formulario_id),
     )
 
     assert respuesta.status_code == 200, respuesta.text
 
 
-def enviar_formulario_con_token(cliente_api, acceso: dict) -> dict:
+def enviar_formulario(cliente_api, acceso: dict) -> dict:
+    """Envía con la llave de sesión de la contraparte."""
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        json={
-            "credenciales": {
-                "token_diligenciamiento": acceso["token_diligenciamiento"],
-            },
-        },
+        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -47,5 +46,5 @@ def radicar_formulario_juridico_con_documentos(cliente_api, **datos_acceso) -> d
         ),
     )
     subir_documentos_requeridos(cliente_api, acceso["formulario_id"])
-    enviar_formulario_con_token(cliente_api, acceso)
+    enviar_formulario(cliente_api, acceso)
     return acceso

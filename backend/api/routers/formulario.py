@@ -21,6 +21,7 @@ from api.dependencies import (
     obtener_servicio_formulario,
     obtener_servicio_sesion,
     obtener_token_sesion,
+    sesion_del_formulario,
 )
 from domain.utils.archivos import (
     ArchivoDemasiadoGrandeError,
@@ -31,11 +32,8 @@ from domain.utils.archivos import (
 )
 from api.schemas import (
     CredencialesAccesoManual,
-    CredencialesEnvioFormulario,
     DocumentoResponse,
-    FormularioConDetalles,
     FormularioConSesion,
-    FormularioCreate,
     FormularioResponse,
     FormularioUpdate,
     FechaServidorResponse,
@@ -132,25 +130,16 @@ def renovar_sesion(
 
 # ─── Endpoints de formulario ─────────────────────────────────────────────────
 
-@enrutador.post("/", response_model=FormularioResponse)
-def crear_formulario(
-    datos: FormularioCreate,
-    servicio: FormularioService = Depends(obtener_servicio_formulario),
-) -> FormularioResponse:
-    """Crea un nuevo formulario en estado borrador."""
-    return servicio.crear_borrador(datos.model_dump(exclude_unset=True))
+# Todo formulario nace con un acceso (lo crea el portal interno) y la contraparte lo abre
+# con código + PIN o con el enlace del correo. Por eso no hay ruta pública para crear
+# formularios ni para leerlos por código: el ingreso ya devuelve el formulario.
+# Todas las rutas de abajo exigen la llave de sesión de ese formulario.
 
-
-@enrutador.get("/{formulario_id}", response_model=FormularioConDetalles)
-def obtener_formulario(
-    formulario_id: str,
-    servicio: FormularioService = Depends(obtener_servicio_formulario),
-) -> FormularioConDetalles:
-    """Obtiene un formulario por código de petición o identificador único."""
-    return servicio.obtener_por_codigo(formulario_id)
-
-
-@enrutador.put("/{formulario_id}", response_model=FormularioResponse)
+@enrutador.put(
+    "/{formulario_id}",
+    response_model=FormularioResponse,
+    dependencies=[Depends(sesion_del_formulario)],
+)
 def actualizar_formulario(
     formulario_id: str,
     datos: FormularioUpdate,
@@ -165,11 +154,11 @@ def actualizar_formulario(
     response_model=ResultadoValidacionEnvio,
     responses={
         400: {"description": "El formulario no puede modificarse en su estado actual"},
-        401: {"description": "Credenciales ausentes o incorrectas"},
+        401: {"description": "Sin llave de sesión, o la llave no es válida o es de otro formulario"},
         409: {"description": "El formulario ya fue enviado anteriormente"},
-        410: {"description": "El acceso expiró o el token ya fue consumido"},
         429: {"description": "Demasiados intentos. Espere un momento antes de reintentar"},
     },
+    dependencies=[Depends(sesion_del_formulario)],
 )
 @limitador.limit("10/minute")
 def enviar_formulario(
@@ -182,30 +171,21 @@ def enviar_formulario(
     """
     Envío final del formulario. Valida campos requeridos y bloquea edición posterior.
 
-    Si el formulario fue creado via acceso manual, requiere credenciales
-    (token de diligenciamiento o código+PIN) para autorizar el envío.
-    
+    La autorización la da la llave de sesión (ver sesion_del_formulario): ya no se
+    mandan código, PIN ni token del enlace en el cuerpo.
+
     Requisito: el destinatario debe haber registrado su correo electrónico.
     """
-    credenciales = solicitud.credenciales if solicitud else None
     alertas = solicitud.alertas_ignoradas if solicitud else []
 
-    servicio_acceso.verificar_credenciales_si_aplica(
-        formulario_id,
-        token=credenciales.token_diligenciamiento if credenciales else None,
-        codigo_peticion=credenciales.codigo_peticion if credenciales else None,
-        pin=credenciales.pin if credenciales else None,
-    )
-    
     # Validación crítica: correo destinatario DEBE estar registrado
     actor_id = servicio_acceso.obtener_correo_destinatario(formulario_id)
     if not actor_id or not actor_id.strip():
         raise CorreoDestinatarioNoRegistradoError(formulario_id)
     
     resultado_dominio = servicio.enviar(formulario_id, actor_id=actor_id, alertas=alertas)
-    if resultado_dominio.valido and credenciales is not None:
-        # Si el formulario tiene AccesoManual, dejar evidencia consistente de consumo
-        # independientemente del tipo de credencial usada (token o código+PIN).
+    if resultado_dominio.valido:
+        # Deja constancia de que el acceso se usó para enviar.
         servicio_acceso.marcar_consumido_al_enviar(formulario_id)
     return ResultadoValidacionEnvio(
         valido=resultado_dominio.valido,
@@ -219,6 +199,7 @@ def enviar_formulario(
     "/{formulario_id}/pdf",
     summary="Descargar PDF oficial del formulario",
     description="Descarga el PDF generado automáticamente al enviar el formulario.",
+    dependencies=[Depends(sesion_del_formulario)],
 )
 def descargar_pdf_oficial(
     formulario_id: str,
@@ -237,7 +218,11 @@ def descargar_pdf_oficial(
 
 # ─── Endpoints de documentos adjuntos ────────────────────────────────────────
 
-@enrutador.post("/{formulario_id}/documentos", response_model=DocumentoResponse)
+@enrutador.post(
+    "/{formulario_id}/documentos",
+    response_model=DocumentoResponse,
+    dependencies=[Depends(sesion_del_formulario)],
+)
 @limitador.limit("60/minute")
 async def subir_documento(
     request: Request,
@@ -279,7 +264,7 @@ async def subir_documento(
     return construir_respuesta_documento(resultado)
 
 
-@enrutador.delete("/{formulario_id}/documentos/{doc_id}")
+@enrutador.delete("/{formulario_id}/documentos/{doc_id}", dependencies=[Depends(sesion_del_formulario)])
 def eliminar_documento(
     formulario_id: str,
     doc_id: str,
@@ -290,7 +275,11 @@ def eliminar_documento(
     return {"mensaje": "Documento eliminado"}
 
 
-@enrutador.get("/{formulario_id}/documentos", response_model=List[DocumentoResponse])
+@enrutador.get(
+    "/{formulario_id}/documentos",
+    response_model=List[DocumentoResponse],
+    dependencies=[Depends(sesion_del_formulario)],
+)
 def listar_documentos(
     formulario_id: str,
     servicio: FormularioService = Depends(obtener_servicio_formulario),
@@ -305,7 +294,7 @@ def listar_documentos(
 
 @enrutador.post(
     "/{formulario_id}/documentos/{doc_id}/prefill",
-    dependencies=[Depends(exigir_ia_bajo_demanda)],
+    dependencies=[Depends(exigir_ia_bajo_demanda), Depends(sesion_del_formulario)],
 )
 async def prellenar_desde_documento(
     formulario_id: str,
@@ -323,7 +312,7 @@ async def prellenar_desde_documento(
 
 @enrutador.post(
     "/{formulario_id}/prefill-all",
-    dependencies=[Depends(exigir_ia_bajo_demanda)],
+    dependencies=[Depends(exigir_ia_bajo_demanda), Depends(sesion_del_formulario)],
 )
 async def prellenar_todos_documentos(
     formulario_id: str,

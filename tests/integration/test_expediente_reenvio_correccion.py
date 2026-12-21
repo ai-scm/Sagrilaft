@@ -9,6 +9,7 @@ from domain.puertos.alertas_portal import TipoAlerta
 from infrastructure.persistencia.models import AccesoManual, DocumentoAdjunto, EventoFormulario, Formulario
 from soporte.formularios import formulario_minimo_juridica_para_envio
 from soporte.radicacion import radicar_formulario_juridico_con_documentos
+from soporte.sesion import con_sesion, ingresar_con_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -59,9 +60,8 @@ def test_reenviar_correccion_genera_nueva_version_y_alerta_formulario_corregido(
     acceso_reactivado = _acceso_en_bd(sesion_bd, acceso["formulario_id"])
     token_correccion = acceso_reactivado.token_diligenciamiento
 
-    respuesta_token = cliente_api.get(f"/api/accesos-manuales/token/{token_correccion}")
-    assert respuesta_token.status_code == 200, respuesta_token.text
-    assert respuesta_token.json()["estado"] == EstadoFormulario.EN_CORRECCION.value
+    formulario_corregir = ingresar_con_enlace(cliente_api, token_correccion)  # abre el enlace de corrección
+    assert formulario_corregir["estado"] == EstadoFormulario.EN_CORRECCION.value
 
     datos_corregidos = formulario_minimo_juridica_para_envio(
         telefono="6015559999",
@@ -70,17 +70,14 @@ def test_reenviar_correccion_genera_nueva_version_y_alerta_formulario_corregido(
     respuesta_guardado = cliente_api.put(
         f"/api/formularios/{acceso['formulario_id']}",
         json=datos_corregidos,
+        headers=con_sesion(acceso["formulario_id"]),
     )
     assert respuesta_guardado.status_code == 200, respuesta_guardado.text
     assert respuesta_guardado.json()["telefono"] == "6015559999"
 
     respuesta_reenvio = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        json={
-            "credenciales": {
-                "token_diligenciamiento": token_correccion,
-            },
-        },
+        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta_reenvio.status_code == 200, respuesta_reenvio.text
