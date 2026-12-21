@@ -20,6 +20,10 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nomenclatura_blend import CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR  # noqa: E402
 
 
 class MigrationError(Exception):
@@ -50,6 +54,7 @@ def run_migration(aws, emit=print, sleep=time.sleep, clock=time.monotonic):
     digest = require("ECS_MIGRATION_EXPECTED_DIGEST")
     token = require("ECS_MIGRATION_CLIENT_TOKEN")
     check(bool(re.fullmatch(r"\d{12}", account)), "AWS_ACCOUNT_ID invalido")
+    check(account != CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR)
     check(bool(re.fullmatch(r"[a-z0-9-]+", region)), "AWS_REGION invalida")
     check(bool(re.fullmatch(r"[A-Za-z0-9_-]{1,255}", cluster)), "Use ECS_CLUSTER_NAME, no ARN")
     prefix = f"arn:aws:ecs:{region}:{account}:"

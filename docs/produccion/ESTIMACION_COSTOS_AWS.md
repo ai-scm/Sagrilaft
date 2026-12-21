@@ -222,7 +222,7 @@ Las pruebas de producción que faltan son parte de la prueba completa de producc
 
 **Mientras staging siga en la cuenta anterior,** se usa la versión de este script de la
 etiqueta git `cuenta-anterior` (mismos comandos). El de `scripts/aws` es para el staging
-de la cuenta nueva.
+de la cuenta nueva y se niega a correr en la anterior.
 
 ```bash
 scripts/aws/staging_encendido.sh estado     # muestra programas y base (no cambia nada)

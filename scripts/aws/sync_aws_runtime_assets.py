@@ -31,7 +31,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # Mismas reglas de nombres que el despliegue (scripts/despliegue/nomenclatura_blend.py).
 sys.path.insert(0, str(ROOT / "scripts" / "despliegue"))
-from nomenclatura_blend import COMPONENTE_DE_IMAGEN, repositorio, ruta  # noqa: E402
+from nomenclatura_blend import (  # noqa: E402
+    COMPONENTE_DE_IMAGEN, CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR, repositorio, ruta)
 ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$")
 
 # APP_ENV que debe declarar el archivo de entorno para cada --environment.
@@ -157,6 +158,8 @@ def main() -> int:
 
     if args.apply and not args.expected_account:
         parser.error("--apply requiere --expected-account con el ID de la cuenta objetivo.")
+    if args.expected_account == CUENTA_ANTERIOR:
+        parser.error(MENSAJE_CUENTA_ANTERIOR)
 
     env = parse_env(ROOT / args.env_file)
     expected_app_env = APP_ENV_BY_ENVIRONMENT[args.environment]

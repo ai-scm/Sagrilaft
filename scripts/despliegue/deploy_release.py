@@ -39,7 +39,7 @@ import uuid
 
 from run_ecs_migration import MigrationError, run_migration
 
-from nomenclatura_blend import prefijo
+from nomenclatura_blend import CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR, prefijo
 
 ROOT = Path(__file__).resolve().parents[2]
 INFRA = ROOT / "infra/sagrilaft"
@@ -67,6 +67,7 @@ def utc_now():
 
 def validate_plan(p):
     require(p["environment"] in ("staging", "prod"), "Ambiente inválido")
+    require(p["account"] != CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR)
     require(p["mode"] in ("compatible", "bootstrap"), "Cambio incompatible: necesita un plan de mantenimiento separado")
     require(bool(re.fullmatch(r"\d{12}", p["account"])), "Cuenta inválida")
     require(bool(re.fullmatch(r"[a-z0-9-]+", p["region"])), "Región inválida")

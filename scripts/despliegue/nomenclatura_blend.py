@@ -13,6 +13,13 @@ Política completa: docs/produccion/configuracion/ETIQUETADO_AWS.md
 from __future__ import annotations
 
 CLIENTE = "bld"
+
+# Cuenta anterior de SAGRILAFT. Mientras dure el traslado, su staging se opera con el código
+# de la etiqueta git cuenta-anterior; estos scripts nunca deben actuar sobre ella.
+CUENTA_ANTERIOR = "874641912777"
+MENSAJE_CUENTA_ANTERIOR = (
+    f"La cuenta {CUENTA_ANTERIOR} es la anterior: estos scripts solo operan la cuenta nueva. "
+    "El staging que sigue allá se opera con el código de la etiqueta git cuenta-anterior.")
 APLICACION = "sagrilaft"
 
 # Ambiente de los scripts -> sigla del maestro de ambientes de Blend.

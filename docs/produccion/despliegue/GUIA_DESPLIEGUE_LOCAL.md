@@ -7,7 +7,7 @@ existe, desde un computador. Si algo falla, ver el
 > **Cuenta nueva y cuenta anterior.** Los scripts usan los nombres de la política de Blend
 > (stack `bld-<ambiente>-sagrilaft`, repositorios `bld-<ambiente>-sagrilaft-api`...,
 > ver [Etiquetas y nombres](../configuracion/ETIQUETADO_AWS.md)) y sirven para la cuenta
-> nueva (BLD - PROD - Apps Internal). La cuenta anterior (874641912777) tiene los nombres viejos
+> nueva (BLD - PROD - Apps Internal), y se niegan a correr en la anterior. La cuenta anterior (874641912777) tiene los nombres viejos
 > (`SagrilaftStack-<ambiente>`): mientras staging siga allá, se opera con
 > el código de la etiqueta git `cuenta-anterior`. Producción de la cuenta anterior no se opera.
 

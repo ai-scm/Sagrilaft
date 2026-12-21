@@ -23,7 +23,7 @@ import tarfile
 import tempfile
 from urllib.parse import urlsplit
 
-from nomenclatura_blend import repositorio, ruta
+from nomenclatura_blend import CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR, repositorio, ruta
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENTS = ("backend", "formulario-publico", "portal-interno", "keycloak")
@@ -330,6 +330,7 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     try:
+        require(args.account != CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR)
         tag = validate_source(args.tag)
         env = dict(os.environ) if args.from_environment or args.from_ssm else parse_env(args.env_file or ROOT / f".env.{args.environment}")
         region = args.region or env.get("AWS_REGION") or "us-east-1"

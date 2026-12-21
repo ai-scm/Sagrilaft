@@ -7,7 +7,7 @@
 #
 # Solo actúa sobre el staging de la cuenta nueva (clúster bld-stag-sagrilaft-ecs y su RDS).
 # Nunca toca producción. Mientras staging siga en la cuenta anterior (sagrilaft-staging), usar
-# la versión de este script de la etiqueta git cuenta-anterior.
+# la versión de este script de la etiqueta git cuenta-anterior (este se niega a correr allá).
 # Apagado sigue cobrando: NAT, balanceador, WAF, IPs, disco de la base y secretos.
 # AWS vuelve a encender sola una base detenida a los 7 días: apagar de nuevo si pasa.
 # Un `cdk deploy` de staging deja los programas en 1: encender antes de desplegar,
@@ -25,6 +25,13 @@ RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ -z "${AWS_PROFILE:-}" ] && [ -f "$RAIZ/.env" ]; then
   AWS_PROFILE="$(grep -E '^AWS_PROFILE=' "$RAIZ/.env" | cut -d= -f2 || true)"
   export AWS_PROFILE
+fi
+
+# Nunca actúa sobre la cuenta anterior: allá staging se opera con la etiqueta git cuenta-anterior.
+CUENTA_ANTERIOR=874641912777
+if [ "$(aws sts get-caller-identity --query Account --output text)" = "$CUENTA_ANTERIOR" ]; then
+  echo "Cuenta activa $CUENTA_ANTERIOR (anterior): usar la versión de este script de la etiqueta git cuenta-anterior." >&2
+  exit 1
 fi
 
 servicios() {

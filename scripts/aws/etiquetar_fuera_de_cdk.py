@@ -44,7 +44,8 @@ import boto3
 
 # Mismas reglas de nombres que el despliegue (scripts/despliegue/nomenclatura_blend.py).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "despliegue"))
-from nomenclatura_blend import APLICACION, CLIENTE, SIGLAS_AMBIENTE, nombre  # noqa: E402
+from nomenclatura_blend import (  # noqa: E402
+    APLICACION, CLIENTE, CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR, SIGLAS_AMBIENTE, nombre)
 
 REGION = "us-east-1"
 MARCA_CFN = "aws:cloudformation:stack-name"
@@ -178,6 +179,9 @@ def main() -> int:
 
     s = boto3.Session(profile_name=args.profile, region_name=REGION)
     cuenta = s.client("sts").get_caller_identity()["Account"]
+    if cuenta == CUENTA_ANTERIOR:
+        print(MENSAJE_CUENTA_ANTERIOR)
+        return 2
     if args.apply and cuenta != args.expected_account:
         print(f"Cuenta {cuenta} distinta de la esperada {args.expected_account}. No se hace nada.")
         return 2

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as cdk from 'aws-cdk-lib';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
-import { DEFAULT_REGION, TARGET_ACCOUNT } from '../lib/deployment-constants';
+import { CUENTA_ANTERIOR, DEFAULT_REGION, TARGET_ACCOUNT } from '../lib/deployment-constants';
 import { prefijo } from '../lib/nomenclatura';
 
 const app = new cdk.App();
@@ -21,6 +21,13 @@ if (protectedEnvironments.has(environment) && account !== TARGET_ACCOUNT) {
   );
 }
 
+if ([account, TARGET_ACCOUNT, process.env.CDK_DEFAULT_ACCOUNT].includes(CUENTA_ANTERIOR)) {
+  throw new Error(
+    `La cuenta ${CUENTA_ANTERIOR} es la anterior: este código usa los nombres de Blend y solo ` +
+    'despliega en la cuenta nueva. El staging que sigue en la cuenta anterior se opera con el ' +
+    'código de la etiqueta git cuenta-anterior.',
+  );
+}
 
 if (
   protectedEnvironments.has(environment) &&
