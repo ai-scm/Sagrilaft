@@ -2,7 +2,7 @@ import pytest
 
 from soporte.accesos import crear_acceso_manual
 from soporte.formularios import formulario_minimo_juridica_para_envio
-from soporte.sesion import con_sesion, usar_enlace
+from soporte.sesion import usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -19,7 +19,6 @@ def test_envio_de_formulario_incompleto_retorna_errores_sin_consumir_acceso(
 
     respuesta_envio = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta_envio.status_code == 200, respuesta_envio.text
@@ -45,7 +44,6 @@ def test_formulario_minimo_juridica_se_autoguarda_y_se_recupera(cliente_api):
     respuesta_autoguardado = cliente_api.put(
         f"/api/formularios/{acceso['formulario_id']}",
         json=formulario_minimo,
-        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta_autoguardado.status_code == 200, respuesta_autoguardado.text

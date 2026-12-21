@@ -182,7 +182,9 @@ class AccesoManualService:
     # ─── Serialización / DTOs ───────────────────────────────────────────────
 
     def _construir_enlace_diligenciamiento(self, token: str) -> str:
-        return f"{self._url_base}/?token={token}"
+        # El token va después de "#": esa parte del enlace nunca se envía al servidor, así
+        # que no queda en los registros del balanceador. El formulario la lee y la borra.
+        return f"{self._url_base}/#t={token}"
 
     def _serializar_acceso_creado(self, resultado, pin: str) -> Dict[str, Any]:
         return {
@@ -370,6 +372,15 @@ class AccesoManualService:
         if not self._repo.reemplazar_token_diligenciamiento(acceso.id, token, _generar_token_diligenciamiento()):
             raise TokenDiligenciamientoInvalidoError()  # otra pestaña lo usó primero
         formulario = self._repo.obtener_formulario_completo(acceso.formulario_id)
+        return construir_snapshot_formulario(formulario)
+
+    def formulario_de_la_sesion(self, formulario_id: str) -> Dict[str, Any]:
+        """El formulario de una sesión ya validada: el mismo que devuelve el ingreso.
+
+        Lo usa la página al recargarse. Si el formulario ya se envió, se devuelve igual (la
+        contraparte puede estar en la pantalla de enviado, descargando su PDF).
+        """
+        formulario = self._repo.obtener_formulario_completo(formulario_id)
         return construir_snapshot_formulario(formulario)
 
     # ─── Verificación de credenciales ────────────────────────────────────────

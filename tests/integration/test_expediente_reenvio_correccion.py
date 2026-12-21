@@ -9,7 +9,7 @@ from domain.puertos.alertas_portal import TipoAlerta
 from infrastructure.persistencia.models import AccesoManual, DocumentoAdjunto, EventoFormulario, Formulario
 from soporte.formularios import formulario_minimo_juridica_para_envio
 from soporte.radicacion import radicar_formulario_juridico_con_documentos
-from soporte.sesion import con_sesion, ingresar_con_enlace, usar_enlace
+from soporte.sesion import ingresar_con_enlace, usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -70,14 +70,12 @@ def test_reenviar_correccion_genera_nueva_version_y_alerta_formulario_corregido(
     respuesta_guardado = cliente_api.put(
         f"/api/formularios/{acceso['formulario_id']}",
         json=datos_corregidos,
-        headers=con_sesion(acceso["formulario_id"]),
     )
     assert respuesta_guardado.status_code == 200, respuesta_guardado.text
     assert respuesta_guardado.json()["telefono"] == "6015559999"
 
     respuesta_reenvio = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta_reenvio.status_code == 200, respuesta_reenvio.text

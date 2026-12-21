@@ -271,8 +271,8 @@ class FormularioConDetalles(FormularioResponse):
     alertas_inconsistencia: List[AlertaInconsistenciaResponse] = Field(default_factory=list)
 
 class SesionFormularioResponse(BaseModel):
-    """Llave de sesión de la contraparte. Se manda en `Authorization: Bearer <token>`."""
-    token: str
+    """Vencimiento de la sesión. La llave va en una cookie HttpOnly que la página no lee;
+    el vencimiento sirve para avisar antes de que la sesión se cierre."""
     vence: datetime
 
 

@@ -5,7 +5,7 @@ import pytest
 from domain.utils.fechas import ahora_utc
 from infrastructure.persistencia.models import AccesoManual
 from soporte.accesos import crear_acceso_manual
-from soporte.sesion import usar_enlace
+from soporte.sesion import usar_enlace, poner_llave
 
 
 pytestmark = pytest.mark.integration
@@ -60,10 +60,8 @@ def test_pin_incorrecto_no_recupera_sesion(cliente_api):
 def test_llave_incorrecta_no_autoriza_envio(cliente_api):
     acceso = crear_acceso_manual(cliente_api)
 
-    respuesta = cliente_api.post(
-        f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers={"Authorization": "Bearer llave-equivocada"},
-    )
+    poner_llave(cliente_api, acceso["formulario_id"], "llave-equivocada")
+    respuesta = cliente_api.post(f"/api/formularios/{acceso['formulario_id']}/enviar")
 
     assert respuesta.status_code == 401
     assert respuesta.json()["detail"] == "La sesión no es válida o venció. Vuelva a ingresar con su código y PIN."

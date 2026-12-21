@@ -1,33 +1,28 @@
-"""Llaves de sesión de las contrapartes en las pruebas.
+"""Sesiones de las contrapartes en las pruebas.
 
-Las rutas del formulario exigen la llave de sesión, como en la aplicación real. Al crear un
-acceso, `crear_acceso_manual` ingresa con su código + PIN y guarda aquí la llave del
-formulario; las pruebas la usan con `con_sesion(formulario_id)`.
+Como en el navegador, la llave de sesión llega en una cookie HttpOnly propia de cada
+formulario, y el cliente de pruebas la guarda y la manda solo. `crear_acceso_manual`
+ingresa con código + PIN, así que después de crearlo las rutas del formulario ya funcionan.
+Para las pruebas de rechazo hay ayudantes que leen, quitan o reemplazan la cookie.
 """
 
 RUTA_INGRESO = "/api/formularios/sesion/recuperar-por-acceso"
+RUTA_ENLACE = "/api/accesos-manuales/enlace/ingresar"
 
-_llaves: dict[str, str] = {}
+
+def nombre_cookie(formulario_id: str) -> str:
+    # En pruebas (http) la cookie no lleva el prefijo __Host- ni Secure.
+    return f"sesion-formulario-{formulario_id}"
 
 
-def ingresar(cliente_api, acceso: dict) -> str:
-    """Ingresa con código + PIN, como la contraparte, y guarda la llave del formulario."""
+def ingresar(cliente_api, acceso: dict) -> dict:
+    """Ingresa con código + PIN, como la contraparte. La cookie queda en el cliente."""
     respuesta = cliente_api.post(
         RUTA_INGRESO,
         json={"codigo_peticion": acceso["codigo_peticion"], "pin": acceso["pin"]},
     )
     assert respuesta.status_code == 200, respuesta.text
-    token = respuesta.json()["sesion"]["token"]
-    _llaves[acceso["formulario_id"]] = token
-    return token
-
-
-def con_sesion(formulario_id: str) -> dict[str, str]:
-    """Cabecera con la llave de sesión del formulario."""
-    return {"Authorization": f"Bearer {_llaves[formulario_id]}"}
-
-
-RUTA_ENLACE = "/api/accesos-manuales/enlace/ingresar"
+    return respuesta.json()
 
 
 def usar_enlace(cliente_api, token_diligenciamiento: str):
@@ -36,9 +31,27 @@ def usar_enlace(cliente_api, token_diligenciamiento: str):
 
 
 def ingresar_con_enlace(cliente_api, token_diligenciamiento: str) -> dict:
-    """Ingresa con el enlace del correo (por ejemplo, el de corrección) y guarda la llave."""
+    """Ingresa con el enlace del correo (por ejemplo, el de corrección)."""
     respuesta = usar_enlace(cliente_api, token_diligenciamiento)
     assert respuesta.status_code == 200, respuesta.text
-    cuerpo = respuesta.json()
-    _llaves[cuerpo["id"]] = cuerpo["sesion"]["token"]
-    return cuerpo
+    return respuesta.json()
+
+
+def llave(cliente_api, formulario_id: str) -> str | None:
+    """La llave guardada en la cookie del formulario (las pruebas sí pueden leerla)."""
+    for cookie in cliente_api.cookies.jar:
+        if cookie.name == nombre_cookie(formulario_id):
+            return cookie.value
+    return None
+
+
+def quitar_llave(cliente_api, formulario_id: str) -> None:
+    for cookie in list(cliente_api.cookies.jar):
+        if cookie.name == nombre_cookie(formulario_id):
+            cliente_api.cookies.jar.clear(cookie.domain, cookie.path, cookie.name)
+
+
+def poner_llave(cliente_api, formulario_id: str, valor: str) -> None:
+    """Reemplaza la cookie del formulario por otro valor (una llave falsa o de otro formulario)."""
+    quitar_llave(cliente_api, formulario_id)
+    cliente_api.cookies.set(nombre_cookie(formulario_id), valor, domain="127.0.0.1", path="/")

@@ -86,7 +86,7 @@ def test_devolver_expediente_reactiva_acceso_notifica_y_expone_correccion(
         {
             "correo_destinatario": acceso["correo_destinatario"],
             "especificaciones_correccion": especificaciones,
-            "enlace_diligenciamiento": f"http://frontend.test/?token={acceso_reactivado.token_diligenciamiento}",
+            "enlace_diligenciamiento": f"http://frontend.test/#t={acceso_reactivado.token_diligenciamiento}",
             "campos_identificados": campos_identificados,
         }
     ]

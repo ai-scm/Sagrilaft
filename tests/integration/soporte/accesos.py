@@ -18,7 +18,7 @@ def crear_acceso_manual(cliente_api, *, ingresar_con_pin: bool = True, **sobresc
     """Crea un acceso manual valido y retorna la respuesta JSON.
 
     Por defecto la contraparte ingresa enseguida con su código + PIN, y la llave queda
-    disponible con `con_sesion(formulario_id)`. Las pruebas del ingreso mismo (límite de
+    en la cookie del formulario. Las pruebas del ingreso mismo (límite de
     intentos, credenciales inválidas) pasan `ingresar_con_pin=False`.
     """
 

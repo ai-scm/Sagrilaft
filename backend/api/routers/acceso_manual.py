@@ -9,9 +9,16 @@ SRP: parsea solicitudes HTTP y delega toda la lógica al AccesoManualService.
 
 from typing import List
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
-from api.dependencies import obtener_servicio_acceso, obtener_servicio_sesion
+from api import sesion_cookie
+from api.dependencies import (
+    AppConfig,
+    exigir_origen_propio,
+    obtener_config,
+    obtener_servicio_acceso,
+    obtener_servicio_sesion,
+)
 from api.limitador import limitador
 from api.middleware.autenticacion import UsuarioPortalInterno, portal_interno
 from api.rbac import contrapartes_permitidas
@@ -107,16 +114,21 @@ def obtener_accesos_manuales_creados(
     responses={
         status.HTTP_404_NOT_FOUND: {"description": "Enlace inválido o ya usado"},
         status.HTTP_410_GONE: {"description": "El acceso expiró o el formulario ya fue enviado"},
+        status.HTTP_403_FORBIDDEN: {"description": "La solicitud no viene del formulario"},
         status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Demasiadas solicitudes. Espere un momento antes de reintentar"},
     },
+    dependencies=[Depends(exigir_origen_propio)],
 )
 @limitador.limit(_RATE_LIMIT_INGRESO_ENLACE)
 def ingresar_con_enlace(
     request: Request,
     solicitud: IngresoConEnlace,
+    response: Response,
     servicio: AccesoManualService = Depends(obtener_servicio_acceso),
     servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+    config: AppConfig = Depends(obtener_config),
 ) -> dict:
     formulario = servicio.ingresar_con_enlace(solicitud.token)
     sesion = servicio_sesion.emitir(formulario["id"])
-    return {**formulario, "sesion": {"token": sesion.token, "vence": sesion.vence}}
+    sesion_cookie.poner(response, formulario["id"], sesion.token, sesion.vence, sesion_cookie.es_segura(config))
+    return {**formulario, "sesion": {"vence": sesion.vence}}

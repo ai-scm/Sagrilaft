@@ -16,7 +16,7 @@ from soporte.formularios import (
     formulario_minimo_juridica_para_envio,
     formulario_minimo_natural_para_envio,
 )
-from soporte.sesion import con_sesion, usar_enlace
+from soporte.sesion import usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.integration
 
 def _autoguardar_formulario(cliente_api, formulario_id, datos_formulario):
     respuesta = cliente_api.put(
-        f"/api/formularios/{formulario_id}", json=datos_formulario, headers=con_sesion(formulario_id),
+        f"/api/formularios/{formulario_id}", json=datos_formulario,
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -34,7 +34,6 @@ def _autoguardar_formulario(cliente_api, formulario_id, datos_formulario):
 def _enviar_formulario(cliente_api, acceso):
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        headers=con_sesion(acceso["formulario_id"]),
     )
 
     assert respuesta.status_code == 200, respuesta.text

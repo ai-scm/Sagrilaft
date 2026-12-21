@@ -18,10 +18,14 @@ from api.dependencies import (
     obtener_max_upload_mb,
     obtener_servicio_acceso,
     obtener_servicio_formulario,
+    AppConfig,
+    SesionFormulario,
+    exigir_origen_propio,
+    obtener_config,
     obtener_servicio_sesion,
-    obtener_token_sesion,
     sesion_del_formulario,
 )
+from api import sesion_cookie
 from domain.utils.archivos import (
     ArchivoDemasiadoGrandeError,
     ArchivoDocumentoInvalidoError,
@@ -76,15 +80,19 @@ def obtener_fecha_servidor() -> FechaServidorResponse:
         401: {"description": "Código de petición o PIN incorrecto"},
         409: {"description": "El formulario ya fue enviado y no está disponible para recuperación"},
         410: {"description": "El acceso ha expirado"},
+        403: {"description": "La solicitud no viene del formulario"},
         429: {"description": "Demasiados intentos. Espere un momento antes de reintentar"},
     },
+    dependencies=[Depends(exigir_origen_propio)],
 )
 @limitador.limit("5/minute")
 def recuperar_sesion_por_acceso_manual(
     request: Request,
     credenciales: CredencialesAccesoManual,
+    response: Response,
     servicio: AccesoManualService = Depends(obtener_servicio_acceso),
     servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+    config: AppConfig = Depends(obtener_config),
 ) -> dict:
     """
     Recupera un borrador activo mediante el par (código de petición + PIN).
@@ -93,8 +101,9 @@ def recuperar_sesion_por_acceso_manual(
     portal interno de acceso manual.
 
     Respuestas:
-      200 — Formulario encontrado; cuerpo contiene el borrador completo y la llave de
-            sesión (`sesion.token`), que las demás acciones del formulario exigen.
+      200 — Formulario encontrado; cuerpo contiene el borrador completo y el vencimiento
+            de la sesión. La llave queda en una cookie HttpOnly de este formulario, que
+            las demás acciones exigen.
       401 — Código de petición o PIN incorrecto (error intencionalmente genérico).
       409 — El formulario ya fue enviado; no es recuperable como borrador.
     """
@@ -103,29 +112,67 @@ def recuperar_sesion_por_acceso_manual(
         credenciales.pin,
     )
     sesion = servicio_sesion.emitir(formulario["id"])
-    return {**formulario, "sesion": {"token": sesion.token, "vence": sesion.vence}}
+    sesion_cookie.poner(response, formulario["id"], sesion.token, sesion.vence, sesion_cookie.es_segura(config))
+    return {**formulario, "sesion": {"vence": sesion.vence}}
+
+
+# ─── La sesión de un formulario abierto ──────────────────────────────────────
+# Las tres exigen la llave de ESE formulario (cookie) y no son públicas.
+
+@enrutador.get(
+    "/{formulario_id}/sesion",
+    response_model=FormularioConSesion,
+    responses={401: {"description": "Sin llave, o la llave no es válida, venció o es de otro formulario"}},
+)
+def recuperar_sesion(
+    formulario_id: str,
+    response: Response,
+    sesion: SesionFormulario = Depends(sesion_del_formulario),
+    servicio: AccesoManualService = Depends(obtener_servicio_acceso),
+    servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+    config: AppConfig = Depends(obtener_config),
+) -> dict:
+    """Al recargar la página: devuelve el formulario de la sesión vigente y la renueva."""
+    nueva = servicio_sesion.renovar(sesion)
+    sesion_cookie.poner(response, formulario_id, nueva.token, nueva.vence, sesion_cookie.es_segura(config))
+    return {**servicio.formulario_de_la_sesion(formulario_id), "sesion": {"vence": nueva.vence}}
 
 
 @enrutador.post(
-    "/sesion/renovar",
+    "/{formulario_id}/sesion/renovar",
     response_model=SesionFormularioResponse,
     responses={
-        401: {"description": "Sin llave, o la llave no es válida, venció o ya no corresponde al acceso"},
+        401: {"description": "Sin llave, o la llave no es válida, venció o es de otro formulario"},
+        403: {"description": "La solicitud no viene del formulario"},
         429: {"description": "Demasiadas solicitudes. Espere un momento antes de reintentar"},
     },
 )
 @limitador.limit("30/minute")
 def renovar_sesion(
     request: Request,
-    token: str = Depends(obtener_token_sesion),
+    formulario_id: str,
+    response: Response,
+    sesion: SesionFormulario = Depends(sesion_del_formulario),
     servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+    config: AppConfig = Depends(obtener_config),
 ) -> SesionFormularioResponse:
-    """Cambia una llave de sesión vigente por una nueva, sin pasar del vencimiento del acceso.
+    """Cambia la llave vigente por una nueva. El formulario la pide solo con actividad."""
+    nueva = servicio_sesion.renovar(sesion)
+    sesion_cookie.poner(response, formulario_id, nueva.token, nueva.vence, sesion_cookie.es_segura(config))
+    return SesionFormularioResponse(vence=nueva.vence)
 
-    El formulario la pide sola antes de que venza, mientras la página está abierta.
-    """
-    sesion = servicio_sesion.renovar(token)
-    return SesionFormularioResponse(token=sesion.token, vence=sesion.vence)
+
+@enrutador.delete(
+    "/{formulario_id}/sesion",
+    status_code=204,
+    responses={401: {"description": "Sin llave, o la llave no es válida, venció o es de otro formulario"}},
+    dependencies=[Depends(sesion_del_formulario)],
+)
+def cerrar_sesion(formulario_id: str, config: AppConfig = Depends(obtener_config)) -> Response:
+    """Cierra la sesión: borra la cookie de este formulario. Lo usan "salir" y el cierre por inactividad."""
+    respuesta = Response(status_code=204)
+    sesion_cookie.borrar(respuesta, formulario_id, sesion_cookie.es_segura(config))
+    return respuesta
 
 
 # ─── Endpoints de formulario ─────────────────────────────────────────────────
