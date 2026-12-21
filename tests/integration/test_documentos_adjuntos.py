@@ -15,6 +15,7 @@ from infrastructure.persistencia.models import (
 )
 from main import app as aplicacion_sagrilaft
 from soporte.accesos import crear_acceso_manual
+from soporte.base_datos import usar_una_sesion_por_peticion
 from soporte.documentos import (
     DOCUMENTOS_REQUERIDOS,
     TIPO_DOCUMENTO_RUT,
@@ -526,8 +527,8 @@ def test_rechaza_archivo_demasiado_grande_sin_guardar_evidencia(
 
 def test_subidas_concurrentes_con_mismo_nombre_archivo_no_generan_500(
     cliente_api,
-    sesion_bd,
     dependencias_dobles,
+    tmp_path,
 ):
     """
     Regresión del bug de concurrencia encontrado en el load test del
@@ -539,7 +540,11 @@ def test_subidas_concurrentes_con_mismo_nombre_archivo_no_generan_500(
 
     Con el fix (key única por carga), todas deben resolver sin 500, y al
     final debe quedar exactamente un documento activo de ese tipo, íntegro.
+
+    Las subidas van a la vez, así que cada petición usa su propia sesión de base de datos,
+    como en producción (soporte.base_datos).
     """
+    motor, Sesiones = usar_una_sesion_por_peticion(tmp_path)
     acceso = crear_acceso_manual(cliente_api)
     contenido = b"%PDF-1.4\nrut concurrente\n"
     intentos = 8
@@ -560,11 +565,13 @@ def test_subidas_concurrentes_con_mismo_nombre_archivo_no_generan_500(
     assert 500 not in codigos, f"códigos inesperados: {codigos}"
     assert all(codigo == 200 for codigo in codigos), f"códigos inesperados: {codigos}"
 
-    documentos_activos = [
-        doc for doc in _documentos_en_bd(sesion_bd, acceso["formulario_id"])
-        if doc.deleted_at is None and doc.tipo_documento == TIPO_DOCUMENTO_RUT
-    ]
-    assert len(documentos_activos) == 1
-    documento_final = documentos_activos[0]
-    assert dependencias_dobles["storage"].existe(documento_final.ruta_archivo)
-    assert documento_final.version_numero == intentos
+    with Sesiones() as sesion:
+        documentos_activos = [
+            doc for doc in _documentos_en_bd(sesion, acceso["formulario_id"])
+            if doc.deleted_at is None and doc.tipo_documento == TIPO_DOCUMENTO_RUT
+        ]
+        assert len(documentos_activos) == 1
+        documento_final = documentos_activos[0]
+        assert dependencias_dobles["storage"].existe(documento_final.ruta_archivo)
+        assert documento_final.version_numero == intentos
+    motor.dispose()
