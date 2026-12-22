@@ -5,11 +5,6 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
-class BusquedaListaCautela(BaseModel):
-    nombre: str
-    numero_identificacion: Optional[str] = None
-
-
 class ResultadoListaCautela(BaseModel):
     lista: str
     encontrado: bool

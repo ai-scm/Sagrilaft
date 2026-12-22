@@ -51,7 +51,7 @@ from .expedientes import (
     SagrilaftConsultaManual,
     SolicitudCancelarFirma,
 )
-from .listas_cautela import BusquedaListaCautela, RespuestaListaCautela, ResultadoListaCautela
+from .listas_cautela import RespuestaListaCautela, ResultadoListaCautela
 from .validaciones import ValidacionResponse
 from .webhooks import ZohoWebhookPayload
 
@@ -102,7 +102,6 @@ __all__ = [
     "SagrilaftConsultaManual",
     "SolicitudCancelarFirma",
     # Listas de cautela
-    "BusquedaListaCautela",
     "RespuestaListaCautela",
     "ResultadoListaCautela",
     # Validaciones
