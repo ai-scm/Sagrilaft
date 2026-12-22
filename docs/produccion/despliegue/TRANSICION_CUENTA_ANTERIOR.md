@@ -62,6 +62,7 @@ arriba, las rutas de la carpeta nueva y que se quitaron los comandos de producci
 | Fecha | Cambio | En la plantilla |
 |---|---|---|
 | 2026-12-20 | El backend, el trabajador de listas y las migraciones reciben `SMTP_REPLY_TO` (las respuestas a los correos van a `legal@blend360.com` y no a no-reply) | Cambian esas 3 definiciones de tarea, y el rol de arranque puede leer ese parámetro |
+| 2026-12-22 | Las respuestas a los correos pasan a `legalcol@blend360.com`, el correo actual de Legal | Cambia el valor del parámetro `SMTP_REPLY_TO` |
 
 **Antes del primer despliegue con la copia,** compararla con el staging real. Hay que pasar la
 imagen que corre hoy y los destinatarios reales de las alertas; con los valores del comando
