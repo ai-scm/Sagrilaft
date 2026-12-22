@@ -7,9 +7,25 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 - Cómo se hace algo: [guía de despliegue](despliegue/GUIA_DESPLIEGUE_LOCAL.md) o [runbook](../operacion/RUNBOOK_OPERATIVO.md).
 - Valores de configuración: [Configuración en AWS](configuracion/MATRIZ_AWS_CONFIG.md).
 
-Revisado el 2026-12-04. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
+Revisado el 2026-12-22. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
 fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
 ([qué puede hacer el rol](configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+
+**Plan de despliegue (2026-12-22).** Hay 10 ramas listas con cambios de seguridad, correos
+y limpieza de código. Cuando Cloud responda el ticket #209683 y devuelva los permisos:
+unir a `dev` con PRs → desplegar en staging desde `dev` → probar → si todo funciona, pasar
+`dev` a `main` con un PR y desplegar en producción (cuenta 874641912777). Las 3 ramas de
+la cuenta nueva (nomenclatura Blend, firewall por países y rol de Bedrock) quedan aparte
+hasta que la cuenta 703552289794 esté lista.
+
+**Bloqueantes (2026-12-22):**
+- **Ticket #209683** (permisos en la cuenta 874): enviado a Cloud, sin respuesta. Sin esto
+  no se puede desplegar en staging ni en producción.
+- **Zoho Sign sin créditos** ([P05](#p05)): las firmas están en modo de prueba desde el
+  2026-11-25. En staging funciona, pero en producción los documentos salen con marca de
+  agua y sin validez legal.
+- **Ticket de la cuenta nueva**: borrador listo, sin enviar. Falta el volumen diario de
+  correos para salir del sandbox de SES.
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.
@@ -146,11 +162,15 @@ quiere publicar en staging desde GitHub, hay un rol propio preparado, limitado a
 <a id="p12"></a>
 ### P12 — Proteger las ramas `dev` y `main`
 
-**Estado:** 🔴 Sin protección (verificado el 2026-12-04: `branches/main/protection` responde 404, no hay rulesets, la rama por defecto sigue siendo `main` y el borrado automático de ramas está apagado). `dev` existe desde el 2026-11-24.
+**Estado:** 🔴 Sin protección (verificado el 2026-12-04: `branches/main/protection` responde
+404, no hay rulesets, la rama por defecto sigue siendo `main` y el borrado automático de
+ramas está apagado). `dev` existe desde el 2026-11-24.
 
 Un administrador del repositorio debe proteger las dos ramas del
-[flujo](despliegue/GUIA_DESPLIEGUE_LOCAL.md#ramas): exigir PR, al menos una revisión y las
-cuatro revisiones del CI en verde. Se puede hacer en *Settings → Branches* o con:
+[flujo](despliegue/GUIA_DESPLIEGUE_LOCAL.md#ramas): todo cambio entra por PR y el CI debe
+pasar. Hoy hay un solo desarrollador, así que no se exige aprobación de otra persona;
+cuando haya más de uno, agregar al menos una aprobación. Se puede hacer en
+*Settings → Branches* o con:
 
 ```bash
 for rama in dev main; do
@@ -161,7 +181,7 @@ gh api -X PUT repos/ai-scm/Sagrilaft/branches/$rama/protection --input - <<'JSON
     "contexts": ["Secretos (gitleaks)", "Backend", "Frontend", "Infraestructura"]
   },
   "enforce_admins": true,
-  "required_pull_request_reviews": { "required_approving_review_count": 1 },
+  "required_pull_request_reviews": null,
   "restrictions": null
 }
 JSON
@@ -277,16 +297,6 @@ Modelo acordado:
 - Mientras el despliegue sea a mano, antes de desplegar hay que confirmar la rama y que
   no haya cambios sin guardar.
 - Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
-
-<a id="p28"></a>
-### P28 — Proteger `dev` y `main` en GitHub
-
-**Estado:** 🔴 Pendiente.
-
-Activar reglas de protección de ramas en GitHub para `dev` y `main`, de modo que nadie
-pueda hacer push directo: todo cambio debe entrar por PR y el CI debe pasar. Hoy hay un
-solo desarrollador, así que no se exige aprobación de otra persona; cuando haya más de
-uno, agregar al menos una aprobación.
 
 <a id="cierres"></a>
 ## 4. Cerrado
