@@ -9,6 +9,7 @@ import logging
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape as escapar_html
 
 from infrastructure.config.configuracion import SmtpConfig
 from domain.formulario.catalogo_correcciones import resolver_etiquetas_campos_corregibles
@@ -315,13 +316,7 @@ def _construir_cuerpo_texto_actualizacion_reabierta(
 
 
 def _construir_cuerpo_html_rechazo(mensaje_para_destinatario: str) -> str:
-    mensaje_escapado = (
-        mensaje_para_destinatario
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\n", "<br>")
-    )
+    mensaje_escapado = escapar_html(mensaje_para_destinatario).replace("\n", "<br>")
     return f"""<!DOCTYPE html>
 <html lang="es">
 <head><meta charset="utf-8"></head>
@@ -344,13 +339,7 @@ def _construir_cuerpo_html_actualizacion_reabierta(
     enlace: str | None,
     campos_identificados: list[str] | None = None,
 ) -> str:
-    observaciones_escapadas = (
-        observaciones
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\n", "<br>")
-    )
+    observaciones_escapadas = escapar_html(observaciones).replace("\n", "<br>")
 
     seccion_campos_html = ""
     if campos_identificados:
@@ -418,12 +407,7 @@ def _construir_cuerpo_html_acceso_creado(
     fecha_validez: str,
     enlace: str,
 ) -> str:
-    razon_social_esc = (
-        razon_social
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-    )
+    razon_social_esc = escapar_html(razon_social)
     return f"""<!DOCTYPE html>
 <html lang="es">
 <head><meta charset="utf-8"></head>
@@ -455,13 +439,7 @@ def _construir_cuerpo_html(
     enlace: str | None,
     campos_identificados: list[str] | None = None,
 ) -> str:
-    especificaciones_escapadas = (
-        especificaciones
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\n", "<br>")
-    )
+    especificaciones_escapadas = escapar_html(especificaciones).replace("\n", "<br>")
 
     seccion_campos_html = ""
     if campos_identificados:
