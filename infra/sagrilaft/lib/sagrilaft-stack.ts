@@ -41,7 +41,7 @@ import { ruta } from './nomenclatura';
 //     -c portalDomainName=sagrilaft.ia.blend360.com \
 //     -c keycloakDomainName=login-sagrilaft.ia.blend360.com \
 //     -c sesEmailOrigen=no-reply-sagrilaft@ia.blend360.com \
-//     -c smtpReplyTo=legal@blend360.com \
+//     -c smtpReplyTo=legalcol@blend360.com \
 //     -c snsAlertasSub=equipo-interno@ia.blend360.com \
 //     -c imageTag=<commit-sha> \
 //     -c bedrockModelId=<model-id-o-inference-profile>
@@ -92,7 +92,7 @@ export class SagrilaftStack extends cdk.Stack {
     // Sin destinatario por defecto: los scripts pasan -c snsAlertasSub (ALERTAS_STAGING / ALERTAS_CORTE).
     const defaultAlertasEmailDestino = '';
     const sesEmailOrigen = String(this.node.tryGetContext('sesEmailOrigen') ?? defaultSesEmailOrigen);
-    const smtpReplyTo = String(this.node.tryGetContext('smtpReplyTo') ?? 'legal@blend360.com');
+    const smtpReplyTo = String(this.node.tryGetContext('smtpReplyTo') ?? 'legalcol@blend360.com');
     const snsAlertasSub = String(this.node.tryGetContext('snsAlertasSub') ?? defaultAlertasEmailDestino);
     if (['staging', 'prod'].includes(ambiente) && snsAlertasSub.trim() === '') {
       throw new Error('snsAlertasSub es obligatorio en staging/prod: sin destinatario las alertas no llegan.');

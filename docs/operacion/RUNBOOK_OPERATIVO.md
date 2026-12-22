@@ -344,7 +344,7 @@ avisos traen la misma IP `10.0.x.x`, se perdió la IP real.
 ## 9. Correo
 
 Los correos salen por SES desde `no-reply-sagrilaft@ia.blend360.com`, con respuesta a
-`legal@blend360.com`. El dominio `ia.blend360.com` está verificado en SES con DKIM; la
+`legalcol@blend360.com`. El dominio `ia.blend360.com` está verificado en SES con DKIM; la
 identidad se creó fuera de este proyecto y CDK solo la importa.
 
 **Outlook y Hotmail pueden mandar los correos a spam.** Gmail y Yahoo los entregan en la
