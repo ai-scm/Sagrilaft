@@ -40,13 +40,6 @@ def normalizar_texto(valor: Any) -> str:
     return quitar_diacriticos(str(valor)).lower().strip()
 
 
-def normalizar_identificacion(valor: Any) -> str:
-    """Normaliza un número de identificación eliminando puntos, guiones y espacios."""
-    if not valor:
-        return ""
-    return str(valor).replace(".", "").replace("-", "").replace(" ", "").strip()
-
-
 # ─── Parseo de fechas ────────────────────────────────────────────────────────
 
 def parsear_fecha(valor: Any) -> Optional[date]:
