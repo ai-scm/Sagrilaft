@@ -373,6 +373,43 @@ Si una contraparte no recibe el correo:
   ejemplo), lanzarlo con `nohup … > log 2>&1 < /dev/null &` para que siga aunque se cierre
   la sesión.
 
+<a id="firewall"></a>
+## 11. Firewall: países permitidos y límite de subidas
+
+**Países.** Solo entra lo que viene de Colombia, Perú, Brasil, México, Chile, Argentina,
+Ecuador y Estados Unidos. Lo demás se bloquea antes de llegar al sistema, y vale para todo:
+el formulario, el portal y el inicio de sesión. Lo pidió Seguridad: se bloquea de una vez y
+se agrega un país solo cuando se necesite.
+
+- Quien entre desde otro país ve «403 Forbidden». Le pasa también a alguien del equipo de
+  viaje, o a quien use una VPN de otro país.
+- **Única excepción:** los avisos de Zoho Sign (`POST /api/webhooks/zoho-sign`). Zoho no
+  publica desde qué direcciones los manda, así que no se puede asegurar que salgan de un país
+  permitido. Esa ruta exige la firma de Zoho y sigue pasando por las demás reglas.
+
+**Agregar un país:**
+
+1. Pedir el visto bueno de Seguridad y de Legal.
+2. Agregar su código de dos letras (ISO 3166-1, por ejemplo `UY` para Uruguay) a
+   `PAISES_PERMITIDOS` en `infra/sagrilaft/lib/constructs/cortafuegos-web.ts`.
+3. Agregarlo también a la lista esperada en `infra/sagrilaft/test/cortafuegos-paises.test.ts`
+   y correr las pruebas desde `infra/sagrilaft`:
+   `node --test -r ts-node/register test/*.test.ts`.
+4. Desplegar la infraestructura ([guía](../produccion/despliegue/GUIA_DESPLIEGUE_LOCAL.md#infraestructura)).
+   El cambio tarda unos minutos en aplicarse.
+
+Quitar un país es lo mismo, al revés.
+
+**Límite de subidas.** Cada IP puede subir 60 documentos cada 5 minutos. Quien lo pase recibe
+«Demasiadas solicitudes. Intente más tarde.» y puede volver a subir pasados unos minutos. Si
+lo alcanza gente legítima (por ejemplo, varias personas detrás de la misma conexión de una
+oficina), se sube `LIMITE_SUBIDAS_DOCUMENTOS` en el mismo archivo y se despliega.
+
+**Ver qué se está bloqueando:** en la consola de AWS, WAF → el firewall
+`bld-<ambiente>-sagrilaft-waf` → solicitudes de muestra de las reglas `SoloPaisesPermitidos`
+y `LimiteSubidasDocumentos`, o sus métricas en CloudWatch (`SoloPaisesPermitidosMetrica` y
+`LimiteSubidasDocumentosMetrica`).
+
 <a id="historial"></a>
 ## Historial de simulacros e incidentes
 

@@ -56,6 +56,11 @@ Todo el tráfico entra por HTTPS al balanceador, que lo reparte según el domini
 - **Fuerza HTTPS** (HSTS de un año). Verificado en producción el 2026-10-21 ([P08](../produccion/PENDIENTES_PRODUCCION.md#p08)).
 - **Registros de acceso:** cada visita queda guardada 90 días en un bucket propio, con la
   IP real del visitante (comprobado en staging y producción el 2026-11-23).
+- **Solo entra tráfico de Colombia, Perú, Brasil, México, Chile, Argentina, Ecuador y
+  Estados Unidos.** El cortafuegos bloquea lo demás antes de cualquier otra regla, salvo los
+  avisos de Zoho Sign. Cómo agregar un país: [runbook](../operacion/RUNBOOK_OPERATIVO.md#firewall).
+- **Límite de subidas de documentos:** 60 cada 5 minutos por IP; quien lo pase recibe
+  «Demasiadas solicitudes» y espera unos minutos.
 - **El cortafuegos** bloquea ataques comunes con reglas administradas por AWS y,
   además, cualquier IP que pase de 2.000 peticiones en 5 minutos, o de 200 en 5
   minutos contra la consola de administración de Keycloak. El límite general vive en
