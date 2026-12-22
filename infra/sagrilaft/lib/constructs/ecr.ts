@@ -3,6 +3,8 @@ import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 
+import { nombre } from '../nomenclatura';
+
 export interface EcrProps {
   readonly ambiente: string;
 }
@@ -23,18 +25,18 @@ export class Ecr extends Construct {
   constructor(scope: Construct, id: string, props: EcrProps) {
     super(scope, id);
 
-    this.backendRepo = this.buildRepository('BackendRepo', `sagrilaft-${props.ambiente}-backend`, props.ambiente);
+    this.backendRepo = this.buildRepository('BackendRepo', nombre(props.ambiente, 'api'), props.ambiente);
     this.formularioPublicoRepo = this.buildRepository(
       'FormularioPublicoRepo',
-      `sagrilaft-${props.ambiente}-formulario-publico`,
+      nombre(props.ambiente, 'form'),
       props.ambiente,
     );
     this.portalInternoRepo = this.buildRepository(
       'PortalInternoRepo',
-      `sagrilaft-${props.ambiente}-portal-interno`,
+      nombre(props.ambiente, 'portal'),
       props.ambiente,
     );
-    this.keycloakRepo = this.buildRepository('KeycloakRepo', `sagrilaft-${props.ambiente}-keycloak`, props.ambiente);
+    this.keycloakRepo = this.buildRepository('KeycloakRepo', nombre(props.ambiente, 'auth'), props.ambiente);
 
     // Alias de compatibilidad con flujos existentes que aun esperan "frontendRepo".
     this.frontendRepo = this.formularioPublicoRepo;

@@ -195,7 +195,8 @@ falta:
 
 1. El contrato con Tusdatos (la propuesta comercial venció el 2026-07-22) y que habiliten el
    API Token. Con la cuenta de cortesía crearlo dio 403.
-2. Credenciales reales en `sagrilaft/prod/tusdatos_credentials` (hoy, las de prueba del sandbox).
+2. Credenciales reales en `/bld/prod/sagrilaft/tusdatos` (hoy, en la cuenta anterior, las de prueba
+   del sandbox en `sagrilaft/prod/tusdatos_credentials`).
 3. Corregir los scripts `deploy:prod`/`diff:prod` de `infra/sagrilaft/package.json` y el
    ejemplo `scripts/despliegue/deploy_release.example.json`, que todavía dicen
    `proveedorListasCautela=deshabilitado`. Un `cdk deploy` con esos scripts apagaría Tusdatos.

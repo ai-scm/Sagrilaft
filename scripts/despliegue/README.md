@@ -20,15 +20,16 @@ Los comandos `synth:staging`, `diff:staging`, `deploy:staging:bootstrap` y
 `deploy:staging` pasan `-c proveedorListasCautela=externo -c tusdatosUrl=https://docs.tusdatos.co` (HTTPS desde el 2026-11-30; antes `http://`):
 el adaptador real de Tusdatos contra su sandbox público, con respuestas estáticas y sin
 créditos. Frente a `dummy`, la plantilla solo cambia dos parámetros:
-`/sagrilaft/staging/config/PROVEEDOR_LISTAS_CAUTELA` (`dummy` → `sagrilaft`) y
-`/sagrilaft/staging/config/LISTAS_TUSDATOS_URL` (lo comprueba `test/listas-cautela.test.ts`).
-Antes de desplegarlo, el secreto `sagrilaft/staging/tusdatos_credentials` debe tener el
+`/bld/stag/sagrilaft/api/proveedor_listas_cautela` (`dummy` → `sagrilaft`) y
+`/bld/stag/sagrilaft/api/listas_tusdatos_url` (lo comprueba `test/listas-cautela.test.ts`).
+Antes de desplegarlo, el secreto `/bld/stag/sagrilaft/tusdatos` debe tener el
 usuario y la clave de pruebas que publica Tusdatos: con `externo` y el secreto vacío, el
 backend no arranca. Como cambia SSM, se aplica aparte de una release `compatible`; los planes
 de release posteriores deben llevar `"proveedorListasCautela": "externo"` y
 `"tusdatosUrl": "https://docs.tusdatos.co"` en `context`.
 
-La sección siguiente es el antecedente: cómo se activó `dummy` el 2026-11-17.
+La sección siguiente es el antecedente: cómo se activó `dummy` el 2026-11-17, en la cuenta
+anterior. Por eso usa los nombres de esa cuenta (`/sagrilaft/staging/config/...`).
 
 ## Habilitación de pruebas en staging con dummy
 

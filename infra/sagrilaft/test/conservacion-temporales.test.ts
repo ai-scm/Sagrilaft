@@ -4,10 +4,12 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
 import { DIAS_CONSERVACION_TEMPORALES, PREFIJO_TEMPORALES } from '../lib/constructs/storage';
+import { CERTIFICADO_PRUEBA } from './contexto-prueba';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
 function bucketDocumentos(environment: 'staging' | 'prod') {
   const app = new App({ context: {
+    certificateArn: CERTIFICADO_PRUEBA,
     environment,
     imageTag: 'conservacion-test',
     proveedorListasCautela: 'deshabilitado',

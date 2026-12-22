@@ -2,6 +2,8 @@ import { Duration, RemovalPolicy } from 'aws-cdk-lib';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 
+import { nombre } from '../nomenclatura';
+
 export interface StorageProps {
   readonly ambiente: string;
   readonly dominioPortal: string;
@@ -44,6 +46,7 @@ export class Storage extends Construct {
     super(scope, id);
 
     this.bucket = new s3.Bucket(this, 'Uploads', {
+      bucketName: nombre(props.ambiente, 'storage'),
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       versioned: props.ambiente === 'prod',

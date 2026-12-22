@@ -12,7 +12,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends
 
-from api.dependencies import obtener_servicio_validacion
+from api.dependencies import exigir_ia_bajo_demanda, obtener_servicio_validacion
 from api.schemas import ValidacionResponse
 from domain.validacion.resultado import ResultadoValidacionDominio
 from services.validacion.validacion_service import ValidacionService
@@ -22,7 +22,14 @@ enrutador = APIRouter(prefix="/api/validar", tags=["validación"])
 
 # ─── Endpoint ────────────────────────────────────────────────────────────────
 
-@enrutador.post("/{formulario_id}", response_model=List[ValidacionResponse])
+# Apagado por defecto (IA_RUTAS_BAJO_DEMANDA): ninguna pantalla lo usa y sus resultados no se
+# muestran en ningún lado. Cómo reactivarlo:
+# docs/produccion/configuracion/VARIABLES_DE_ENTORNO.md (Inteligencia artificial).
+@enrutador.post(
+    "/{formulario_id}",
+    response_model=List[ValidacionResponse],
+    dependencies=[Depends(exigir_ia_bajo_demanda)],
+)
 async def validar_formulario(
     formulario_id: str,
     servicio: ValidacionService = Depends(obtener_servicio_validacion),

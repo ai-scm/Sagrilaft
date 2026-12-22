@@ -6,8 +6,8 @@
 # rol o la asignación ya existen) y se ejecuta DENTRO del contenedor de Keycloak, que ya tiene
 # KEYCLOAK_ADMIN y KEYCLOAK_ADMIN_PASSWORD:
 #
-#   Staging (ECS Exec):
-#     aws ecs execute-command --cluster sagrilaft-staging --task <tarea-keycloak> \
+#   Staging (ECS Exec; mientras staging siga en la cuenta anterior, el clúster es sagrilaft-staging):
+#     aws ecs execute-command --cluster bld-stag-sagrilaft-ecs --task <tarea-keycloak> \
 #       --container keycloak --interactive --command "/bin/sh"
 #     # y dentro, pegar este script o ejecutarlo con:  sh crear_roles_listas_keycloak.sh [usuario:rol ...]
 #

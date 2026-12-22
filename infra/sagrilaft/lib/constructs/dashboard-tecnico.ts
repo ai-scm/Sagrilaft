@@ -1,4 +1,6 @@
 import { Construct } from 'constructs';
+
+import { nombre, ruta } from '../nomenclatura';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
@@ -19,7 +21,7 @@ export class DashboardTecnico extends Construct {
     super(scope, id);
 
     this.dashboard = new cloudwatch.Dashboard(this, 'DashboardTecnico', {
-      dashboardName: `Sagrilaft-Operativo-${props.ambiente}`,
+      dashboardName: nombre(props.ambiente, 'monitor', 1),
     });
 
     // Fila 1: Red y Seguridad (ALB Errors)
@@ -84,7 +86,7 @@ export class DashboardTecnico extends Construct {
     this.dashboard.addWidgets(widgetDbConn, widgetDbCpu);
 
     // Fila 4: Logs Insights
-    const logGroup = `/sagrilaft/${props.ambiente}/ecs/backend`;
+    const logGroup = ruta(props.ambiente, 'api');
     const widgetLogs = new cloudwatch.LogQueryWidget({
       title: 'Buscador de Errores (Logs)',
       logGroupNames: [logGroup],

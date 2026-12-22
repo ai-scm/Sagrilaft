@@ -1,4 +1,6 @@
 import { Construct } from 'constructs';
+
+import { nombre } from '../nomenclatura';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cdk from 'aws-cdk-lib';
 
@@ -13,7 +15,7 @@ export class DashboardNegocio extends Construct {
     super(scope, id);
 
     this.dashboard = new cloudwatch.Dashboard(this, 'DashboardNegocio', {
-      dashboardName: `Sagrilaft-Negocio-${props.ambiente}`,
+      dashboardName: nombre(props.ambiente, 'monitor', 2),
     });
 
     // Fila 1: Embudo de Aprobación

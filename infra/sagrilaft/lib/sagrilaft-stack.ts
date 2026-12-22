@@ -1,8 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
-import { CfnOutput } from 'aws-cdk-lib';
+import { CfnOutput, Token } from 'aws-cdk-lib';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
-import * as route53 from 'aws-cdk-lib/aws-route53';
-import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
 
 import { Networking } from './constructs/networking';
@@ -19,7 +17,9 @@ import { ObservabilidadAlarmas } from './constructs/observabilidad-alarmas';
 import { DashboardTecnico } from './constructs/dashboard-tecnico';
 import { DashboardNegocio } from './constructs/dashboard-negocio';
 import { DEFAULT_BEDROCK_MODEL_ID, SAGRILAFT_DB_NAME } from './deployment-constants';
-import { etiquetarComponente, etiquetarSistema } from './etiquetas';
+import { etiquetarComponente, etiquetarNumerado, etiquetarSistema, etiquetarUnico, PROYECTO_PENDIENTE } from './etiquetas';
+import { componenteDeParametro } from './constructs/config-parameters';
+import { ruta } from './nomenclatura';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Dominios productivos actuales.
@@ -28,10 +28,15 @@ import { etiquetarComponente, etiquetarSistema } from './etiquetas';
 //   Portal interno     : DEFAULT_DOMINIO_PORTAL    (ej: sagrilaft.ia.blend360.com)
 //   Autenticación      : DEFAULT_DOMINIO_KEYCLOAK  (ej: login-sagrilaft.ia.blend360.com)
 //
+// DNS y certificado (decisión 2026-12-19): la zona ia.blend360.com es compartida y vive en
+// la cuenta de Cloud (874641912777). Este stack NO crea registros DNS: Cloud crea en esa zona
+// un CNAME por dominio hacia la salida AlbDns. El certificado lo emite Cloud en la misma
+// cuenta y región del stack, y entra por -c certificateArn (obligatorio en staging y prod).
+//
 // Para desplegar con los dominios reales:
 //   npx cdk deploy \
 //     -c hostedZoneName=ia.blend360.com \
-//     -c hostedZoneId=<HOSTED_ZONE_ID> \
+//     -c certificateArn=<ARN del certificado en esta cuenta> \
 //     -c domainName=forms-sagrilaft.ia.blend360.com \
 //     -c portalDomainName=sagrilaft.ia.blend360.com \
 //     -c keycloakDomainName=login-sagrilaft.ia.blend360.com \
@@ -41,20 +46,17 @@ import { etiquetarComponente, etiquetarSistema } from './etiquetas';
 //     -c imageTag=<commit-sha> \
 //     -c bedrockModelId=<model-id-o-inference-profile>
 //
-// Si sagrilaft/{ambiente}/zoho_credentials ya fue creado manualmente por
+// Si el secreto de Zoho (/bld/<ambiente>/sagrilaft/zoho) ya fue creado manualmente por
 // fuera de CDK (ej. credenciales reales de Zoho cargadas antes del primer
 // bootstrap de prod), agregar:
 //     -c zohoSecretYaExiste=true
 // para que CDK lo IMPORTE en vez de intentar crearlo (evita AlreadyExists).
 //
-// La identidad de dominio SES ia.blend360.com (DKIM habilitado, Status
-// SUCCESS) ya existe en la cuenta AWS por fuera de este stack (verificada
-// manualmente antes de que este código existiera). CDK NUNCA debe intentar
+// La identidad de dominio SES ia.blend360.com la registra Cloud en cada cuenta, por fuera
+// de este stack (con sus registros DKIM en la zona compartida). CDK NUNCA debe intentar
 // crearla — solo se importa (falla con "AlreadyExists" si se intenta crear).
 // ─────────────────────────────────────────────────────────────────────────────
 const DEFAULT_HOSTED_ZONE = 'ia.blend360.com';
-// Sin valor real por defecto: los scripts de despliegue pasan -c hostedZoneId.
-const DEFAULT_HOSTED_ZONE_ID = 'REPLACE_HOSTED_ZONE_ID';
 const DEFAULT_DOMINIO = 'forms-sagrilaft.ia.blend360.com';
 const DEFAULT_DOMINIO_PORTAL = 'sagrilaft.ia.blend360.com';
 const DEFAULT_DOMINIO_KEYCLOAK = 'login-sagrilaft.ia.blend360.com';
@@ -66,12 +68,22 @@ export class SagrilaftStack extends cdk.Stack {
     // ── Parámetros de contexto ─────────────────────────────────────────────
     const ambiente = String(this.node.tryGetContext('environment') ?? 'prod');
     const hostedZoneName = String(this.node.tryGetContext('hostedZoneName') ?? DEFAULT_HOSTED_ZONE);
-    const hostedZoneId = String(this.node.tryGetContext('hostedZoneId') ?? DEFAULT_HOSTED_ZONE_ID);
     const dominio = String(this.node.tryGetContext('domainName') ?? DEFAULT_DOMINIO);
     const dominioPortal = String(this.node.tryGetContext('portalDomainName') ?? DEFAULT_DOMINIO_PORTAL);
     const dominioKeycloak = String(this.node.tryGetContext('keycloakDomainName') ?? DEFAULT_DOMINIO_KEYCLOAK);
     const certArn = String(this.node.tryGetContext('certificateArn') ?? '');
-    // true si sagrilaft/{ambiente}/zoho_credentials ya fue creado manualmente
+    if (['staging', 'prod'].includes(ambiente)) {
+      if (!certArn) {
+        throw new Error(`El ambiente ${ambiente} requiere -c certificateArn: el certificado lo emite Cloud en esta cuenta (ver ETIQUETADO_AWS.md y la guía de despliegue).`);
+      }
+      // ACM no comparte certificados entre cuentas: el del balanceador debe ser de esta cuenta y región.
+      const cuenta = Token.isUnresolved(this.account) ? '[0-9]{12}' : this.account;
+      const region = Token.isUnresolved(this.region) ? '[a-z0-9-]+' : this.region;
+      if (!new RegExp(`^arn:aws:acm:${region}:${cuenta}:certificate/[A-Za-z0-9-]+$`).test(certArn)) {
+        throw new Error(`certificateArn debe ser un certificado de ACM de esta cuenta y región (${this.account}, ${this.region}): ${certArn}`);
+      }
+    }
+    // true si el secreto de Zoho (/bld/<ambiente>/sagrilaft/zoho) ya fue creado manualmente
     // por fuera de CDK (ver Secrets construct) antes del primer deploy.
     const zohoSecretYaExiste = String(
       this.node.tryGetContext('zohoSecretYaExiste') ?? 'false',
@@ -157,7 +169,7 @@ export class SagrilaftStack extends cdk.Stack {
     // para probar el flujo sin gastar créditos; el portal avisa que los resultados son de ejemplo.
     // Producción admite Tusdatos (externo) desde el 2026-11-27, pero sus scripts siguen con
     // `deshabilitado`: se enciende pasando -c proveedorListasCautela=externo al desplegar, con el
-    // secreto sagrilaft/prod/tusdatos_credentials ya relleno. El simulador sigue prohibido.
+    // secreto /bld/prod/sagrilaft/tusdatos ya relleno. El simulador sigue prohibido.
     if (proveedorListasCautela === 'sagrilaft' && ['staging', 'prod'].includes(ambiente) && !habilitarNatEgress) {
       throw new Error(
         'La modalidad externa necesita salida a Internet para llegar a Tusdatos: use -c habilitarNatEgress=true.',
@@ -171,14 +183,9 @@ export class SagrilaftStack extends cdk.Stack {
         `backendMaxCapacity invalido: ${backendMaxCapacityRaw}. Debe ser un entero >= desiredCount (${desiredCount}).`,
       );
     }
-    etiquetarSistema(this, ambiente);
-
-    const hostedZone = hostedZoneName && hostedZoneId
-      ? route53.HostedZone.fromHostedZoneAttributes(this, 'HostedZone', {
-        hostedZoneId,
-        zoneName: hostedZoneName,
-      })
-      : undefined;
+    // Código del proyecto en el Maestro de proyecto (etiqueta BLEND:ProjectId de la política de Blend).
+    const proyectoBlend = String(this.node.tryGetContext('blendProjectId') ?? PROYECTO_PENDIENTE);
+    etiquetarSistema(this, ambiente, proyectoBlend);
 
     // ── Constructs ─────────────────────────────────────────────────────────
     const networking = new Networking(this, 'Networking', { ambiente, habilitarNatEgress });
@@ -250,17 +257,18 @@ export class SagrilaftStack extends cdk.Stack {
       grantEcrPull: (grantee) => ecrRepos.grantPull(grantee),
     });
 
+    // Staging y prod usan el certificado que emite Cloud (validado en la zona compartida).
+    // Solo desarrollo crea uno propio, con validación por DNS manual.
     const certificado = certArn
       ? acm.Certificate.fromCertificateArn(this, 'Cert', certArn)
       : new acm.Certificate(this, 'Cert', {
         domainName: dominio,
         subjectAlternativeNames: [dominioPortal, dominioKeycloak],
-        validation: hostedZone
-          ? acm.CertificateValidation.fromDns(hostedZone)
-          : acm.CertificateValidation.fromDns(),
+        validation: acm.CertificateValidation.fromDns(),
       });
 
     const lb = new LoadBalancer(this, 'Lb', {
+      ambiente,
       vpc: networking.vpc,
       securityGroup: networking.sgAlb,
       targetFormularioPublico: ecsFargate.frontend.targetGroup,
@@ -275,6 +283,7 @@ export class SagrilaftStack extends cdk.Stack {
 
     const cortafuegos = new CortafuegosWeb(this, 'CortafuegosWeb', {
       arnBalanceadorCarga: lb.alb.loadBalancerArn,
+      ambiente,
     });
 
     const alarmas = new ObservabilidadAlarmas(this, 'AlarmasCriticas', {
@@ -283,10 +292,10 @@ export class SagrilaftStack extends cdk.Stack {
       topicAlertas: notifications.alertasTopic,
       ambiente,
       servicios: [
-        { nombre: 'backend', targetGroup: ecsFargate.backend.targetGroup },
-        { nombre: 'formulario-publico', targetGroup: ecsFargate.frontend.targetGroup },
-        { nombre: 'portal-interno', targetGroup: ecsFargate.portal.targetGroup },
-        { nombre: 'keycloak', targetGroup: ecsFargate.keycloak.targetGroup },
+        { nombre: 'backend', componente: 'api', targetGroup: ecsFargate.backend.targetGroup },
+        { nombre: 'formulario-publico', componente: 'form', targetGroup: ecsFargate.frontend.targetGroup },
+        { nombre: 'portal-interno', componente: 'portal', targetGroup: ecsFargate.portal.targetGroup },
+        { nombre: 'keycloak', componente: 'auth', targetGroup: ecsFargate.keycloak.targetGroup },
       ],
       baseDatos: database.instance,
       registrosBackend: ecsFargate.backend.logGroup,
@@ -304,28 +313,67 @@ export class SagrilaftStack extends cdk.Stack {
       ambiente,
     });
 
-    // ── Etiqueta Component: función de cada recurso (ver lib/etiquetas.ts) ──
+    // ── Etiquetas Component y Name de cada recurso (ver lib/etiquetas.ts) ──
     // Solo agrega etiquetas; no cambia ninguna otra propiedad de los recursos.
-    etiquetarComponente('red', networking);
-    etiquetarComponente('almacenamiento', storage);
-    etiquetarComponente('secretos', secrets);
-    etiquetarComponente('notificaciones', notifications);
-    etiquetarComponente('configuracion', configParams);
-    etiquetarComponente('base-datos', database);
-    etiquetarComponente('balanceador', lb, certificado);
-    etiquetarComponente('cortafuegos-web', cortafuegos);
-    etiquetarComponente('observabilidad', alarmas, dashboardTecnico, dashboardNegocio);
+    etiquetarComponente(ambiente, 'net', networking);
+    // Varias subredes del mismo tipo: llevan número (política de nombres de Blend).
+    // Sus tablas de rutas viven dentro de cada subred y toman el mismo nombre.
+    const subredes = [...networking.vpc.publicSubnets, ...networking.vpc.privateSubnets, ...networking.vpc.isolatedSubnets];
+    subredes.forEach((subred, i) => etiquetarNumerado(ambiente, 'net', i + 1, subred));
+    // El único NAT y su IP viven dentro de la subred pública 1, pero no son numerados.
+    for (const hijo of networking.vpc.publicSubnets[0]?.node.children ?? []) {
+      if (hijo.node.id === 'NATGateway' || hijo.node.id === 'EIP') etiquetarUnico(ambiente, 'net', hijo);
+    }
+    etiquetarComponente(ambiente, 'lb', networking.sgAlb);
+    etiquetarComponente(ambiente, 'ecs', networking.sgEcs);
+    etiquetarComponente(ambiente, 'db', networking.sgRds);
+    etiquetarComponente(ambiente, 'storage', storage);
+    // Cada secreto pertenece a la parte que lo usa (ruta /bld/<ambiente>/sagrilaft/<componente>).
+    const secretosPorComponente = [
+      ['db', secrets.dbSecret],
+      ['api', secrets.appSecret],
+      ['zoho', secrets.zohoSecret],
+      ['auth', secrets.keycloakAdminSecret],
+      ['smtp', secrets.smtpSecret],
+      ['listas', secrets.sagrilaftSecret],
+      ['tusdatos', secrets.tusdatosSecret],
+    ] as const;
+    for (const [componente, secreto] of secretosPorComponente) etiquetarComponente(ambiente, componente, secreto);
+    etiquetarComponente(ambiente, 'monitor', notifications);
+    // Varios parámetros en un mismo componente: Name numerado, en orden alfabético de la clave.
+    // Su nombre real sigue siendo la ruta con la clave (/bld/<ambiente>/sagrilaft/api/app_env).
+    const parametrosPorComponente = new Map<'api' | 'auth', string[]>();
+    for (const clave of Object.keys(configParams.parameterByKey).sort()) {
+      const componente = componenteDeParametro(clave);
+      parametrosPorComponente.set(componente, [...(parametrosPorComponente.get(componente) ?? []), clave]);
+    }
+    for (const [componente, claves] of parametrosPorComponente) {
+      claves.forEach((clave, i) => {
+        const parametro = configParams.parameterByKey[clave];
+        if (claves.length === 1) etiquetarComponente(ambiente, componente, parametro);
+        else etiquetarNumerado(ambiente, componente, i + 1, parametro);
+      });
+    }
+    etiquetarComponente(ambiente, 'db', database);
+    etiquetarComponente(ambiente, 'lb', lb, certificado);
+    etiquetarComponente(ambiente, 'logs', lb.registrosAcceso);
+    etiquetarComponente(ambiente, 'waf', cortafuegos);
+    // Las alarmas llevan además su propio nombre numerado (ver ObservabilidadAlarmas).
+    etiquetarComponente(ambiente, 'monitor', alarmas);
+    etiquetarNumerado(ambiente, 'monitor', 1, dashboardTecnico);
+    etiquetarNumerado(ambiente, 'monitor', 2, dashboardNegocio);
     // Dentro de ECS: el cluster, el rol de ejecución compartido y Cloud Map son
     // plataforma; cada servicio lleva su propio componente, igual que su repositorio ECR.
-    etiquetarComponente('plataforma-contenedores', ecsFargate);
+    etiquetarComponente(ambiente, 'ecs', ecsFargate);
     const serviciosPorComponente = [
-      ['backend', ecsFargate.backend, ecrRepos.backendRepo],
-      ['formulario-publico', ecsFargate.frontend, ecrRepos.formularioPublicoRepo],
-      ['portal-interno', ecsFargate.portal, ecrRepos.portalInternoRepo],
-      ['keycloak', ecsFargate.keycloak, ecrRepos.keycloakRepo],
+      ['api', ecsFargate.backend, ecrRepos.backendRepo],
+      ['form', ecsFargate.frontend, ecrRepos.formularioPublicoRepo],
+      ['portal', ecsFargate.portal, ecrRepos.portalInternoRepo],
+      ['auth', ecsFargate.keycloak, ecrRepos.keycloakRepo],
     ] as const;
     for (const [componente, servicio, repositorio] of serviciosPorComponente) {
       etiquetarComponente(
+        ambiente,
         componente,
         servicio.service,
         servicio.taskDefinition,
@@ -336,41 +384,20 @@ export class SagrilaftStack extends cdk.Stack {
       );
     }
     etiquetarComponente(
-      'listas-worker',
+      ambiente,
+      'worker',
       ecsFargate.listasWorker.service,
       ecsFargate.listasWorker.taskDefinition,
       ecsFargate.listasWorker.taskDefinition.taskRole,
       ecsFargate.listasWorker.logGroup,
     );
-    // La migración reutiliza el rol del backend, que conserva Component=backend.
-    etiquetarComponente('migraciones', ecsFargate.migrationTaskDefinition, ecsFargate.migrationLogGroup);
-
-    if (hostedZone) {
-      const albTarget = route53.RecordTarget.fromAlias(new targets.LoadBalancerTarget(lb.alb));
-
-      new route53.ARecord(this, 'FormularioPublicoDnsRecord', {
-        zone: hostedZone,
-        recordName: dominio,
-        target: albTarget,
-      });
-
-      new route53.ARecord(this, 'PortalInternoDnsRecord', {
-        zone: hostedZone,
-        recordName: dominioPortal,
-        target: albTarget,
-      });
-
-      new route53.ARecord(this, 'KeycloakDnsRecord', {
-        zone: hostedZone,
-        recordName: dominioKeycloak,
-        target: albTarget,
-      });
-    }
+    // La migración reutiliza el rol del backend, que conserva Component=api.
+    etiquetarComponente(ambiente, 'migration', ecsFargate.migrationTaskDefinition, ecsFargate.migrationLogGroup);
 
     // ── Outputs ────────────────────────────────────────────────────────────
-    new CfnOutput(this, 'AlbDns', { value: lb.alb.loadBalancerDnsName, description: 'DNS del ALB publico creado para SAGRILAFT' });
-    new CfnOutput(this, 'HostedZoneName', { value: hostedZoneName || 'no-configurada', description: 'Zona Route 53 usada para crear registros A Alias' });
-    new CfnOutput(this, 'DominiosEsperados', { value: `${dominio}, ${dominioPortal}, ${dominioKeycloak}`, description: 'Hostnames que deben apuntar al ALB' });
+    new CfnOutput(this, 'AlbDns', { value: lb.alb.loadBalancerDnsName, description: 'DNS del ALB: destino de los CNAME que crea Cloud en la zona compartida' });
+    new CfnOutput(this, 'HostedZoneName', { value: hostedZoneName || 'no-configurada', description: 'Zona compartida (cuenta de Cloud) donde Cloud crea un CNAME por dominio hacia AlbDns' });
+    new CfnOutput(this, 'DominiosEsperados', { value: `${dominio}, ${dominioPortal}, ${dominioKeycloak}`, description: 'Hostnames que deben apuntar (CNAME) al ALB' });
     new CfnOutput(this, 'S3Bucket', { value: storage.bucket.bucketName, description: 'Nombre del bucket S3 para uploads' });
     new CfnOutput(this, 'RdsEndpoint', { value: database.instance.dbInstanceEndpointAddress, description: 'Host RDS PostgreSQL' });
     new CfnOutput(this, 'KeycloakDbName', { value: SAGRILAFT_DB_NAME, description: 'Base de datos RDS usada por Keycloak en ECS' });
@@ -381,7 +408,7 @@ export class SagrilaftStack extends cdk.Stack {
     new CfnOutput(this, 'TusdatosSecretArn', { value: secrets.tusdatosSecret.secretArn, description: 'ARN del secreto de Tusdatos (token, o usuario y clave del sandbox) para la modalidad externa de listas' });
     new CfnOutput(this, 'SagrilaftSecretArn', { value: secrets.sagrilaftSecret.secretArn, description: 'ARN del secreto de credenciales de la API de listas de cautela (tusdatos.co)' });
     new CfnOutput(this, 'KeycloakAdminSecretArn', { value: secrets.keycloakAdminSecret.secretArn, description: 'ARN del secreto admin de Keycloak' });
-    new CfnOutput(this, 'RuntimeConfigPrefix', { value: `/sagrilaft/${ambiente}/config/`, description: 'Prefijo SSM Parameter Store para runtime config no sensible' });
+    new CfnOutput(this, 'RuntimeConfigPrefix', { value: `${ruta(ambiente, 'api')}/`, description: 'Prefijo SSM de la configuracion no sensible del backend (claves en minusculas, p. ej. app_env)' });
     new CfnOutput(this, 'BedrockModelId', { value: bedrockModelId, description: 'Modelo o inference profile Bedrock inyectado al backend desde SSM' });
     new CfnOutput(this, 'SnsAlertasTopicArn', { value: notifications.alertasTopic.topicArn, description: 'ARN del Topic SNS para alertas al equipo interno' });
     new CfnOutput(this, 'SesEmailOrigen', { value: sesEmailOrigen, description: 'Email autorizado como origen en SES' });

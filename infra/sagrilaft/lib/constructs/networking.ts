@@ -2,6 +2,8 @@ import { Stack } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
 
+import { nombre } from '../nomenclatura';
+
 export interface NetworkingProps {
   readonly ambiente: string;
   readonly habilitarNatEgress: boolean;
@@ -50,6 +52,7 @@ export class Networking extends Construct {
 
     this.sgAlb = new ec2.SecurityGroup(this, 'SgAlb', {
       vpc: this.vpc,
+      securityGroupName: nombre(props.ambiente, 'lb'),
       description: 'ALB',
     });
     this.sgAlb.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'HTTP');
@@ -57,6 +60,7 @@ export class Networking extends Construct {
 
     this.sgEcs = new ec2.SecurityGroup(this, 'SgEcs', {
       vpc: this.vpc,
+      securityGroupName: nombre(props.ambiente, 'ecs'),
       description: 'ECS Fargate services',
       allowAllOutbound: true,
     });
@@ -67,6 +71,7 @@ export class Networking extends Construct {
 
     this.sgRds = new ec2.SecurityGroup(this, 'SgRds', {
       vpc: this.vpc,
+      securityGroupName: nombre(props.ambiente, 'db'),
       description: 'RDS postgres',
     });
     this.sgRds.addIngressRule(this.sgEcs, ec2.Port.tcp(5432), 'desde ECS Fargate');
@@ -87,6 +92,7 @@ export class Networking extends Construct {
 
     const sgVpcEndpoints = new ec2.SecurityGroup(this, 'SgVpcEndpoints', {
       vpc: this.vpc,
+      securityGroupName: nombre(props.ambiente, 'net'),
       description: 'VPC endpoints para ECS Fargate sin NAT',
     });
     sgVpcEndpoints.addIngressRule(this.sgEcs, ec2.Port.tcp(443), 'ECS hacia endpoints privados AWS');

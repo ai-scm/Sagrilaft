@@ -114,7 +114,7 @@ servicios de AWS; se quitaron en staging el 17-nov-2026 y en producción el 18-n
 porque hacían lo mismo que el NAT ([costos](../produccion/ESTIMACION_COSTOS_AWS.md)). El código solo los crea si un
 ambiente se despliega sin NAT.
 
-Keycloak tiene además un nombre interno (`keycloak.sagrilaft-<ambiente>.local`, con
+Keycloak tiene además un nombre interno (`auth.bld-<ambiente>-sagrilaft-ecs.local`, con
 Cloud Map) para que el backend lo consulte sin salir a internet.
 
 ### Correo y avisos
@@ -132,7 +132,8 @@ Cloud Map) para que el backend lo consulte sin salir a internet.
 
 ### Registros (CloudWatch Logs)
 
-Cada servicio escribe en `/sagrilaft/<ambiente>/ecs/<servicio>`. Backend, trabajador
+Cada servicio escribe en `/bld/<ambiente>/sagrilaft/<componente>` (`api`, `worker`,
+`migration`, `auth`, `form` y `portal`). Backend, trabajador
 de listas y migración los guardan 30 días; Keycloak, formulario y portal, 14.
 
 ## Permisos de cada servicio

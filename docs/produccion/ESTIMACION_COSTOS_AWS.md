@@ -129,10 +129,11 @@ Resumen de lo que determina el costo. La arquitectura completa está en
     cuesta ~3,2 USD al mes por copia; una segunda copia entera, ~21 USD.
   - Trabajador de listas en 0 si `proveedorListasCautela=deshabilitado`.
 - **Etiquetas:**
-  - Todo lo que crea CDK lleva `Project=sagrilaft`, `Environment`, `Component` y
-    `ManagedBy`; lo que vive fuera de CDK se etiqueta con un script
-    ([ETIQUETADO_AWS.md](configuracion/ETIQUETADO_AWS.md)). Las cuatro claves ya están
-    activas en Cost Explorer, así que se puede filtrar el costo por componente.
+  - En la cuenta actual, todo lo que crea CDK lleva `Project=sagrilaft`, `Environment`,
+    `Component` y `ManagedBy`, y esas claves están activas en Cost Explorer.
+  - En la cuenta nueva se usan las etiquetas de la política de Blend (`App=SAGRILAFT`,
+    `Env`, `Client`, `Component`...). Lo que vive fuera de CDK se etiqueta con un script
+    ([ETIQUETADO_AWS.md](configuracion/ETIQUETADO_AWS.md)).
   - Las tareas de Fargate las heredan del servicio (`propagateTags: SERVICE` en
     [ecs-fargate.ts](../../infra/sagrilaft/lib/constructs/ecs-fargate.ts)).
 - **Pruebas:** [costos-minimos.test.ts](../../infra/sagrilaft/test/costos-minimos.test.ts)
@@ -219,6 +220,10 @@ Las pruebas de producción que faltan son parte de la prueba completa de producc
 
 ## Encender y apagar staging
 
+**Mientras staging siga en la cuenta anterior,** se usa la versión de este script de la
+etiqueta git `cuenta-anterior` (mismos comandos). El de `scripts/aws` es para el staging
+de la cuenta nueva y se niega a correr en la anterior.
+
 ```bash
 scripts/aws/staging_encendido.sh estado     # muestra programas y base (no cambia nada)
 scripts/aws/staging_encendido.sh apagar     # todo a 0 y base detenida (menos de 1 minuto)
@@ -235,8 +240,8 @@ scripts/aws/staging_encendido.sh encender   # base y programas arriba y sanos (u
   3. Espera a que el balanceador vea sanos todos los servicios. Keycloak es el último:
      tarda 2 o 3 minutos más que el resto y, mientras arranca, su dominio responde
      502.
-- **Alcance:** solo actúa sobre el clúster `sagrilaft-staging` y la base que pertenece a
-  su pila.
+- **Alcance:** solo actúa sobre el clúster `bld-stag-sagrilaft-ecs` y la base que pertenece
+  a su pila.
 
 Precauciones:
 
@@ -250,18 +255,21 @@ Precauciones:
 
 ## Etiquetas y seguimiento en Cost Explorer
 
-Para ver el gasto: filtrar por `Project=sagrilaft` y agrupar por `Environment` y por
-servicio. La cuenta la comparten otros proyectos; sin ese filtro, se ve el gasto de
-todos.
+**Cuenta actual (874641912777):** filtrar por `Project=sagrilaft` y agrupar por
+`Environment` y por servicio. La cuenta la comparten otros proyectos; sin ese filtro,
+se ve el gasto de todos.
 
-**Recursos creados fuera de CDK que llevan las etiquetas puestas a mano:**
+Recursos creados fuera de CDK que llevan las etiquetas puestas a mano en esa cuenta:
 - el secreto `sagrilaft/prod/zoho_credentials`;
 - los usuarios IAM de SMTP (`sagrilaft-ses-smtpp` no tiene uso confirmado y solo lleva
   `Project`);
 - los grupos de registros de Container Insights;
 - las zonas DNS privadas de Cloud Map.
 
-Lo que se cree a mano para SAGRILAFT debe llevar las mismas dos etiquetas.
+**Cuenta nueva (BLD - PROD - Apps Internal):** filtrar por `App=SAGRILAFT` y agrupar por `Env` o por
+`Component`. Para eso el equipo de Cloud tiene que activar esas etiquetas para costos.
+Lo que se cree a mano para SAGRILAFT debe llevar las etiquetas de la política de Blend
+([ETIQUETADO_AWS.md](configuracion/ETIQUETADO_AWS.md)).
 
 **Lo que no aparece con la etiqueta:**
 - **IPs públicas del ALB:** AWS no permite etiquetarlas; unos 7 USD por ambiente.

@@ -295,7 +295,7 @@ def test_orchestrator_accepts_the_smoke_command_for_prod():
             "digests": {k: "sha256:" + "a" * 64 for k in release.SERVICES},
             "smoke_command": ["python3", "scripts/despliegue/smoke_readonly.py"] + ARGS[:],
             "context": {k: "configured" for k in (
-                "hostedZoneName", "hostedZoneId", "domainName", "portalDomainName", "keycloakDomainName",
+                "hostedZoneName", "domainName", "portalDomainName", "keycloakDomainName",
                 "certificateArn", "bedrockModelId", "zohoSecretYaExiste", "proveedorListasCautela",
                 "habilitarNatEgress", "snsAlertasSub")}}
     release.validate_plan(plan)

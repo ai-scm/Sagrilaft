@@ -5,14 +5,19 @@
 #   scripts/aws/staging_encendido.sh apagar     # programas a 0 y base de datos detenida
 #   scripts/aws/staging_encendido.sh encender   # base de datos y programas arriba y sanos (~10 min)
 #
-# Solo actúa sobre el clúster sagrilaft-staging y su RDS. Nunca toca producción.
+# Solo actúa sobre el staging de la cuenta nueva (clúster bld-stag-sagrilaft-ecs y su RDS).
+# Nunca toca producción. Mientras staging siga en la cuenta anterior (sagrilaft-staging), usar
+# la versión de este script de la etiqueta git cuenta-anterior (este se niega a correr allá).
 # Apagado sigue cobrando: NAT, balanceador, WAF, IPs, disco de la base y secretos.
 # AWS vuelve a encender sola una base detenida a los 7 días: apagar de nuevo si pasa.
 # Un `cdk deploy` de staging deja los programas en 1: encender antes de desplegar,
 # porque CloudFormation no puede modificar una base detenida.
 set -euo pipefail
 
-CLUSTER=sagrilaft-staging
+# Nombres según la política de Blend (infra/sagrilaft/lib/nomenclatura.ts).
+PREFIJO=bld-stag-sagrilaft
+CLUSTER="$PREFIJO-ecs"
+STACK="$PREFIJO"
 COPIAS_ENCENDIDO=1
 BACKEND_MAX=2
 export AWS_REGION=us-east-1
@@ -22,23 +27,31 @@ if [ -z "${AWS_PROFILE:-}" ] && [ -f "$RAIZ/.env" ]; then
   export AWS_PROFILE
 fi
 
+# Nunca actúa sobre la cuenta anterior: allá staging se opera con la etiqueta git cuenta-anterior.
+CUENTA_ANTERIOR=874641912777
+if [ "$(aws sts get-caller-identity --query Account --output text)" = "$CUENTA_ANTERIOR" ]; then
+  echo "Cuenta activa $CUENTA_ANTERIOR (anterior): usar la versión de este script de la etiqueta git cuenta-anterior." >&2
+  exit 1
+fi
+
 servicios() {
   aws ecs list-services --cluster "$CLUSTER" --query 'serviceArns[]' --output text | tr '\t' '\n' | grep -v '^$'
 }
 
 nombre_corto() {
-  sed -E 's#.*EcsFargate##; s#Service[0-9A-F]{8}-.*##' <<<"$1"
+  # service/bld-stag-sagrilaft-ecs/bld-stag-sagrilaft-api -> api
+  sed -E "s#.*/##; s#^$PREFIJO-##" <<<"$1"
 }
 
 backend_resource_id() {
-  servicios | grep 'BackendService' | sed -E 's#^arn:aws:ecs:[^:]+:[0-9]+:service/#service/#'
+  servicios | grep -E "/$PREFIJO-api\$" | sed -E 's#^arn:aws:ecs:[^:]+:[0-9]+:service/#service/#'
 }
 
 db_id() {
   local id
   # La base vigente es la que pertenece a la pila. Una base anterior conservada
   # (RETAIN) tras cambiar el disco queda fuera de la pila y no se toca.
-  id="$(aws cloudformation describe-stack-resources --stack-name SagrilaftStack-staging \
+  id="$(aws cloudformation describe-stack-resources --stack-name "$STACK" \
     --query "StackResources[?ResourceType=='AWS::RDS::DBInstance'].PhysicalResourceId" \
     --output text)"
   if [ -z "$id" ] || [ "$(wc -w <<<"$id")" -ne 1 ]; then
@@ -66,7 +79,7 @@ esperar_balanceador() {
   # ECS da un servicio por estable cuando su tarea corre, aunque el balanceador todavía
   # no la vea sana (Keycloak tarda 2-3 minutos más en arrancar y responde 502 mientras).
   local tg
-  for tg in $(aws cloudformation describe-stack-resources --stack-name SagrilaftStack-staging \
+  for tg in $(aws cloudformation describe-stack-resources --stack-name "$STACK" \
       --query "StackResources[?ResourceType=='AWS::ElasticLoadBalancingV2::TargetGroup'].PhysicalResourceId" \
       --output text); do
     aws elbv2 wait target-in-service --target-group-arn "$tg"

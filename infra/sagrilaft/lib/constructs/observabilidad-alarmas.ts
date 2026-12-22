@@ -8,10 +8,15 @@ import * as rds from 'aws-cdk-lib/aws-rds';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import { Duration, Size } from 'aws-cdk-lib';
 
+import { Componente, etiquetarNumerado } from '../etiquetas';
+import { nombre } from '../nomenclatura';
+
 /** Servicio publicado detrás del ALB que se vigila por sus copias sanas. */
 export interface ServicioVigilado {
   /** Nombre corto en español; se usa en el id y en el texto del aviso. */
   readonly nombre: string;
+  /** Componente de la política de nombres de Blend: define el nombre de sus alarmas. */
+  readonly componente: Componente;
   readonly targetGroup: elbv2.ApplicationTargetGroup;
 }
 
@@ -132,6 +137,7 @@ export class ObservabilidadAlarmas extends Construct {
     this.crearAlarmasServicios(props);
     this.crearAlarmasBaseDatos(props);
     this.crearAlarmasOperacion(props);
+    this.nombrarAlarmas(props);
 
     // Conectar las alarmas al Topic SNS solo si estamos en Producción.
     // Esto evita fatiga de alarmas en Staging donde es normal que los desarrolladores causen errores 500.
@@ -141,6 +147,34 @@ export class ObservabilidadAlarmas extends Construct {
         alarma.addAlarmAction(accionNotificarEquipo);
         alarma.addOkAction(accionNotificarEquipo);
       }
+    }
+  }
+
+  /**
+   * Nombre de cada alarma según la política de Blend: el componente que vigila más un
+   * número (`bld-prod-sagrilaft-api-1`, `-db-2`...). Lo que mide cada una está en su
+   * descripción, que se ve en la consola y en el correo de aviso.
+   */
+  private nombrarAlarmas(props: ObservabilidadAlarmasProps): void {
+    const porServicio = new Map<string, Componente>();
+    for (const servicio of props.servicios) {
+      porServicio.set(servicio.nombre.replace(/(^|-)(\w)/g, (_, __, letra: string) => letra.toUpperCase()), servicio.componente);
+    }
+    const componenteDe = (id: string): Componente => {
+      if (id.endsWith('BaseDatos')) return 'db';
+      for (const [sufijo, componente] of porServicio) {
+        if (id === `AlarmaSinCopiasSanas${sufijo}` || id === `AlarmaCopiasNoSanas${sufijo}`) return componente;
+      }
+      // Errores 5xx, CPU y memoria del backend; firmas y correos fallidos (logs del backend).
+      return 'api';
+    };
+    const contadores = new Map<Componente, number>();
+    for (const alarma of this.alarmas) {
+      const componente = componenteDe(alarma.node.id);
+      const numero = (contadores.get(componente) ?? 0) + 1;
+      contadores.set(componente, numero);
+      (alarma.node.defaultChild as cloudwatch.CfnAlarm).alarmName = nombre(props.ambiente, componente, numero);
+      etiquetarNumerado(props.ambiente, componente, numero, alarma);
     }
   }
 
@@ -243,6 +277,7 @@ export class ObservabilidadAlarmas extends Construct {
     const espacioNombres = `Sagrilaft/Operacion/${props.ambiente}`;
 
     const firma = new logs.MetricFilter(this, 'FiltroFirmaFallida', {
+      filterName: nombre(props.ambiente, 'api', 1),
       logGroup: props.registrosBackend,
       filterPattern: logs.FilterPattern.literal(FILTRO_FIRMA_FALLIDA),
       metricNamespace: espacioNombres,
@@ -264,6 +299,7 @@ export class ObservabilidadAlarmas extends Construct {
     }));
 
     const correo = new logs.MetricFilter(this, 'FiltroCorreoFallido', {
+      filterName: nombre(props.ambiente, 'api', 2),
       logGroup: props.registrosBackend,
       filterPattern: logs.FilterPattern.literal(FILTRO_CORREO_FALLIDO),
       metricNamespace: espacioNombres,

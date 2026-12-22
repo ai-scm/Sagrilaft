@@ -144,12 +144,28 @@ jobs:
           export CUENTA_AWS=123456789012
           test ! -e cdk.context.json || { echo 'cdk.context.json ya existe: revisar este paso'; exit 1; }
           echo '{"availability-zones:account=123456789012:region=us-east-1":["us-east-1a","us-east-1b","us-east-1c"]}' > cdk.context.json
-          export HOSTED_ZONE_ID=Z000000000CI
           export CERTIFICATE_ARN="arn:aws:acm:us-east-1:${CUENTA_AWS}:certificate/00000000-0000-0000-0000-000000000000"
           export ALERTAS_STAGING=ci@example.com
           export ALERTAS_CORTE=ci@example.com
           npm run --silent synth:staging -- --no-lookups -q -o "$RUNNER_TEMP/cdk-staging"
           npm run --silent synth:prod -- --no-lookups -q -o "$RUNNER_TEMP/cdk-prod"
+
+      - name: Copia temporal de la cuenta anterior (solo staging) - tipos, pruebas y plantilla
+        # Herramientas para operar el staging que sigue en la cuenta anterior mientras se
+        # traslada. Este paso se borra junto con la carpeta al trasladar staging
+        # (docs/produccion/despliegue/TRANSICION_CUENTA_ANTERIOR.md). Sin AWS, como el resto.
+        working-directory: infra/sagrilaft-cuenta-anterior
+        run: |
+          npm ci
+          npx tsc --noEmit -p .
+          node --test -r ts-node/register test/*.test.ts
+          export CUENTA_AWS=874641912777
+          test ! -e cdk.context.json || { echo 'cdk.context.json ya existe: revisar este paso'; exit 1; }
+          echo '{"availability-zones:account=874641912777:region=us-east-1":["us-east-1a","us-east-1b","us-east-1c"]}' > cdk.context.json
+          export HOSTED_ZONE_ID=Z000000000CI
+          export CERTIFICATE_ARN="arn:aws:acm:us-east-1:${CUENTA_AWS}:certificate/00000000-0000-0000-0000-000000000000"
+          export ALERTAS_STAGING=ci@example.com
+          npm run --silent synth:staging -- --no-lookups -q -o "$RUNNER_TEMP/cdk-staging-anterior"
 
       - name: Revisar librerías con fallas conocidas (npm audit, informativo)
         continue-on-error: true

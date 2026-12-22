@@ -1,11 +1,15 @@
 import { Construct } from 'constructs';
 import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 
+import { nombre } from '../nomenclatura';
+
 export interface CortafuegosWebProps {
   /**
    * ARN del Application Load Balancer al cual se adjuntará el firewall web.
    */
   readonly arnBalanceadorCarga: string;
+  /** Ambiente (prod, staging): define el nombre del firewall. */
+  readonly ambiente: string;
 }
 
 /**
@@ -50,6 +54,7 @@ export class CortafuegosWeb extends Construct {
 
     // 1. Definición del WebACL con la acción por defecto de Permitir (Allow)
     const aclSagrilaft = new wafv2.CfnWebACL(this, 'AclSagrilaft', {
+      name: nombre(props.ambiente, 'waf'),
       defaultAction: { allow: {} },
       scope: 'REGIONAL', // Para Application Load Balancer debe ser REGIONAL
       visibilityConfig: {

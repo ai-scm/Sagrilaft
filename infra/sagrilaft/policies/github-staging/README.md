@@ -5,6 +5,12 @@ mano ([guía](../../../../docs/produccion/despliegue/GUIA_DESPLIEGUE_LOCAL.md)).
 deja listo el primer paso para automatizar **solo staging**, sin usar el rol compartido
 `GithubActionsOIDC-DeployRole` de la organización.
 
+> **Esta carpeta es solo de la cuenta actual (874641912777).** El rol
+> `SagrilaftGithubStaging` y las plantillas de aquí no son parte de la infraestructura
+> nueva y no se usan en la cuenta nueva (BLD - PROD - Apps Internal). Allá el rol de GitHub se llama
+> `bld-shrd-sagrilaft-deploy`, lo crea el equipo de Cloud y sirve para producción y
+> staging. No confundir uno con otro.
+
 ## Qué permite y qué no
 
 | Archivo | Qué dice |
@@ -21,9 +27,12 @@ permisos (ECS, CloudFormation, logs) y una decisión aparte; no está incluido.
 **1. AWS (persona con permisos de IAM).** Reemplazar `<AWS_ACCOUNT_ID>` en los dos archivos y:
 
 ```bash
+# Nombre de la cuenta actual: no sigue el formato de Blend y no existe en la cuenta nueva.
 aws iam create-role --role-name SagrilaftGithubStaging \
   --assume-role-policy-document file://trust-policy.template.json \
-  --tags Key=Project,Value=sagrilaft Key=Environment,Value=staging Key=ManagedBy,Value=manual
+  --tags Key=Name,Value=SagrilaftGithubStaging Key=Env,Value=STAG Key=Client,Value=BLD \
+         Key=App,Value=SAGRILAFT Key=Component,Value=deploy \
+         Key=BLEND:ProjectId,Value=<código> Key=ManagedBy,Value=manual
 aws iam put-role-policy --role-name SagrilaftGithubStaging \
   --policy-name PublicarImagenesStaging \
   --policy-document file://publicar-imagenes-policy.template.json

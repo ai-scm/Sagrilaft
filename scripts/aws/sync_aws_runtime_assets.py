@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Sincroniza en Secrets Manager SOLO las credenciales externas a CDK.
 
-Secretos externos (credenciales que no genera CDK; CDK los crea vacíos o los
-importa con `zohoSecretYaExiste`). Deben existir antes de ejecutar este script:
-  - zoho_credentials
-  - sagrilaft_listas_cautela_credentials (solo con PROVEEDOR_LISTAS_CAUTELA=sagrilaft
+Secretos externos (credenciales que no genera CDK; CDK los crea vacíos en el despliegue).
+Deben existir antes de ejecutar este script:
+  - /bld/<ambiente>/sagrilaft/zoho
+  - /bld/<ambiente>/sagrilaft/listas (solo con PROVEEDOR_LISTAS_CAUTELA=sagrilaft
     y SAGRILAFT_API_KEY con valor real)
 
-Secretos administrados por CDK (app_secret, db_credentials, keycloak_admin).
+Secretos administrados por CDK (/bld/<ambiente>/sagrilaft/api, /db y /auth).
 Este script NUNCA los escribe: sobrescribirlos desincroniza la contraseña real de
 RDS y la de Keycloak. Ver docs/produccion/configuracion/MATRIZ_AWS_CONFIG.md.
 
@@ -23,11 +23,16 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+# Mismas reglas de nombres que el despliegue (scripts/despliegue/nomenclatura_blend.py).
+sys.path.insert(0, str(ROOT / "scripts" / "despliegue"))
+from nomenclatura_blend import (  # noqa: E402
+    COMPONENTE_DE_IMAGEN, CUENTA_ANTERIOR, MENSAJE_CUENTA_ANTERIOR, repositorio, ruta)
 ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$")
 
 # APP_ENV que debe declarar el archivo de entorno para cada --environment.
@@ -35,7 +40,7 @@ APP_ENV_BY_ENVIRONMENT = {"prod": "production", "staging": "staging"}
 
 # Campo del secreto -> variable del archivo de entorno.
 EXTERNAL_SECRETS: dict[str, dict[str, str]] = {
-    "zoho_credentials": {
+    "zoho": {
         "client_id": "ZOHO_CLIENT_ID",
         "client_secret": "ZOHO_CLIENT_SECRET",
         "refresh_token": "ZOHO_REFRESH_TOKEN",
@@ -45,20 +50,16 @@ EXTERNAL_SECRETS: dict[str, dict[str, str]] = {
 
 # Solo se escribe si la variable tiene un valor real (no vacío ni REPLACE_*).
 OPTIONAL_EXTERNAL_SECRETS: dict[str, dict[str, str]] = {
-    "sagrilaft_listas_cautela_credentials": {
+    "listas": {
         "api_key": "SAGRILAFT_API_KEY",
     },
 }
 
 # Administrados por CDK: se listan para informar, nunca se escriben.
-CDK_MANAGED_SECRETS = ("app_secret", "db_credentials", "keycloak_admin")
+CDK_MANAGED_SECRETS = ("api", "db", "auth")
 
-REPOSITORY_TEMPLATES = (
-    "sagrilaft-{env}-backend",
-    "sagrilaft-{env}-formulario-publico",
-    "sagrilaft-{env}-portal-interno",
-    "sagrilaft-{env}-keycloak",
-)
+# Imágenes cuyos repositorios de ECR se revisan (bld-<ambiente>-sagrilaft-api, -form...).
+IMAGENES = tuple(COMPONENTE_DE_IMAGEN)
 
 
 def parse_env(path: Path) -> dict[str, str]:
@@ -157,6 +158,8 @@ def main() -> int:
 
     if args.apply and not args.expected_account:
         parser.error("--apply requiere --expected-account con el ID de la cuenta objetivo.")
+    if args.expected_account == CUENTA_ANTERIOR:
+        parser.error(MENSAJE_CUENTA_ANTERIOR)
 
     env = parse_env(ROOT / args.env_file)
     expected_app_env = APP_ENV_BY_ENVIRONMENT[args.environment]
@@ -167,7 +170,6 @@ def main() -> int:
         )
 
     region = args.region or env.get("AWS_REGION") or "us-east-1"
-    prefix = f"sagrilaft/{args.environment}"
     mode = "APPLY" if args.apply else "DRY-RUN (sin cambios)"
     print(f"Sincronización de secretos externos en {region} para {args.environment} — modo {mode}")
 
@@ -180,7 +182,7 @@ def main() -> int:
     errors = 0
 
     for name, fields in EXTERNAL_SECRETS.items():
-        full_name = f"{prefix}/{name}"
+        full_name = ruta(args.environment, name)
         try:
             payload = build_payload(env, fields)
         except RuntimeError as exc:
@@ -198,7 +200,7 @@ def main() -> int:
         print(f"secret {full_name}: actualizado (campos: {', '.join(sorted(payload))})")
 
     for name, fields in OPTIONAL_EXTERNAL_SECRETS.items():
-        full_name = f"{prefix}/{name}"
+        full_name = ruta(args.environment, name)
         provider = env.get("PROVEEDOR_LISTAS_CAUTELA", "")
         if provider != "sagrilaft":
             print(f"secret {full_name}: omitido (PROVEEDOR_LISTAS_CAUTELA={provider or 'vacío'}; solo se carga con 'sagrilaft')")
@@ -218,10 +220,10 @@ def main() -> int:
         print(f"secret {full_name}: actualizado (campos: {', '.join(sorted(payload))})")
 
     for name in CDK_MANAGED_SECRETS:
-        print(f"secret {prefix}/{name}: administrado por CDK, NO se escribe desde este script")
+        print(f"secret {ruta(args.environment, name)}: administrado por CDK, NO se escribe desde este script")
 
-    for template in REPOSITORY_TEMPLATES:
-        repo = template.format(env=args.environment)
+    for imagen in IMAGENES:
+        repo = repositorio(args.environment, imagen)
         status = "existe" if repo_exists(repo, region) else "NO existe (lo crea CDK)"
         print(f"ecr {repo}: {status}")
 
