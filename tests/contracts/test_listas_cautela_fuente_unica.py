@@ -23,9 +23,7 @@ from infrastructure.servicios_externos.sagrilaft.fabrica import (
 from infrastructure.servicios_externos.sagrilaft.dummy import ConsultorListasCautelaDummy
 from infrastructure.servicios_externos.sagrilaft.real import ConsultorListasCautelaAPI
 from infrastructure.servicios_externos.sagrilaft.deshabilitado import ConsultorListasCautelaDeshabilitado
-from fastapi import HTTPException
-
-from api.dependencies import exigir_sagrilaft_habilitado, sagrilaft_habilitado
+from api.dependencies import sagrilaft_habilitado
 from api.routers.expedientes import disponibilidad_sagrilaft
 from api.schemas import DisponibilidadSagrilaft
 
@@ -125,15 +123,9 @@ def test_load_config_permite_dummy_en_development(monkeypatch):
     assert cfg.listas_cautela.proveedor == "dummy"
 
 
-# ─── sagrilaft_habilitado / exigir_sagrilaft_habilitado: mismo flag en todos
-# lados ─────────────────────────────────────────────────────────────────────
+# ─── sagrilaft_habilitado: el flag sale solo de AppConfig ─────────────────
 #
-# El frontend usa GET /api/expedientes/sagrilaft/disponibilidad para ocultar
-# el botón "Verificar SAGRILAFT". Pero ocultar el botón no alcanza: alguien
-# podría llamar el endpoint directamente (Postman, script) mientras el
-# proveedor está deshabilitado. `exigir_sagrilaft_habilitado` corta esa
-# petición en la capa HTTP (409) antes de llegar al servicio, para que el
-# Null Object no "apruebe" en silencio una verificación que nunca ocurrió.
+# GET /api/expedientes/sagrilaft/disponibilidad lo informa como dato.
 # Se prueba llamando las funciones directamente (sin resolver los `Depends`),
 # igual que se hace arriba con `obtener_consultor_listas`.
 
@@ -145,17 +137,6 @@ def test_sagrilaft_habilitado_es_false_solo_para_deshabilitado():
     assert sagrilaft_habilitado(_config_con_proveedor(PROVEEDOR_DESHABILITADO)) is False
     assert sagrilaft_habilitado(_config_con_proveedor(PROVEEDOR_DUMMY)) is True
     assert sagrilaft_habilitado(_config_con_proveedor(PROVEEDOR_SAGRILAFT)) is True
-
-
-def test_exigir_sagrilaft_habilitado_rechaza_con_409_si_esta_deshabilitado():
-    with pytest.raises(HTTPException) as excinfo:
-        exigir_sagrilaft_habilitado(habilitado=False)
-    assert excinfo.value.status_code == 409
-    assert "deshabilitad" in excinfo.value.detail.lower()
-
-
-def test_exigir_sagrilaft_habilitado_no_rechaza_si_esta_habilitado():
-    assert exigir_sagrilaft_habilitado(habilitado=True) is None
 
 
 def test_disponibilidad_sagrilaft_reporta_deshabilitado():

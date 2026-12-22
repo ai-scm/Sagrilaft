@@ -1,8 +1,9 @@
 """
 Router de expedientes — portal interno SAGRILAFT.
 
-Expone endpoints de solo lectura para consultar formularios enviados por
-clientes y proveedores, incluyendo la descarga de documentos adjuntos.
+Expone los endpoints con los que el portal interno consulta, descarga y
+gestiona los formularios enviados por clientes y proveedores: carga manual,
+cierre, reapertura, aprobación, rechazo, devolución y firma electrónica.
 
 SRP: parsea solicitudes HTTP y delega toda la lógica al ExpedienteService.
 DIP: depende de api.dependencies, no de infrastructure directamente.
@@ -15,11 +16,9 @@ from fastapi.responses import FileResponse, RedirectResponse
 from starlette.responses import Response
 
 from api.dependencies import (
-    exigir_sagrilaft_habilitado,
     obtener_max_upload_mb,
     obtener_servicio_expediente,
     obtener_servicio_firma,
-    obtener_servicio_verificacion_sagrilaft,
     sagrilaft_habilitado,
 )
 from api.middleware.autenticacion import UsuarioPortalInterno, portal_interno
@@ -41,12 +40,10 @@ from api.schemas import (
     SolicitudReaperturaRevisionFirmado,
     SolicitudRechazo,
     SolicitudAuditoriaAlerta,
-    SagrilaftConsultaManual,
     SolicitudCancelarFirma,
 )
 from services.expedientes.expediente_service import ExpedienteService
 from services.firma.firma_service import FirmaService
-from services.formulario.verificacion_sagrilaft import ServicioVerificacionSagrilaft
 
 enrutador = APIRouter(
     prefix="/api/expedientes",
