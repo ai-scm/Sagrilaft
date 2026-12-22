@@ -1,6 +1,14 @@
 import { Construct } from 'constructs';
 import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 
+export const PAISES_PERMITIDOS = ['CO', 'PE', 'BR', 'MX', 'CL', 'AR', 'EC', 'US'] as const;
+
+export const RUTA_AVISOS_ZOHO_SIGN = '/api/webhooks/zoho-sign';
+
+export const LIMITE_SUBIDAS_DOCUMENTOS = 60;
+
+const CUERPO_DEMASIADAS_SUBIDAS = 'DemasiadasSubidas';
+
 export interface CortafuegosWebProps {
   /**
    * ARN del Application Load Balancer al cual se adjuntará el firewall web.
@@ -9,42 +17,57 @@ export interface CortafuegosWebProps {
 }
 
 /**
- * CortafuegosWeb: Implementa las defensas perimetrales esenciales para proteger 
+ * CortafuegosWeb: Implementa las defensas perimetrales esenciales para proteger
  * la aplicación SAGRILAFT de tráfico malicioso.
- * 
- * Principios SOLID: 
+ *
+ * Principios SOLID:
  * - Single Responsibility: Solo se encarga de definir y asociar reglas WAF.
- * Lenguaje Ubicuo: 
+ * Lenguaje Ubicuo:
  * - Se nombran las reglas y constructos reflejando la intención de negocio (ej. EntradasMaliciosasConocidas).
  */
 export class CortafuegosWeb extends Construct {
   constructor(scope: Construct, id: string, props: CortafuegosWebProps) {
     super(scope, id);
 
-    const noEsUploadDocumento = {
-      notStatement: {
-        statement: {
-          andStatement: {
-            statements: [
-              {
-                byteMatchStatement: {
-                  fieldToMatch: { method: {} },
-                  positionalConstraint: 'EXACTLY',
-                  searchString: 'POST',
-                  textTransformations: [{ priority: 0, type: 'NONE' }],
-                },
-              },
-              {
-                byteMatchStatement: {
-                  fieldToMatch: { uriPath: {} },
-                  positionalConstraint: 'ENDS_WITH',
-                  searchString: '/documentos',
-                  textTransformations: [{ priority: 0, type: 'NONE' }],
-                },
-              },
-            ],
+    const esPost = {
+      byteMatchStatement: {
+        fieldToMatch: { method: {} },
+        positionalConstraint: 'EXACTLY',
+        searchString: 'POST',
+        textTransformations: [{ priority: 0, type: 'NONE' }],
+      },
+    };
+
+    const esUploadDocumento = {
+      andStatement: {
+        statements: [
+          esPost,
+          {
+            byteMatchStatement: {
+              fieldToMatch: { uriPath: {} },
+              positionalConstraint: 'ENDS_WITH',
+              searchString: '/documentos',
+              textTransformations: [{ priority: 0, type: 'NONE' }],
+            },
           },
-        },
+        ],
+      },
+    };
+    const noEsUploadDocumento = { notStatement: { statement: esUploadDocumento } };
+
+    const esAvisoZohoSign = {
+      andStatement: {
+        statements: [
+          esPost,
+          {
+            byteMatchStatement: {
+              fieldToMatch: { uriPath: {} },
+              positionalConstraint: 'EXACTLY',
+              searchString: RUTA_AVISOS_ZOHO_SIGN,
+              textTransformations: [{ priority: 0, type: 'NONE' }],
+            },
+          },
+        ],
       },
     };
 
@@ -57,12 +80,38 @@ export class CortafuegosWeb extends Construct {
         metricName: 'SagrilaftCortafuegosGeneral',
         sampledRequestsEnabled: true,
       },
+      customResponseBodies: {
+        [CUERPO_DEMASIADAS_SUBIDAS]: {
+          contentType: 'APPLICATION_JSON',
+          content: JSON.stringify({ detail: 'Demasiadas solicitudes. Intente más tarde.' }),
+        },
+      },
       rules: [
+        // Regla 0: solo los países permitidos. Va primero: lo que viene de otro país se
+        // bloquea sin evaluar el resto. Única excepción: los avisos de Zoho Sign.
+        {
+          name: 'SoloPaisesPermitidos',
+          priority: 0,
+          action: { block: {} },
+          statement: {
+            andStatement: {
+              statements: [
+                { notStatement: { statement: { geoMatchStatement: { countryCodes: [...PAISES_PERMITIDOS] } } } },
+                { notStatement: { statement: esAvisoZohoSign } },
+              ],
+            },
+          },
+          visibilityConfig: {
+            cloudWatchMetricsEnabled: true,
+            metricName: 'SoloPaisesPermitidosMetrica',
+            sampledRequestsEnabled: true,
+          },
+        },
         // Regla 1: Core Rule Set (Protección contra vulnerabilidades comunes web como SQLi, XSS)
         {
           name: 'ProteccionVulnerabilidadesComunes',
           priority: 1,
-          overrideAction: { none: {} }, // 'none' significa que aplicamos la acción de la regla gestionada (Block)
+          overrideAction: { none: {} },
           statement: {
             managedRuleGroupStatement: {
               name: 'AWSManagedRulesCommonRuleSet',
@@ -70,9 +119,6 @@ export class CortafuegosWeb extends Construct {
               scopeDownStatement: noEsUploadDocumento,
               ruleActionOverrides: [
                 {
-                  // Los uploads multipart de documentos superan el umbral de
-                  // inspeccion de body del CommonRuleSet y WAF responde 403 antes
-                  // de llegar al backend. El limite real queda en FastAPI/nginx.
                   name: 'SizeRestrictions_BODY',
                   actionToUse: { count: {} },
                 },
@@ -104,20 +150,12 @@ export class CortafuegosWeb extends Construct {
           },
         },
         // Regla 3: Límite de tasa global por IP.
-        // Necesaria porque slowapi (rate limiting a nivel de aplicación) mantiene su
-        // contador en memoria de cada task de ECS: con 2+ tasks detrás del mismo ALB,
-        // un cliente que reparte peticiones entre tasks puede multiplicar su límite real.
-        // El WAF ve el tráfico agregado antes de repartirlo, así que aquí el límite es
-        // efectivamente global sin importar cuántas tasks estén corriendo.
         {
           name: 'LimiteTasaGlobalPorIp',
           priority: 3,
           action: { block: {} },
           statement: {
             rateBasedStatement: {
-              // 2000 peticiones / 5 min por IP (~6.7 req/s sostenido). Generoso para
-              // uso normal (formulario público + portal + polling), pero corta fuerza
-              // bruta y abuso volumétrico antes de llegar a los contenedores.
               limit: 2000,
               aggregateKeyType: 'IP',
               evaluationWindowSec: 300,
@@ -130,10 +168,6 @@ export class CortafuegosWeb extends Construct {
           },
         },
         // Regla 4: límite específico para la consola admin de Keycloak.
-        // Cubre la carga de la consola (/admin) y el POST de credenciales
-        // (/realms/master/login-actions/authenticate), que no empieza por /admin.
-        // Más estricto que el global (2000/5 min) porque es el único punto donde
-        // un atacante podría probar contraseñas contra un usuario administrador.
         {
           name: 'LimiteTasaAdminKeycloak',
           priority: 4,
@@ -170,6 +204,29 @@ export class CortafuegosWeb extends Construct {
           visibilityConfig: {
             cloudWatchMetricsEnabled: true,
             metricName: 'LimiteTasaAdminKeycloakMetrica',
+            sampledRequestsEnabled: true,
+          },
+        },
+        // Regla 5: límite de subidas de documentos por IP.
+        {
+          name: 'LimiteSubidasDocumentos',
+          priority: 5,
+          action: {
+            block: {
+              customResponse: { responseCode: 429, customResponseBodyKey: CUERPO_DEMASIADAS_SUBIDAS },
+            },
+          },
+          statement: {
+            rateBasedStatement: {
+              limit: LIMITE_SUBIDAS_DOCUMENTOS,
+              aggregateKeyType: 'IP',
+              evaluationWindowSec: 300,
+              scopeDownStatement: esUploadDocumento,
+            },
+          },
+          visibilityConfig: {
+            cloudWatchMetricsEnabled: true,
+            metricName: 'LimiteSubidasDocumentosMetrica',
             sampledRequestsEnabled: true,
           },
         },
