@@ -92,6 +92,36 @@ reset_entorno.sh
 # Los archivos de docs/ ya versionados siguen versionados (git ls-files docs).
 /docs/*
 !/docs/listas/
+# Arquitectura de la aplicación: dueña del acceso de las contrapartes (la enlazan la
+# arquitectura en AWS, la configuración y el README de pruebas).
+!/docs/arquitectura/
+/docs/arquitectura/*
+!/docs/arquitectura/ARQUITECTURA_CORE.md
+# Manuales de uso. Las capturas van nombradas una por una y sin datos reales: las que
+# tenían correos, nombres, NIT o cédulas se anonimizaron con recuadros sólidos (las
+# originales se guardan fuera del repositorio). Una captura nueva no entra sola.
+!/docs/manuales/
+/docs/manuales/*
+!/docs/manuales/MANUAL_USUARIO_CONTRAPARTE.md
+!/docs/manuales/MANUAL_USUARIO_PORTAL_INTERNO.md
+!/docs/manuales/contraparte/
+/docs/manuales/contraparte/*
+!/docs/manuales/contraparte/contraparte-01-login.png
+!/docs/manuales/contraparte/contraparte-02-progreso.png
+!/docs/manuales/contraparte/contraparte-03-documentos.png
+!/docs/manuales/contraparte/contraparte-04-basica.png
+!/docs/manuales/contraparte/contraparte-05-representante.png
+!/docs/manuales/contraparte/contraparte-06-guardado.png
+!/docs/manuales/contraparte/contraparte-07-correccion.png
+!/docs/manuales/contraparte/contraparte-08-radicar.png
+!/docs/manuales/portal-interno/
+/docs/manuales/portal-interno/*
+!/docs/manuales/portal-interno/interno-01-login.png
+!/docs/manuales/portal-interno/interno-02-crear-acceso.png
+!/docs/manuales/portal-interno/interno-03-lista-accesos.png
+!/docs/manuales/portal-interno/interno-04-formularios.png
+!/docs/manuales/portal-interno/interno-05-detalle-expediente.png
+!/docs/manuales/portal-interno/interno-06-botones-revision.png
 # De docs/produccion/ solo se suma el detalle técnico de costos (lo enlazan la
 # arquitectura y scripts/aws/README.md). Lo demás de esa carpeta sigue fuera.
 !/docs/produccion/

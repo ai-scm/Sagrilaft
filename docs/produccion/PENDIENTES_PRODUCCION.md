@@ -90,6 +90,30 @@ de guía.
 Los usuarios internos y sus roles ya están creados en el Keycloak de producción (revisado
 el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P21](#p21)).
 
+<a id="p22"></a>
+### P22 — Probar en staging el acceso nuevo de las contrapartes
+
+**Estado:** 🔴 Pendiente: el cambio está en la rama `fix/sesion-formulario`, sin desplegar. Bloqueada
+por [P23](#p23): sin ese permiso no se puede desplegar en staging.
+
+El formulario cambió su forma de entrar: llave de sesión en cookie, revisión de `Origin`,
+enlace del correo de un solo uso (`/#t=`) y aviso antes de que venza la sesión
+([cómo funciona](../arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes)).
+Las pruebas automáticas pasan en Chrome, Firefox y WebKit (el motor de Safari, también con
+pantalla de iPhone). Falta, en staging:
+
+1. **`FRONTEND_URL` real.** El rol del equipo no puede leer SSM. Quien pueda, ejecuta
+   `aws ssm get-parameter --region us-east-1 --name /sagrilaft/<ambiente>/config/FRONTEND_URL --query Parameter.Value`
+   para `staging` y `prod` (en la cuenta nueva: `/bld/stag/sagrilaft/api/frontend_url` y `/bld/prod/sagrilaft/api/frontend_url`).
+   Debe decir `https://<dominio del formulario>,https://<dominio del portal>`. Si no
+   coincide con la dirección con que se abre el formulario, nadie podrá ingresar.
+2. **Safari real (Mac y iPhone) y Edge**, que no se pudieron probar en el equipo de
+   desarrollo: ingresar con el enlace y comprobar que desaparece de la dirección; volver a
+   abrir el mismo enlace (debe pedir código y PIN); ingresar con código y PIN; subir un
+   documento; recargar la página (debe seguir adentro); pulsar «Salir»; enviar y descargar
+   el PDF.
+3. En los registros, que no aparezca `SECURITY event=ORIGIN_REJECTED` durante esas pruebas.
+
 <a id="p23"></a>
 ### P23 — Permisos para operar SAGRILAFT en la cuenta anterior (874641912777)
 

@@ -39,7 +39,6 @@ from services.formulario.analisis_service import (
 from services.formulario.documento_service import DocumentoService
 from services.formulario.exportacion_pdf import ExportadorFormularioPdf
 from services.formulario.serializacion import (
-    construir_snapshot_formulario,
     formulario_a_dict,
     snapshot_version_formulario,
 )
@@ -92,16 +91,6 @@ class FormularioService:
             )
 
     # ─── CRUD de formulario ───────────────────────────────────────────────────
-
-    def crear_borrador(self, datos: Dict[str, Any]) -> Dict[str, Any]:
-        formulario = self._repo.crear(datos)
-        return formulario_a_dict(formulario)
-
-    def obtener_por_codigo(self, codigo: str) -> Dict[str, Any]:
-        formulario = self._repo.obtener_por_codigo(codigo)
-        if not formulario:
-            raise FormularioNoEncontradoError(codigo)
-        return construir_snapshot_formulario(formulario)
 
     def actualizar(self, formulario_id: str, datos: Dict[str, Any]) -> Dict[str, Any]:
         formulario = self._buscar_formulario_o_error(formulario_id)
@@ -280,15 +269,13 @@ class FormularioService:
             for documento in self._documentos.documentos_sin_archivo(formulario_id)
         ]
 
-    def descargar_pdf_oficial(self, codigo_o_id: str) -> InfoDescarga:
-        formulario = self._repo.obtener_por_codigo(codigo_o_id) or self._repo.obtener_por_id(codigo_o_id)
-        if not formulario:
-            raise FormularioNoEncontradoError(codigo_o_id)
-            
+    def descargar_pdf_oficial(self, formulario_id: str) -> InfoDescarga:
+        """PDF oficial del formulario, buscado solo por su id (nunca por el código)."""
+        formulario = self._buscar_formulario_o_error(formulario_id)
         pdf = self._documentos.obtener_ultimo_formulario_pdf(formulario.id)
         if not pdf:
             from domain.excepciones import DocumentoNoEncontradoError
-            raise DocumentoNoEncontradoError(codigo_o_id, "PDF_OFICIAL")
+            raise DocumentoNoEncontradoError(formulario_id, "PDF_OFICIAL")
         return self._documentos.info_descarga(pdf)
 
     # ─── Pre-llenado con IA ───────────────────────────────────────────────────

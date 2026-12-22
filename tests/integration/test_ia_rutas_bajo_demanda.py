@@ -14,6 +14,7 @@ from main import app as aplicacion_sagrilaft
 from soporte.accesos import crear_acceso_manual
 from soporte.documentos import TIPO_DOCUMENTO_RUT, subir_documento
 
+
 pytestmark = pytest.mark.integration
 
 

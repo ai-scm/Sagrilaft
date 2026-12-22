@@ -250,6 +250,23 @@ def _construir_mensaje(
     return mensaje
 
 
+AVISO_ENLACE_ACCESO = (
+    "Este enlace sirve una sola vez. Después ingrese en el formulario con el código de "
+    "petición y el PIN de este correo."
+)
+AVISO_ENLACE_REINGRESO = (
+    "Este enlace sirve una sola vez. Después ingrese en el formulario con el código de "
+    "petición y el PIN que recibió cuando se creó su acceso."
+)
+
+
+def _aviso_html(texto: str) -> str:
+    return (
+        '<p style="text-align:center; font-size: 0.85em; color: #475569; margin: -12px 0 24px;">'
+        f"{texto}</p>"
+    )
+
+
 def _construir_cuerpo_texto(
     especificaciones: str,
     enlace: str | None,
@@ -262,7 +279,7 @@ def _construir_cuerpo_texto(
         seccion_campos = f"\nCampos que requieren corrección:\n{lineas}\n"
 
     seccion_enlace = (
-        f"\nAcceda aquí para realizar las correcciones:\n{enlace}\n"
+        f"\nAcceda aquí para realizar las correcciones:\n{enlace}\n{AVISO_ENLACE_REINGRESO}\n"
         if enlace
         else "\nPor favor acceda al portal para realizar las correcciones solicitadas.\n"
     )
@@ -298,7 +315,7 @@ def _construir_cuerpo_texto_actualizacion_reabierta(
         seccion_campos = f"\nCampos que requieren actualización:\n{lineas}\n"
 
     seccion_enlace = (
-        f"\nAcceda aquí para actualizar la información:\n{enlace}\n"
+        f"\nAcceda aquí para actualizar la información:\n{enlace}\n{AVISO_ENLACE_REINGRESO}\n"
         if enlace
         else "\nPor favor acceda al portal para actualizar la información solicitada.\n"
     )
@@ -366,7 +383,7 @@ def _construir_cuerpo_html_actualizacion_reabierta(
         f'<a href="{enlace}" '
         f'style="background:#0f766e; color:#fff; padding:12px 28px; border-radius:6px; '
         f'text-decoration:none; font-weight:700; font-size:0.95em;">'
-        f'Actualizar expediente</a></p>'
+        f'Actualizar expediente</a></p>' + _aviso_html(AVISO_ENLACE_REINGRESO)
         if enlace
         else '<p>Por favor acceda al portal para actualizar la información solicitada.</p>'
     )
@@ -404,7 +421,7 @@ def _construir_cuerpo_texto_acceso_creado(
         f"  Código de petición: {codigo_peticion}\n"
         f"  PIN de acceso:      {pin}\n"
         f"  Válido hasta:       {fecha_validez}\n\n"
-        f"Acceda aquí para iniciar el diligenciamiento:\n{enlace}\n\n"
+        f"Acceda aquí para iniciar el diligenciamiento:\n{enlace}\n{AVISO_ENLACE_ACCESO}\n\n"
         "Este PIN es de uso personal: no lo comparta con terceros. Si usted no "
         "solicitó este acceso, ignore este mensaje.\n\n"
         "Equipo SAGRILAFT"
@@ -442,6 +459,7 @@ def _construir_cuerpo_html_acceso_creado(
     <a href="{enlace}" style="background:#1d4ed8; color:#fff; padding:12px 28px; border-radius:6px; text-decoration:none; font-weight:700; font-size:0.95em;">
       Diligenciar formulario</a>
   </p>
+  {_aviso_html(AVISO_ENLACE_ACCESO)}
   <p style="background: #fef3c7; border-left: 4px solid #f59e0b; padding: 12px 16px; border-radius: 4px; font-size: 0.85em; color: #78350f;">
     Este PIN es de uso personal: no lo comparta con terceros. Si usted no solicitó este acceso, ignore este mensaje.
   </p>
@@ -477,7 +495,7 @@ def _construir_cuerpo_html(
         f'<a href="{enlace}" '
         f'style="background:#1d4ed8; color:#fff; padding:12px 28px; border-radius:6px; '
         f'text-decoration:none; font-weight:700; font-size:0.95em;">'
-        f'Acceder al formulario</a></p>'
+        f'Acceder al formulario</a></p>' + _aviso_html(AVISO_ENLACE_REINGRESO)
         if enlace
         else '<p>Por favor acceda al portal para realizar las correcciones solicitadas.</p>'
     )
