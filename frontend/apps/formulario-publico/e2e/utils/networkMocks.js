@@ -231,16 +231,6 @@ export async function setupNetworkMocks(page, options = {}) {
     }
   });
 
-  // ─── Listas de cautela ────────────────────────────────────────────────────
-  await page.route('**/listas-cautela/buscar', async route => {
-    if (route.request().method() === 'POST') {
-      await route.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify({ hallazgos: [] }) });
-    } else {
-      await route.continue();
-    }
-  });
-
   // ─── Upload de documento ──────────────────────────────────────────────────
   await page.route('**/formularios/*/documentos', async route => {
     if (route.request().method() === 'POST') {
