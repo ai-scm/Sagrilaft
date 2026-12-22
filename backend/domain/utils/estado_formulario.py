@@ -19,11 +19,6 @@ def normalizar_estado_formulario(estado: Any) -> Optional[str]:
     return str(estado)
 
 
-def es_estado_borrador(estado: Any) -> bool:
-    """True si el estado representa 'borrador' (soporta enum o string)."""
-    return normalizar_estado_formulario(estado) == EstadoFormulario.BORRADOR.value
-
-
 def es_estado_editable(estado: Any) -> bool:
     """True si la contraparte puede editar y reenviar el formulario.
 
