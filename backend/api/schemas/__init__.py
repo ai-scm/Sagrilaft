@@ -50,7 +50,7 @@ from .expedientes import (
     SolicitudAuditoriaAlerta,
     SolicitudCancelarFirma,
 )
-from .listas_cautela import BusquedaListaCautela, RespuestaListaCautela, ResultadoListaCautela
+from .listas_cautela import RespuestaListaCautela, ResultadoListaCautela
 from .validaciones import ValidacionResponse
 from .webhooks import ZohoWebhookPayload
 
@@ -100,7 +100,6 @@ __all__ = [
     "SolicitudAuditoriaAlerta",
     "SolicitudCancelarFirma",
     # Listas de cautela
-    "BusquedaListaCautela",
     "RespuestaListaCautela",
     "ResultadoListaCautela",
     # Validaciones
