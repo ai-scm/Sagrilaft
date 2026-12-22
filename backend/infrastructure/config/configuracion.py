@@ -143,6 +143,9 @@ class AWSConfig:
     access_key_id: str = field(default_factory=lambda: os.getenv("AWS_ACCESS_KEY_ID", ""))
     secret_access_key: str = field(default_factory=lambda: os.getenv("AWS_SECRET_ACCESS_KEY", ""))
     model_id: str = field(default_factory=lambda: os.getenv("BEDROCK_MODEL_ID", ""))
+    # Rol que el backend asume para llamar a Bedrock (cuenta nueva). Vacío: usa los
+    # permisos propios del backend (cuenta anterior y desarrollo local).
+    rol_arn: str = field(default_factory=lambda: os.getenv("BEDROCK_ROLE_ARN", ""))
     max_tokens: int = field(default_factory=lambda: _int_env("BEDROCK_MAX_TOKENS", 4096))
     temperature: float = field(default_factory=lambda: _float_env("BEDROCK_TEMPERATURE", 0.0))
     connect_timeout_segundos: int = field(

@@ -32,8 +32,9 @@ logger = logging.getLogger(__name__)
 def crear_extractor_ia(config: AppConfig) -> ExtractorBedrock:
     """Fábrica: crea el extractor IA Bedrock con la configuración proporcionada."""
     logger.info(
-        "Usando extractor Bedrock (región=%s, modelo=%s)",
+        "Usando extractor Bedrock (región=%s, modelo=%s, permisos=%s)",
         config.aws.region, config.aws.model_id,
+        "rol de Bedrock" if config.aws.rol_arn else "rol propio del backend",
     )
     return ExtractorBedrock(
         region=config.aws.region,
@@ -46,6 +47,7 @@ def crear_extractor_ia(config: AppConfig) -> ExtractorBedrock:
         max_paginas_pdf=config.aws.max_paginas_pdf,
         confianza_default=config.aws.confianza_default,
         max_caracteres_log_respuesta=config.aws.max_caracteres_log_respuesta,
+        rol_arn=config.aws.rol_arn,
     )
 
 

@@ -12,10 +12,13 @@ import json
 import logging
 import mimetypes
 import os
+import re
+import tempfile
 from typing import Any, Dict, Tuple
 
 import boto3
 from botocore.config import Config
+from botocore.session import get_session as crear_sesion_botocore
 from pypdf import PdfReader, PdfWriter
 
 from domain.contratos import ResultadoExtraccion
@@ -36,8 +39,50 @@ _MAX_PAGINAS_PDF_DEFAULT = 7
 _CONFIANZA_EXTRACCION_DEFAULT = 0.90
 _MAX_CARACTERES_LOG_RESPUESTA_DEFAULT = 800
 
+_PERFIL_ROL_BEDROCK = "sagrilaft-bedrock"
+_NOMBRE_SESION_ROL = "sagrilaft-backend"
+_DURACION_PERMISOS_ROL_SEGUNDOS = 3600
+_FORMATO_ARN_ROL = re.compile(r"^arn:aws:iam::\d{12}:role/[\w+=,.@/-]+$")
+
 _INDICE_PRIMER_BLOQUE_CONTENIDO = 0
 _METRICA_SIN_USO_REPORTADO = 0
+
+
+# ═══════════════════════════════════════════════════════════════
+# Permisos con el rol de Bedrock
+# ═══════════════════════════════════════════════════════════════
+
+def _sesion_con_rol(region: str, rol_arn: str) -> boto3.Session:
+    """
+    Sesión de AWS que llama a Bedrock con el rol indicado (BEDROCK_ROLE_ARN).
+
+    Usa la forma oficial de AWS: un perfil con role_arn y
+    credential_source = EcsContainer. El backend pide el rol con los permisos
+    de su contenedor y boto3 renueva solo los permisos temporales antes de que
+    venzan. Se piden la primera vez que se usan (no al arrancar), así una falla
+    de STS no impide arrancar: solo deja ese documento sin lectura con IA.
+
+    El perfil va en un archivo propio que solo lee esta sesión; los demás
+    clientes de AWS del backend (S3, SES, etc.) siguen con sus permisos.
+    """
+    if not _FORMATO_ARN_ROL.match(rol_arn):
+        raise ValueError(f"BEDROCK_ROLE_ARN no es el ARN de un rol de IAM: {rol_arn!r}")
+
+    ruta_config = os.path.join(tempfile.mkdtemp(prefix="sagrilaft-aws-"), "config")
+    with open(ruta_config, "w", encoding="utf-8") as archivo:
+        archivo.write(
+            f"[profile {_PERFIL_ROL_BEDROCK}]\n"
+            f"role_arn = {rol_arn}\n"
+            "credential_source = EcsContainer\n"
+            f"role_session_name = {_NOMBRE_SESION_ROL}\n"
+            f"duration_seconds = {_DURACION_PERMISOS_ROL_SEGUNDOS}\n"
+            f"region = {region}\n"
+            "sts_regional_endpoints = regional\n"
+        )
+
+    sesion_botocore = crear_sesion_botocore()
+    sesion_botocore.set_config_variable("config_file", ruta_config)
+    return boto3.Session(botocore_session=sesion_botocore, profile_name=_PERFIL_ROL_BEDROCK)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -70,6 +115,7 @@ class ExtractorBedrock:
         max_paginas_pdf: int = _MAX_PAGINAS_PDF_DEFAULT,
         confianza_default: float = _CONFIANZA_EXTRACCION_DEFAULT,
         max_caracteres_log_respuesta: int = _MAX_CARACTERES_LOG_RESPUESTA_DEFAULT,
+        rol_arn: str = "",
     ) -> None:
 
         configuracion_cliente = Config(
@@ -80,7 +126,8 @@ class ExtractorBedrock:
                 "mode": "standard"  # Maneja cuotas (429) y fallas transitorias de IA con backoff
             },
         )
-        self._cliente = boto3.client(
+        sesion = _sesion_con_rol(region, rol_arn) if rol_arn else boto3.Session()
+        self._cliente = sesion.client(
             "bedrock-runtime",
             region_name=region,
             config=configuracion_cliente,
