@@ -1,3 +1,4 @@
+import { Aws } from 'aws-cdk-lib';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 
@@ -15,6 +16,15 @@ export function componenteDeParametro(clave: string): 'api' | 'auth' {
 /** Nombre del espacio privado de Cloud Map donde el backend encuentra a Keycloak. */
 export function espacioPrivado(ambiente: string): string {
   return `${nombre(ambiente, 'ecs')}.local`;
+}
+
+/**
+ * Rol con el que el backend llama a Bedrock (`bld-prod-sagrilaft-bedrock`). Lo crea Cloud,
+ * no este stack: solo puede usar el modelo aprobado y solo lo puede asumir el rol del
+ * backend. El número de cuenta lo pone CloudFormation al desplegar.
+ */
+export function arnRolBedrock(ambiente: string): string {
+  return `arn:${Aws.PARTITION}:iam::${Aws.ACCOUNT_ID}:role/${nombre(ambiente, 'bedrock')}`;
 }
 
 export interface ConfigParametersProps {
@@ -58,6 +68,7 @@ export class ConfigParameters extends Construct {
       STORAGE_BACKEND: 's3',
       S3_BUCKET: props.s3BucketName,
       BEDROCK_MODEL_ID: props.bedrockModelId,
+      BEDROCK_ROLE_ARN: arnRolBedrock(props.ambiente),
       BEDROCK_MAX_TOKENS: '4096',
       BEDROCK_TEMPERATURE: '0.0',
       BEDROCK_CONNECT_TIMEOUT_SECONDS: '10',

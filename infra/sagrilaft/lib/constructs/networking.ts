@@ -84,7 +84,7 @@ export class Networking extends Construct {
 
     // Con NAT, las tareas ya llegan a las APIs de AWS por esa salida (cifrado TLS).
     // Los endpoints de interfaz cuestan 0,01 USD/h por endpoint y por zona
-    // (9 × 2 zonas ≈ 131 USD/mes por ambiente), así que solo se crean en una red
+    // (10 × 2 zonas ≈ 146 USD/mes por ambiente), así que solo se crean en una red
     // aislada, donde son la única ruta. Ver docs/produccion/ESTIMACION_COSTOS_AWS.md.
     if (usaEgressExterno) {
       return;
@@ -108,6 +108,8 @@ export class Networking extends Construct {
       ['SesApiEndpoint', ec2.InterfaceVpcEndpointAwsService.EMAIL],
       ['SesSmtpEndpoint', ec2.InterfaceVpcEndpointAwsService.EMAIL_SMTP],
       ['BedrockRuntimeEndpoint', new ec2.InterfaceVpcEndpointService(`com.amazonaws.${Stack.of(this).region}.bedrock-runtime`, 443)],
+      // El backend pide aquí el rol de Bedrock antes de llamar al modelo.
+      ['StsEndpoint', ec2.InterfaceVpcEndpointAwsService.STS],
     ].forEach(([id, service]) => {
       this.vpc.addInterfaceEndpoint(id as string, {
         service: service as ec2.IInterfaceVpcEndpointService,

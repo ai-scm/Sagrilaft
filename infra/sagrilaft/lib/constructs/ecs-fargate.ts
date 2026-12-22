@@ -14,7 +14,7 @@ import { Construct } from 'constructs';
 
 import { SAGRILAFT_DB_NAME } from '../deployment-constants';
 import { nombre, ruta, rutaAplicacion } from '../nomenclatura';
-import { espacioPrivado } from './config-parameters';
+import { arnRolBedrock, espacioPrivado } from './config-parameters';
 
 export interface EcsFargateProps {
   readonly ambiente: string;
@@ -473,6 +473,7 @@ export class EcsFargate extends Construct {
       STORAGE_BACKEND: this.ssmSecret('STORAGE_BACKEND', props, idPrefix),
       S3_BUCKET: this.ssmSecret('S3_BUCKET', props, idPrefix),
       BEDROCK_MODEL_ID: this.ssmSecret('BEDROCK_MODEL_ID', props, idPrefix),
+      BEDROCK_ROLE_ARN: this.ssmSecret('BEDROCK_ROLE_ARN', props, idPrefix),
       BEDROCK_MAX_TOKENS: this.ssmSecret('BEDROCK_MAX_TOKENS', props, idPrefix),
       BEDROCK_TEMPERATURE: this.ssmSecret('BEDROCK_TEMPERATURE', props, idPrefix),
       BEDROCK_CONNECT_TIMEOUT_SECONDS: this.ssmSecret('BEDROCK_CONNECT_TIMEOUT_SECONDS', props, idPrefix),
@@ -589,11 +590,14 @@ export class EcsFargate extends Construct {
       resources: [props.alertasTopic.topicArn],
     }));
 
+    // Bedrock solo a través del rol de Bedrock (lo crea Cloud, limitado al modelo aprobado).
+    // El backend no tiene permisos propios de Bedrock: si alguien entra al contenedor,
+    // no puede usar otros modelos.
     role.addToPolicy(new iam.PolicyStatement({
-      sid: 'Bedrock',
+      sid: 'AsumirRolBedrock',
       effect: iam.Effect.ALLOW,
-      actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
-      resources: ['*'],
+      actions: ['sts:AssumeRole'],
+      resources: [arnRolBedrock(props.ambiente)],
     }));
 
     role.addToPolicy(new iam.PolicyStatement({

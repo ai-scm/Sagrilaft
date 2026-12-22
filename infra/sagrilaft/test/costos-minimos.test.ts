@@ -46,10 +46,10 @@ for (const environment of ['staging', 'prod']) {
   });
 }
 
-test('sin NAT (red aislada) se mantienen los 9 endpoints de interfaz', () => {
+test('sin NAT (red aislada) se mantienen los 10 endpoints de interfaz', () => {
   const plantilla = synth({ environment: 'staging', habilitarNatEgress: 'false' });
   equal(recursos(plantilla, 'AWS::EC2::NatGateway').length, 0);
-  equal(endpoints(plantilla, 'Interface').length, 9);
+  equal(endpoints(plantilla, 'Interface').length, 10);
 });
 
 test('por defecto los servicios sin autoescalado corren con una copia fija', () => {
