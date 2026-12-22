@@ -250,6 +250,44 @@ compila los dos frontends. Faltan: pruebas contra PostgreSQL (las de persistenci
 listas se saltan), pruebas propias del portal interno y las de navegador (Playwright). Los comandos están en el
 [README del arnés](../../tests/integration/README.md).
 
+<a id="p20"></a>
+### P20 — Versiones firmadas anteriores al corregir
+
+**Estado:** 🟡 Decisión tomada, falta verificar retención en S3.
+
+Al corregir un formulario ya firmado, el PDF firmado anterior queda guardado en S3 pero
+sin referencia en el sistema (`ruta_documento_firmado` se sobrescribe con la nueva key).
+El portal muestra solo la última versión firmada; las anteriores quedan en S3 para
+auditoría. Falta verificar que ninguna regla de ciclo de vida de S3 las borre
+(revisar las políticas de retención del bucket de documentos en staging y producción).
+
+<a id="p27"></a>
+### P27 — Modelo de ramas y despliegue
+
+**Estado:** 🟡 Definido, pendiente de aplicar.
+
+Modelo acordado:
+
+- **Dos ramas permanentes:** `dev` (se despliega en staging) y `main` (se despliega en producción).
+- Cada arreglo o mejora va en su propia rama (`fix/...` o `feature/...`), entra a `dev`
+  con un PR y se borra de GitHub después de unirse.
+- Solo lo probado en staging pasa de `dev` a `main` con un PR.
+- Arreglos urgentes de producción: rama `hotfix/...` desde `main`, se une a `main` y
+  también a `dev`.
+- Mientras el despliegue sea a mano, antes de desplegar hay que confirmar la rama y que
+  no haya cambios sin guardar.
+- Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
+
+<a id="p28"></a>
+### P28 — Proteger `dev` y `main` en GitHub
+
+**Estado:** 🔴 Pendiente.
+
+Activar reglas de protección de ramas en GitHub para `dev` y `main`, de modo que nadie
+pueda hacer push directo: todo cambio debe entrar por PR y el CI debe pasar. Hoy hay un
+solo desarrollador, así que no se exige aprobación de otra persona; cuando haya más de
+uno, agregar al menos una aprobación.
+
 <a id="cierres"></a>
 ## 4. Cerrado
 
