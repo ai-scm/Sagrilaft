@@ -91,7 +91,8 @@ el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P2
 <a id="p22"></a>
 ### P22 — Probar en staging el acceso nuevo de las contrapartes
 
-**Estado:** 🔴 Pendiente: el cambio está en la rama `fix/sesion-formulario`, sin desplegar.
+**Estado:** 🔴 Pendiente: el cambio está en la rama `fix/sesion-formulario`, sin desplegar. Bloqueada
+por [P23](#p23): sin ese permiso no se puede desplegar en staging.
 
 El formulario cambió su forma de entrar: llave de sesión en cookie, revisión de `Origin`,
 enlace del correo de un solo uso (`/#t=`) y aviso antes de que venza la sesión
