@@ -29,8 +29,8 @@ export const ETIQUETA_PROYECTO = 'BLEND:ProjectId';
 export const ETIQUETA_ADMINISTRACION = 'ManagedBy';
 
 export const ADMINISTRADO_POR_CDK = 'cdk';
-/** Valor mientras no exista el código de SAGRILAFT en el Maestro de proyecto. */
-export const PROYECTO_PENDIENTE = 'PENDIENTE';
+/** Código de SAGRILAFT en el Maestro de proyecto (etiqueta BLEND:ProjectId, formato Pxxxx). */
+export const PROYECTO_BLEND = 'P2680';
 
 /**
  * Prioridad de la etiqueta Name. CDK le pone a la red un Name propio (la ruta interna

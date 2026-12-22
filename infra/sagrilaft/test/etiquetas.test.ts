@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { App, CfnResource, Stack, TagManager } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 
-import { COMPONENTES, PROYECTO_PENDIENTE } from '../lib/etiquetas';
+import { COMPONENTES, PROYECTO_BLEND } from '../lib/etiquetas';
 import { nombre, prefijo, ruta, rutaAplicacion, siglaAmbiente } from '../lib/nomenclatura';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
@@ -87,6 +87,11 @@ const TIPOS_COMPARTIDOS = [
   'AWS::IAM::Group',
 ];
 
+test('el código de proyecto es el del Maestro de proyecto, con el formato de la política (Pxxxx)', () => {
+  equal(PROYECTO_BLEND, 'P2680');
+  ok(/^P[0-9]{4}$/.test(PROYECTO_BLEND));
+});
+
 for (const environment of ['staging', 'prod']) {
   const { stack, recursos } = synth(environment);
   const { etiquetables, noEtiquetables } = clasificar(stack);
@@ -100,7 +105,7 @@ for (const environment of ['staging', 'prod']) {
       equal(t.Env, siglaAmbiente(environment), contexto);
       equal(t.Client, 'BLD', contexto);
       equal(t.App, 'SAGRILAFT', contexto);
-      equal(t['BLEND:ProjectId'], PROYECTO_PENDIENTE, contexto);
+      equal(t['BLEND:ProjectId'], PROYECTO_BLEND, contexto);
       equal(t.ManagedBy, 'cdk', contexto);
       ok((COMPONENTES as readonly string[]).includes(t.Component), contexto);
       ok(formatoNombre.test(t.Name), contexto);
@@ -264,7 +269,7 @@ for (const environment of ['staging', 'prod']) {
     equal(t.Env, siglaAmbiente(environment));
     equal(t.Client, 'BLD');
     equal(t.App, 'SAGRILAFT');
-    equal(t['BLEND:ProjectId'], PROYECTO_PENDIENTE);
+    equal(t['BLEND:ProjectId'], PROYECTO_BLEND);
     equal(t.ManagedBy, 'cdk');
   });
 

@@ -25,8 +25,7 @@ Modo por defecto: simulación (solo lee AWS y muestra qué haría).
 Para escribir: --apply --expected-account <cuenta>. En prod además --confirmo-prod.
 
 Ejemplo:
-  python3 scripts/aws/etiquetar_fuera_de_cdk.py --env prod --profile <perfil> \\
-    --proyecto <código del Maestro de proyecto>
+  python3 scripts/aws/etiquetar_fuera_de_cdk.py --env prod --profile <perfil>
 """
 
 from __future__ import annotations
@@ -49,7 +48,8 @@ from nomenclatura_blend import (  # noqa: E402
 
 REGION = "us-east-1"
 MARCA_CFN = "aws:cloudformation:stack-name"
-PROYECTO_PENDIENTE = "PENDIENTE"
+# Código de SAGRILAFT en el Maestro de proyecto: el mismo de infra/sagrilaft/lib/etiquetas.ts.
+PROYECTO_BLEND = "P2680"
 CLAVES = ("Name", "Env", "Client", "App", "Component", "BLEND:ProjectId", "ManagedBy")
 
 
@@ -164,8 +164,6 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--env", required=True, choices=sorted(SIGLAS_AMBIENTE))
     ap.add_argument("--profile", help="perfil de AWS CLI")
-    ap.add_argument("--proyecto", default=PROYECTO_PENDIENTE,
-                    help="código del proyecto en el Maestro de proyecto (etiqueta BLEND:ProjectId)")
     ap.add_argument("--apply", action="store_true", help="escribe las etiquetas (sin esto, simula)")
     ap.add_argument("--expected-account", help="obligatorio con --apply")
     ap.add_argument("--confirmo-prod", action="store_true", help="obligatorio con --apply en prod")
@@ -186,11 +184,9 @@ def main() -> int:
         print(f"Cuenta {cuenta} distinta de la esperada {args.expected_account}. No se hace nada.")
         return 2
 
-    recursos = [r for buscar in BUSQUEDAS for r in buscar(s, args.env, args.proyecto)]
+    recursos = [r for buscar in BUSQUEDAS for r in buscar(s, args.env, PROYECTO_BLEND)]
     modo = "APLICANDO" if args.apply else "SIMULACIÓN (no se escribe nada)"
     print(f"{modo} — cuenta {cuenta}, ambiente {args.env}, {len(recursos)} recursos encontrados\n")
-    if args.proyecto == PROYECTO_PENDIENTE:
-        print("Aviso: el código de proyecto sigue en PENDIENTE (use --proyecto cuando exista).\n")
 
     registro, pendientes = [], 0
     for r in recursos:

@@ -32,7 +32,7 @@ aws iam create-role --role-name SagrilaftGithubStaging \
   --assume-role-policy-document file://trust-policy.template.json \
   --tags Key=Name,Value=SagrilaftGithubStaging Key=Env,Value=STAG Key=Client,Value=BLD \
          Key=App,Value=SAGRILAFT Key=Component,Value=deploy \
-         Key=BLEND:ProjectId,Value=<código> Key=ManagedBy,Value=manual
+         Key=BLEND:ProjectId,Value=P2680 Key=ManagedBy,Value=manual
 aws iam put-role-policy --role-name SagrilaftGithubStaging \
   --policy-name PublicarImagenesStaging \
   --policy-document file://publicar-imagenes-policy.template.json

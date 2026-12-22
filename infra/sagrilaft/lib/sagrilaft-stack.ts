@@ -17,7 +17,7 @@ import { ObservabilidadAlarmas } from './constructs/observabilidad-alarmas';
 import { DashboardTecnico } from './constructs/dashboard-tecnico';
 import { DashboardNegocio } from './constructs/dashboard-negocio';
 import { DEFAULT_BEDROCK_MODEL_ID, SAGRILAFT_DB_NAME } from './deployment-constants';
-import { etiquetarComponente, etiquetarNumerado, etiquetarSistema, etiquetarUnico, PROYECTO_PENDIENTE } from './etiquetas';
+import { etiquetarComponente, etiquetarNumerado, etiquetarSistema, etiquetarUnico, PROYECTO_BLEND } from './etiquetas';
 import { componenteDeParametro } from './constructs/config-parameters';
 import { ruta } from './nomenclatura';
 
@@ -184,8 +184,7 @@ export class SagrilaftStack extends cdk.Stack {
       );
     }
     // Código del proyecto en el Maestro de proyecto (etiqueta BLEND:ProjectId de la política de Blend).
-    const proyectoBlend = String(this.node.tryGetContext('blendProjectId') ?? PROYECTO_PENDIENTE);
-    etiquetarSistema(this, ambiente, proyectoBlend);
+    etiquetarSistema(this, ambiente, PROYECTO_BLEND);
 
     // ── Constructs ─────────────────────────────────────────────────────────
     const networking = new Networking(this, 'Networking', { ambiente, habilitarNatEgress });

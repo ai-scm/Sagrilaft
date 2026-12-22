@@ -16,7 +16,7 @@ etiquetas viejas hasta que se retire ([ver al final](#cuenta-anterior)).
 | `Client` | `BLD` (Blend LATAM) | Saber a qué cliente se le carga el costo |
 | `App` | `SAGRILAFT` | Saber de qué aplicación es |
 | `Component` | Ver [Componentes](#componentes) | Saber qué parte del sistema es |
-| `BLEND:ProjectId` | Código del proyecto en el Maestro de proyecto | Asignar el costo al proyecto |
+| `BLEND:ProjectId` | `P2680`, el código de SAGRILAFT en el Maestro de proyecto | Asignar el costo al proyecto |
 | `ManagedBy` | `cdk`, `manual` o `autoescalado` | Saber quién lo crea y lo mantiene |
 
 - `Name`, `Env`, `Client` y `App` son las que exige la regla de Blend al crear un recurso.
@@ -24,9 +24,9 @@ etiquetas viejas hasta que se retire ([ver al final](#cuenta-anterior)).
   - `cdk`: el recurso está en el código, y un cambio hecho a mano se pierde en el
     siguiente despliegue.
   - `manual` y `autoescalado`: el recurso vive fuera del código.
-- **El código de proyecto todavía no existe:** se le pidió a Alejandra Ardila en
-  diciembre de 2026. Mientras tanto va `PENDIENTE`. Cuando llegue, se pasa al desplegar con
-  `-c blendProjectId=<código>`.
+- **El código de proyecto es `P2680`** (confirmado en diciembre de 2026). Está escrito en
+  `infra/sagrilaft/lib/etiquetas.ts` y en `scripts/aws/etiquetar_fuera_de_cdk.py`, y una
+  prueba revisa que los dos coincidan: no hay que pasarlo al desplegar.
 
 ## Nombres
 
@@ -140,10 +140,10 @@ escalado.
 
 ```bash
 # Ver qué haría (no escribe nada)
-python3 scripts/aws/etiquetar_fuera_de_cdk.py --env prod --profile <perfil> --proyecto <código>
+python3 scripts/aws/etiquetar_fuera_de_cdk.py --env prod --profile <perfil>
 
 # Aplicar (en prod además --confirmo-prod)
-python3 scripts/aws/etiquetar_fuera_de_cdk.py --env prod --profile <perfil> --proyecto <código> \
+python3 scripts/aws/etiquetar_fuera_de_cdk.py --env prod --profile <perfil> \
   --apply --expected-account <número de la cuenta nueva>
 ```
 
@@ -162,7 +162,7 @@ aws rds create-db-snapshot \
   --db-snapshot-identifier bld-prod-sagrilaft-db-<AAAAMMDD> \
   --tags Key=Name,Value=bld-prod-sagrilaft-db-<AAAAMMDD> \
          Key=Env,Value=PROD Key=Client,Value=BLD Key=App,Value=SAGRILAFT \
-         Key=Component,Value=db Key=BLEND:ProjectId,Value=<código> \
+         Key=Component,Value=db Key=BLEND:ProjectId,Value=P2680 \
          Key=ManagedBy,Value=manual Key=Motivo,Value="<por qué se toma>"
 ```
 
