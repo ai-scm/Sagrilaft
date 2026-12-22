@@ -80,6 +80,7 @@ Cualquiera puede verlas en el navegador: nunca deben llevar secretos.
 | Variable | Para qué sirve | ¿Obligatoria? |
 |---|---|---|
 | `BEDROCK_MODEL_ID` | Modelo que lee los documentos. Vacía: la IA se apaga y solo queda un aviso en el registro | Sí en AWS (CDK no despliega sin ella). No en local |
+| `BEDROCK_ROLE_ARN` | Rol que el backend asume para llamar a Bedrock ([por qué](../../arquitectura/DOCUMENTACION_ARQUITECTURA.md#rol-bedrock)). Vacía: usa los permisos propios del backend. Si no tiene forma de ARN de rol, el backend no arranca | La pone CDK en AWS. No en local |
 | `BEDROCK_MAX_TOKENS`, `BEDROCK_TEMPERATURE`, `BEDROCK_CONNECT_TIMEOUT_SECONDS`, `BEDROCK_READ_TIMEOUT_SECONDS`, `BEDROCK_MAX_ATTEMPTS`, `BEDROCK_PDF_MAX_PAGES`, `BEDROCK_DEFAULT_CONFIDENCE`, `BEDROCK_RESPONSE_LOG_CHARS` | Largo de la respuesta, tiempos de espera, reintentos, páginas que se envían y cuánto se guarda en el registro | No. Sus valores están en [Configuración en AWS](MATRIZ_AWS_CONFIG.md#ia-bedrock) |
 
 | `IA_RUTAS_BAJO_DEMANDA` | Enciende 3 rutas de IA que ninguna pantalla usa: prellenar un documento, prellenar todos y validar el formulario contra sus documentos. Apagada (`false`), responden 404 | No. Apagada por defecto, y no va en las plantillas ni en CDK mientras siga así |

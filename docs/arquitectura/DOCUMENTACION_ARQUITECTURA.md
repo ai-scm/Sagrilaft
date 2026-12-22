@@ -145,13 +145,31 @@ cinco servicios tienen activada la consola remota (ECS Exec; verificado en produ
 | Rol | Puede |
 |---|---|
 | Ejecución (común) | Descargar imágenes, escribir registros y leer los secretos y parámetros que necesita al arrancar |
-| Backend (y la tarea de migración, que usa el mismo rol) | Leer y escribir en el bucket, leer sus secretos y parámetros, enviar correos (SES), publicar en SNS, usar Bedrock y escribir métricas |
+| Backend (y la tarea de migración, que usa el mismo rol) | Leer y escribir en el bucket, leer sus secretos y parámetros, enviar correos (SES), publicar en SNS, escribir métricas y asumir el rol de Bedrock |
 | Trabajador de listas | Solo leer y escribir los informes de listas (`listas/custodia/` del bucket) |
 | Formulario y portal | Leer su configuración |
 | Keycloak | Leer su configuración, la contraseña de la base y el secreto de administrador |
 
-Bedrock y SES usan permisos sin restringir a un recurso concreto porque esos
-servicios no lo permiten bien; el resto se limita a los recursos de SAGRILAFT.
+SES usa permisos sin restringir a un recurso concreto porque ese servicio no lo permite
+bien; el resto se limita a los recursos de SAGRILAFT.
+
+<a id="rol-bedrock"></a>
+### Rol de Bedrock
+
+El backend no tiene permisos propios de Bedrock. Para leer un documento con IA asume el rol
+`bld-<ambiente>-sagrilaft-bedrock`, que solo puede usar el modelo aprobado (Amazon Nova Pro,
+`bedrock:InvokeModel`). Así lo pidió Seguridad: si alguien entra al contenedor, no puede
+usar otros modelos.
+
+- **Lo crea Cloud, no CDK.** El stack solo da al backend permiso de asumir ese rol (y
+  ningún otro) y le pasa su dirección en `BEDROCK_ROLE_ARN`. El rol debe existir antes del
+  primer despliegue: sin él, los documentos se suben igual pero sin lectura con IA.
+- **Cómo lo usa el backend:** con un perfil de AWS (`role_arn` y
+  `credential_source = EcsContainer`) que solo lee la conexión con Bedrock. boto3 pide el
+  rol la primera vez que hace falta y renueva los permisos solo, cada hora. Las demás
+  conexiones (S3, SES, etc.) siguen con el rol del backend.
+- **Sin `BEDROCK_ROLE_ARN`** (desarrollo local y la copia de la cuenta anterior), el backend
+  usa sus propios permisos, como antes.
 
 ## Cómo llega una versión nueva
 

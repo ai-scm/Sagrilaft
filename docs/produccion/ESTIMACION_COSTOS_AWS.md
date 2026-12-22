@@ -98,10 +98,11 @@ Resumen de lo que determina el costo. La arquitectura completa está en
 - **Red:**
   - Las tareas ECS están en subredes privadas y salen por el NAT Gateway. Por ahí van
     Zoho Sign, Tusdatos y las APIs de AWS (ECR, CloudWatch Logs, Secrets Manager, SSM,
-    ECS Exec, SES por API y por SMTP, y Bedrock), con TLS.
+    ECS Exec, SES por API y por SMTP, STS y Bedrock), con TLS.
   - S3 va por un endpoint gateway gratuito, que no pasa por el NAT ni se cobra por GB.
-  - Los 9 endpoints de interfaz solo se crean si un ambiente se despliega sin NAT
-    (`habilitarNatEgress=false`). En ese caso son la única ruta hacia AWS.
+  - Los 10 endpoints de interfaz solo se crean si un ambiente se despliega sin NAT
+    (`habilitarNatEgress=false`). En ese caso son la única ruta hacia AWS, unos 146 USD al
+    mes. El décimo es STS, por donde el backend pide el rol de Bedrock.
   - Cada ambiente tiene su propia VPC y su propio NAT; no se comparten. Las dos VPC
     usan el mismo rango `10.0.0.0/16`, así que tampoco se podrían conectar entre sí.
   - Código: [networking.ts](../../infra/sagrilaft/lib/constructs/networking.ts).

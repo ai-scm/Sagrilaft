@@ -67,6 +67,7 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 | Parámetro | Para qué sirve | Valor |
 |---|---|---|
 | `BEDROCK_MODEL_ID` | Modelo que lee los documentos | `amazon.nova-pro-v1:0` en los dos ambientes (decidido el 2026-10-20) |
+| `BEDROCK_ROLE_ARN` | Rol que el backend asume para llamar al modelo ([rol de Bedrock](../../arquitectura/DOCUMENTACION_ARQUITECTURA.md#rol-bedrock)) | `bld-<ambiente>-sagrilaft-bedrock` de la misma cuenta; lo arma CDK y el rol lo crea Cloud |
 | `BEDROCK_MAX_TOKENS` | Largo máximo de la respuesta | `4096` |
 | `BEDROCK_TEMPERATURE` | Variación de la respuesta (0 = siempre igual) | `0.0` |
 | `BEDROCK_CONNECT_TIMEOUT_SECONDS` / `BEDROCK_READ_TIMEOUT_SECONDS` | Tiempos de espera | `10` / `90` |

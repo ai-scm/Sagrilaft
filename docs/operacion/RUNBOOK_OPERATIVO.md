@@ -124,6 +124,12 @@ que si vuelve a aparecer es una regresión: revisar `key_borrador()` en
 Si la contraparte ve «Demasiadas solicitudes», es el límite de 60 subidas por minuto
 (ver [IP real](#ip-real) si le pasa a mucha gente a la vez).
 
+Si los documentos se suben pero ninguno trae los campos sugeridos por la IA, buscar en
+los registros del backend `AssumeRole` o `AccessDenied`: el backend no pudo asumir el
+[rol de Bedrock](../arquitectura/DOCUMENTACION_ARQUITECTURA.md#rol-bedrock). Revisar que
+el rol exista, que confíe en el rol del backend (`bld-<ambiente>-sagrilaft-api`) y que
+permita el modelo de `BEDROCK_MODEL_ID`. El rol lo administra Cloud.
+
 <a id="ecs"></a>
 ## 4. Un despliegue no termina o se revierte
 
