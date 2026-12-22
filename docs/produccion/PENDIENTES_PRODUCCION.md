@@ -10,6 +10,8 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 Revisado el 2026-12-04. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
 fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
 ([qué puede hacer el rol](configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+Los permisos de la cuenta anterior están pedidos a Cloud ([P23](#p23)); los de la cuenta nueva van en
+[P24](#p24) y el despliegue desde GitHub, en [P25](#p25).
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.
@@ -87,6 +89,85 @@ de guía.
 
 Los usuarios internos y sus roles ya están creados en el Keycloak de producción (revisado
 el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P21](#p21)).
+
+<a id="p23"></a>
+### P23 — Permisos para operar SAGRILAFT en la cuenta anterior (874641912777)
+
+**Estado:** 🟡 Esperando a Cloud: ticket #209683, enviado el 2026-12-22 y asignado a Cloud. El
+complemento del DNS se envió el mismo día, como respuesta al ticket.
+
+Con el permission set actual (`PS-PowerUserAccess`) solo se pueden listar los servicios de ECS
+(revisado el 2026-12-22). No se puede desplegar, encender ni apagar staging o producción, ni ver
+su configuración, logs, base, balanceador o firewall.
+
+**Qué se pidió:** un permission set nuevo para SAGRILAFT (por ejemplo, `PS-SAGRILAFT-Deploy`), con
+dos políticas administradas, una de lectura y otra de escritura, limitadas a los recursos de
+SAGRILAFT de staging y producción. Es temporal: mientras SAGRILAFT siga en esa cuenta. Cubre CDK y
+sus roles, las imágenes, los servicios, la base de datos y su actualización, los secretos, el
+candado del despliegue, las etiquetas, los logs, el balanceador y el firewall. Las políticas se
+guardan fuera del repositorio, en la carpeta de tickets del equipo.
+
+**Complemento:** una tercera política para editar en la zona `ia.blend360.com`, que se queda en esa
+cuenta, solo los registros de las 3 direcciones de producción y los de validación de su
+certificado. Sirve para validar el certificado HTTPS de la cuenta nueva y, el día del cambio,
+apuntar las direcciones al balanceador nuevo o devolverlas si algo falla. La firma de correo
+(DKIM) sigue a cargo de Cloud.
+
+**Qué desbloquea:** comparar la copia de la cuenta anterior con el staging real, encender staging y
+desplegar las ramas terminadas para probarlas (entre ellas, el acceso nuevo de las contrapartes de
+`fix/sesion-formulario`); y operar la producción de esa cuenta si hace falta antes de retirarla.
+
+**Para cerrarla:** repetir las consultas de prueba y confirmar que ya no se niega nada.
+
+<a id="p24"></a>
+### P24 — Permisos para alojar producción en la cuenta nueva (BLD - PROD - Apps Internal)
+
+**Estado:** 🔴 Pendiente: pedido en borrador. Se envía cuando todo quede probado en la cuenta
+anterior ([P23](#p23)).
+
+**Qué pide:**
+- Un permission set de despliegue (`PS-SAGRILAFT-Deploy`), con dos políticas limitadas a
+  `bld-prod-sagrilaft-*`, para desplegar con CDK y operar producción. Lo que CDK puede crear,
+  cambiar o borrar lo limitan las tres políticas del rol de ejecución de CDK, que Cloud pone al
+  preparar la cuenta.
+- Un acceso de solo lectura aparte, que no puede abrir los documentos de las contrapartes ni leer
+  los secretos.
+- Lo que solo puede hacer Cloud, una vez: preparar la cuenta para CDK, crear los permission sets,
+  crear el usuario SMTP limitado al remitente de SAGRILAFT, sacar el correo del modo de prueba y
+  anotar en la zona los 3 registros de la firma de correo (DKIM).
+- El rol `bld-prod-sagrilaft-bedrock`, con permiso solo para Amazon Nova Pro
+  (`amazon.nova-pro-v1:0`, `bedrock:InvokeModel`), que solo puede usar el rol del backend.
+
+**Lo que hacemos nosotros:** pedir el certificado de las 3 direcciones y registrar el dominio en el
+correo, con el permission set de despliegue; anotar los registros del certificado y, el día del
+cambio, apuntar las direcciones, con el permiso del complemento de [P23](#p23).
+
+El pedido va con las políticas ya validadas y los comandos listos para Cloud (carpeta de tickets
+del equipo). Antes de enviarlo falta el volumen diario de correos, que pide AWS para sacar el
+correo del modo de prueba.
+
+**Qué desbloquea:** el primer despliegue en la cuenta nueva. El backend ya sabe usar el rol de
+Bedrock (rama `feature/rol-bedrock`, sin unir): pide el rol con la variable `BEDROCK_ROLE_ARN` y ya
+no tiene permisos propios de Bedrock.
+
+**Ojo:** el rol `bld-prod-sagrilaft-bedrock` debe existir antes del primer despliegue en la cuenta
+nueva. Sin él, los documentos se suben igual pero sin lectura con IA.
+
+<a id="p25"></a>
+### P25 — Desplegar desde GitHub Actions
+
+**Estado:** 🔴 Pendiente: depende de [P24](#p24).
+
+Seguridad pidió que en la cuenta nueva el despliegue lo haga una identidad exclusiva desde GitHub
+Actions. Mientras ese flujo no exista, se despliega a mano con el permission set de [P24](#p24).
+Hoy el CI solo corre pruebas y no entra a AWS ([P11](#p11)).
+
+**Qué falta:** crear el flujo de despliegue en GitHub Actions (subir las imágenes, actualizar la
+base y desplegar con CDK en la cuenta nueva) y pedir a Cloud su identidad en un ticket aparte,
+preferiblemente un rol con OIDC de GitHub, sin llaves guardadas. El flujo solo corre a mano o al
+unir a `main`.
+
+**Para cerrarla:** un despliegue completo en la cuenta nueva hecho desde GitHub Actions.
 
 ## 2. Operación
 
@@ -249,6 +330,18 @@ El CI corre las pruebas del backend, del formulario público y de infraestructur
 compila los dos frontends. Faltan: pruebas contra PostgreSQL (las de persistencia de
 listas se saltan), pruebas propias del portal interno y las de navegador (Playwright). Los comandos están en el
 [README del arnés](../../tests/integration/README.md).
+
+<a id="p26"></a>
+### P26 — Unir a `dev` la limpieza de la verificación SAGRILAFT vieja
+
+**Estado:** 🔴 Pendiente: rama `fix/codigo-muerto-sagrilaft` (un commit), con copia en GitHub,
+sin unir.
+
+Quita la verificación SAGRILAFT vieja, que ya no usa nadie: su servicio, la dependencia que
+lo entregaba y lo que quedaba de ella en la ruta y los esquemas de expedientes. No cambia nada
+de lo que ve el usuario.
+
+**Para cerrarla:** unirla a `dev` con `merge --no-ff`, con las pruebas en verde.
 
 <a id="cierres"></a>
 ## 4. Cerrado
