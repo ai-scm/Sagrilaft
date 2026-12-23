@@ -3,3 +3,9 @@
 cd3575baa5383913401fb971d32f2e7cb735d780:tests/persistencia_listas/test_administracion_f55.py:generic-api-key:37
 cd3575baa5383913401fb971d32f2e7cb735d780:tests/persistencia_listas/test_ofac_busqueda_f66.py:generic-api-key:82
 cd3575baa5383913401fb971d32f2e7cb735d780:tests/persistencia_listas/test_ofac_archivos.py:generic-api-key:82
+ea4fd72a01ed8f15d7f79b0c0025d27e4cef9bc8:tests/integration/test_acceso_manual_credenciales_invalidas.py:generic-api-key:32
+26d85ff44f78479433a1eb0bd4a6a672de53398b:tests/contracts/test_listas_cautela_fuente_unica.py:generic-api-key:35
+26d85ff44f78479433a1eb0bd4a6a672de53398b:tests/unit/test_crear_storage.py:generic-api-key:42
+d67bed41027500550d5585feff4cc590153441a2:tests/integration/test_acceso_manual_credenciales_invalidas.py:generic-api-key:32
+223c8de8b0733a1811fafd5c2206c47db3d7d4c6:tests/contracts/test_listas_cautela_fuente_unica.py:generic-api-key:35
+223c8de8b0733a1811fafd5c2206c47db3d7d4c6:tests/unit/test_crear_storage.py:generic-api-key:42
