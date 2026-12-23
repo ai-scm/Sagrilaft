@@ -279,6 +279,9 @@ def _booleano_listas(nombre: str) -> bool:
     return valor == "true"
 
 
+PROVEEDOR_DESHABILITADO = "deshabilitado"
+
+
 @dataclass(frozen=True)
 class SagrilaftListasConfig:
     """Selector único v2 con compatibilidad explícita para el circuito heredado."""

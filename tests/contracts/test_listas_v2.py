@@ -343,8 +343,3 @@ def test_dos_selectores_equivalentes_son_validos(monkeypatch):
     assert c.escenario == "parcial_v1"
 
 
-def test_archivos_no_llega_al_dummy_heredado():
-    from infrastructure.servicios_externos.sagrilaft.fabrica import obtener_consultor_listas
-    from infrastructure.servicios_externos.sagrilaft.deshabilitado import ConsultorListasCautelaDeshabilitado
-    c = SagrilaftListasConfig(implementacion="archivos")
-    assert isinstance(obtener_consultor_listas(c), ConsultorListasCautelaDeshabilitado)

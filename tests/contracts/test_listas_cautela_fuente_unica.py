@@ -5,24 +5,14 @@ Verifica que la configuración del proveedor de listas de cautela
 quedaría corriendo en modo simulado ("dummy"). Staging puede usar dummy mientras
 la API real no esté disponible.
 
-Contexto: antes, `infrastructure/servicios_externos/sagrilaft/fabrica.py` leía
-estas variables directamente con `os.getenv`, fuera de `load_config()` — un
-despliegue sin las variables cableadas en la infraestructura caía en "dummy"
-sin ningún error.
+Contexto: antes, la fábrica del circuito v1 leía estas variables directamente
+con `os.getenv`, fuera de `load_config()` — un despliegue sin las variables
+cableadas en la infraestructura caía en "dummy" sin ningún error.
 """
 
 import pytest
 
-from infrastructure.config.configuracion import AppConfig, SagrilaftListasConfig, load_config
-from infrastructure.servicios_externos.sagrilaft.fabrica import (
-    PROVEEDOR_DESHABILITADO,
-    PROVEEDOR_DUMMY,
-    PROVEEDOR_SAGRILAFT,
-    obtener_consultor_listas,
-)
-from infrastructure.servicios_externos.sagrilaft.dummy import ConsultorListasCautelaDummy
-from infrastructure.servicios_externos.sagrilaft.real import ConsultorListasCautelaAPI
-from infrastructure.servicios_externos.sagrilaft.deshabilitado import ConsultorListasCautelaDeshabilitado
+from infrastructure.config.configuracion import AppConfig, PROVEEDOR_DESHABILITADO, SagrilaftListasConfig, load_config
 from api.dependencies import sagrilaft_habilitado
 from api.routers.expedientes import disponibilidad_sagrilaft
 from api.schemas import DisponibilidadSagrilaft
@@ -36,29 +26,6 @@ def _preparar_env_base(monkeypatch, entorno: str) -> None:
     monkeypatch.setenv("S3_BUCKET", "bucket-de-prueba")
     monkeypatch.setenv("FRONTEND_URL", "https://forms.test")
     monkeypatch.setenv("PORTAL_INTERNO_URL", "https://portal.test")
-
-
-# ─── obtener_consultor_listas: ahora recibe config por DI, sin os.getenv ─────
-
-def test_obtener_consultor_listas_dummy_por_defecto():
-    config = SagrilaftListasConfig(proveedor="dummy", api_url="", api_key="")
-    assert isinstance(obtener_consultor_listas(config), ConsultorListasCautelaDummy)
-
-
-def test_obtener_consultor_listas_deshabilitado():
-    config = SagrilaftListasConfig(proveedor="deshabilitado", api_url="", api_key="")
-    assert isinstance(obtener_consultor_listas(config), ConsultorListasCautelaDeshabilitado)
-
-
-def test_obtener_consultor_listas_sagrilaft_usa_config_inyectada():
-    config = SagrilaftListasConfig(
-        proveedor="sagrilaft",
-        api_url="https://api.tusdatos.co",
-        api_key="usuario:clave",
-    )
-    consultor = obtener_consultor_listas(config)
-    assert isinstance(consultor, ConsultorListasCautelaAPI)
-    assert consultor._url_base == "https://api.tusdatos.co"
 
 
 # ─── load_config(): fail-fast en producción/staging ──────────────────────────
@@ -82,7 +49,6 @@ def test_load_config_mantiene_produccion_deshabilitada(monkeypatch):
     monkeypatch.setenv("PROVEEDOR_LISTAS_CAUTELA", "deshabilitado")
     cfg = load_config()
     assert sagrilaft_habilitado(cfg) is False
-    assert isinstance(obtener_consultor_listas(cfg.listas_cautela), ConsultorListasCautelaDeshabilitado)
 
 
 def test_load_config_rechaza_externo_sin_credenciales_de_tusdatos_en_staging(monkeypatch):
@@ -126,8 +92,7 @@ def test_load_config_permite_dummy_en_development(monkeypatch):
 # ─── sagrilaft_habilitado: el flag sale solo de AppConfig ─────────────────
 #
 # GET /api/expedientes/sagrilaft/disponibilidad lo informa como dato.
-# Se prueba llamando las funciones directamente (sin resolver los `Depends`),
-# igual que se hace arriba con `obtener_consultor_listas`.
+# Se prueba llamando las funciones directamente (sin resolver los `Depends`).
 
 def _config_con_proveedor(proveedor: str) -> AppConfig:
     return AppConfig(listas_cautela=SagrilaftListasConfig(proveedor=proveedor, api_url="", api_key=""))
@@ -135,8 +100,8 @@ def _config_con_proveedor(proveedor: str) -> AppConfig:
 
 def test_sagrilaft_habilitado_es_false_solo_para_deshabilitado():
     assert sagrilaft_habilitado(_config_con_proveedor(PROVEEDOR_DESHABILITADO)) is False
-    assert sagrilaft_habilitado(_config_con_proveedor(PROVEEDOR_DUMMY)) is True
-    assert sagrilaft_habilitado(_config_con_proveedor(PROVEEDOR_SAGRILAFT)) is True
+    assert sagrilaft_habilitado(_config_con_proveedor("dummy")) is True
+    assert sagrilaft_habilitado(_config_con_proveedor("sagrilaft")) is True
 
 
 def test_disponibilidad_sagrilaft_reporta_deshabilitado():
