@@ -298,12 +298,76 @@ Modelo acordado:
   no haya cambios sin guardar.
 - Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
 
-**Dependencia entre ramas de limpieza** (unir a `dev` en este orden):
+**Ramas limpias que reemplazan a las contaminadas con Blend** (2026-12-23):
 
-1. `fix/codigo-muerto-sagrilaft` (base)
-2. `fix/quitar-cadena-consultor-v1` ← depende de 1
-3. `fix/quitar-funciones-listas-v1` (independiente, sale de `dev`)
-4. `fix/quitar-servicio-listas-v1` ← depende de 3
+Las ramas `fix/sesion-formulario`, `feature/copia-cuenta-anterior` y
+`feature/cortafuegos-paises-cuenta-anterior` contenían commits de
+`feature/nomenclatura-blend` (nombres, etiquetas y tags de Blend) que romperían la
+infraestructura de la cuenta anterior. Se separaron en 4 ramas limpias, sin Blend:
+
+| Rama limpia | Qué tiene | Reemplaza a |
+|---|---|---|
+| `fix/confirmacion-limpieza-datos` (C) | Confirmación antes de limpiar datos fuera de staging | Parte de `fix/sesion-formulario` |
+| `fix/apagar-rutas-ia-sin-uso` (B) | Apagar rutas de IA sin pantalla | Parte de `fix/sesion-formulario` |
+| `feature/infra-cuenta-anterior-limpia` (A) | Copia de infra + scripts + doc de transición + cortafuegos de la copia | `feature/copia-cuenta-anterior` y `feature/cortafuegos-paises-cuenta-anterior` |
+| `fix/sesion-formulario-limpia` (D) | 13 commits de seguridad del formulario (llave de sesión, cookie, CSP, cabeceras, enlace de un solo uso, PDF temporal, docs) | `fix/sesion-formulario` |
+
+Las ramas originales (`fix/sesion-formulario`, `feature/copia-cuenta-anterior`,
+`feature/cortafuegos-paises-cuenta-anterior`) quedan de respaldo hasta probar las nuevas
+en staging.
+
+`tmp/integracion-cuenta-vieja` no se une a `dev`: es una rama temporal de trabajo.
+
+**Pendiente de decisión:** el correo `legalcol@blend360.com` como destino de respuestas
+(`SMTP_REPLY_TO`) queda en espera de la decisión del usuario. Hoy `dev` tiene
+`legal@blend360.com`.
+
+**Orden de unión a `dev`** (después de cada unión, desplegar staging con la copia
+`infra/sagrilaft-cuenta-anterior` y probar antes de seguir con la siguiente):
+
+La copia genera la misma infraestructura que la carpeta original (`infra/sagrilaft`),
+con dos diferencias:
+
+- **Cortafuegos por países y límite de subidas de archivos**: reglas nuevas en el
+  cortafuegos web (WAF) que solo permite tráfico de ciertos países y frena las subidas
+  excesivas. Es lo que se quiere probar.
+- **Dirección de respuesta de los correos** (`SMTP_REPLY_TO`): hoy los correos de staging
+  responden a no-reply porque ese dato no llega a las tareas. Con la copia, las respuestas
+  irán a `legal@blend360.com`. La producción de la cuenta vieja no se toca y sigue como
+  está.
+
+**Antes del primer despliegue con la copia**, correr la comparación (`cdk diff`) con
+credenciales reales de la cuenta vieja y confirmar que no reemplaza ni borra recursos
+existentes. Los pasos están en
+[TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md#origen-de-la-copia).
+
+1. `docs/pendientes-cuentas` — documentación
+2. `docs/pendientes-modelo-ramas` — documentación (las dos tocan
+   `PENDIENTES_PRODUCCION.md`: al unir la segunda habrá conflicto en ese archivo)
+3. `feature/infra-cuenta-anterior-limpia` (A) — va primero porque trae la copia de
+   infraestructura y los scripts con los que se despliega staging de la cuenta vieja, y el
+   cortafuegos por países que se quiere probar. También debe estar en `dev` antes de
+   `feature/nomenclatura-blend`: cuando esa rama cambie los nombres en la carpeta original,
+   la copia será la única forma de desplegar staging en la cuenta vieja
+4. `fix/codigo-muerto-sagrilaft` (base de las de limpieza)
+5. `fix/quitar-cadena-consultor-v1` ← depende de 4
+6. `fix/quitar-funciones-listas-v1` (independiente, sale de `dev`)
+7. `fix/quitar-servicio-listas-v1` ← depende de 6
+8. `fix/confirmacion-limpieza-datos` (C) — independiente
+9. `fix/apagar-rutas-ia-sin-uso` (B) — independiente
+10. `fix/sesion-formulario-limpia` (D) — independiente, pero ver nota B+D abajo
+11. Las demás ramas `fix/` de limpieza — independientes entre sí
+
+**Conflicto entre B y D:** las dos tocan las rutas del formulario (`formulario.py` y
+`validacion.py`) y la prueba de las rutas de IA. Al unir la segunda (la que sea) habrá
+conflicto en esos archivos. Si D va primero, al unir B la prueba de rutas de IA deberá
+incluir la llave de sesión en las rutas apagadas. Si B va primero, al unir D hay que
+agregar la protección de IA a las rutas que D protege con sesión.
+
+**B y C ya están en `feature/nomenclatura-blend`:** los commits originales de B y C
+siguen dentro de esa rama. Cuando se una para la cuenta nueva, habrá conflicto con lo que
+ya esté en `dev` por las ramas limpias. Resolver tomando la versión de `dev` (que ya
+tiene los cambios limpios).
 
 <a id="cierres"></a>
 ## 4. Cerrado
