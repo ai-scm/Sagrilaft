@@ -298,8 +298,12 @@ Modelo acordado:
   no haya cambios sin guardar.
 - Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
 
-**Dependencia entre ramas de limpieza:** `fix/quitar-servicio-listas-v1` depende de
-`fix/quitar-funciones-listas-v1`. Deben unirse a `dev` en ese orden.
+**Dependencia entre ramas de limpieza** (unir a `dev` en este orden):
+
+1. `fix/codigo-muerto-sagrilaft` (base)
+2. `fix/quitar-cadena-consultor-v1` ← depende de 1
+3. `fix/quitar-funciones-listas-v1` (independiente, sale de `dev`)
+4. `fix/quitar-servicio-listas-v1` ← depende de 3
 
 <a id="cierres"></a>
 ## 4. Cerrado

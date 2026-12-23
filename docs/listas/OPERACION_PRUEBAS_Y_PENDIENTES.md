@@ -522,5 +522,4 @@ El secreto `sagrilaft_listas_cautela_credentials` (`SAGRILAFT_API_KEY`) y
 | DEP-01 | Avisos de Pydantic (`Field` con argumentos extra, `config` de clase) |
 | DEP-02 | `datetime.utcnow()` en el dummy retirado |
 | DEP-03 | Avisos de Uvicorn y `websockets.legacy` |
-| — | `servicios_externos/sagrilaft/deshabilitado.py` usa `ErrorConsultaListas` sin importarlo: `descargar_pdf` lanza `NameError` (código retirado) |
-| — | Retirar el circuito anterior: `domain/puertos/consultor_listas_cautela.py`, `servicios_externos/sagrilaft/`, `ServicioVerificacionSagrilaft`, `proveedores_simulados.py` y la ruta `/api/expedientes/sagrilaft/disponibilidad`. `ListaCautelaService` se borra en `fix/quitar-servicio-listas-v1`, pendiente de unir; orden de ramas en [P27](../produccion/PENDIENTES_PRODUCCION.md#p27) |
+| — | Retirar lo que queda del circuito anterior: `proveedores_simulados.py`, `proveedor_lista_cautela.py` y la ruta `/api/expedientes/sagrilaft/disponibilidad`. `servicios_externos/sagrilaft/` y `consultor_listas_cautela.py` se borran en `fix/quitar-cadena-consultor-v1`; `ListaCautelaService` en `fix/quitar-servicio-listas-v1`; `ServicioVerificacionSagrilaft` en `fix/codigo-muerto-sagrilaft`. Todas pendientes de unir; orden en [P27](../produccion/PENDIENTES_PRODUCCION.md#p27) |
