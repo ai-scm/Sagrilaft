@@ -10,17 +10,19 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 Revisado el 2026-12-22. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
 fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
 ([qué puede hacer el rol](configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+Los permisos de la cuenta anterior están concedidos ([P23](#p23)); los de la cuenta nueva van en
+[P24](#p24) y el pipeline de despliegue, en [P25](#p25).
 
-**Plan de despliegue (2026-12-22).** Hay 10 ramas listas con cambios de seguridad, correos
-y limpieza de código. Cuando Cloud responda el ticket #209683 y devuelva los permisos:
+**Plan de despliegue (2026-12-23).** Hay 10 ramas listas con cambios de seguridad, correos
+y limpieza de código. Los permisos de la cuenta anterior ya están concedidos ([P23](#p23)):
 unir a `dev` con PRs → desplegar en staging desde `dev` → probar → si todo funciona, pasar
 `dev` a `main` con un PR y desplegar en producción (cuenta 874641912777). Las 3 ramas de
 la cuenta nueva (nomenclatura Blend, firewall por países y rol de Bedrock) quedan aparte
 hasta que la cuenta 703552289794 esté lista.
 
-**Bloqueantes (2026-12-22):**
-- **Ticket #209683** (permisos en la cuenta 874): enviado a Cloud, sin respuesta. Sin esto
-  no se puede desplegar en staging ni en producción.
+**Bloqueantes (2026-12-23):**
+- **Ticket #209683** (permisos en la cuenta 874): concedido el 2026-12-23, lectura probada,
+  falta probar el despliegue en staging ([P23](#p23)).
 - **Zoho Sign sin créditos** ([P05](#p05)): las firmas están en modo de prueba desde el
   2026-11-25. En staging funciona, pero en producción los documentos salen con marca de
   agua y sin validez legal.
@@ -109,6 +111,71 @@ de guía.
 
 Los usuarios internos y sus roles ya están creados en el Keycloak de producción (revisado
 el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P21](#p21)).
+
+<a id="p23"></a>
+### P23 — Permisos para operar SAGRILAFT en la cuenta anterior (874641912777)
+
+**Estado:** 🟡 Concedido el 2026-12-23. La lectura se probó sin error; la escritura se
+prueba al desplegar staging.
+
+Cloud creó el permission set `PS-SAGRILAFT-Deploy` con dos políticas (lectura y escritura)
+y el complemento de DNS, ticket #209683. La lectura se probó sin error
+(foto en la carpeta de tickets, `foto_estado_2026-12-23.md`).
+
+**Para cerrarla:** desplegar staging con este permission set y confirmar que el despliegue
+completo funciona.
+
+<a id="p24"></a>
+### P24 — Permisos para alojar producción en la cuenta nueva (BLD - PROD - Apps Internal)
+
+**Estado:** 🔴 Pendiente: pedido en borrador. Se envía cuando todo quede probado en la cuenta
+anterior ([P23](#p23)).
+
+**Qué pide:**
+- Un acceso de solo lectura para mi usuario, que no puede abrir los documentos de las
+  contrapartes ni leer los secretos.
+- Los roles de despliegue de CodePipeline y CodeBuild, con los permisos de lectura y
+  escritura probados en PS-SAGRILAFT-Deploy como base, limitados a
+  `bld-prod-sagrilaft-*`. Lo que CDK puede crear, cambiar o borrar lo limitan las tres
+  políticas del rol de ejecución de CDK, que Cloud pone al preparar la cuenta.
+- La primera instalación del pipeline (permiso temporal para mi usuario o que la haga
+  Cloud directamente).
+- El rol `bld-prod-sagrilaft-bedrock`, con permiso solo para Amazon Nova Pro
+  (`amazon.nova-pro-v1:0`, `bedrock:InvokeModel`), que solo puede usar el rol del
+  backend.
+
+**Lo que hacemos nosotros:** pedir el certificado de las 3 direcciones y, el día del
+cambio, apuntar las direcciones, con el permiso del complemento de [P23](#p23).
+
+El pedido va con las políticas ya validadas y los comandos listos para Cloud (carpeta de
+tickets del equipo).
+
+**Qué desbloquea:** el primer despliegue en la cuenta nueva. El backend ya sabe usar el
+rol de Bedrock (rama `feature/rol-bedrock`, sin unir): pide el rol con la variable
+`BEDROCK_ROLE_ARN` y ya no tiene permisos propios de Bedrock.
+
+**Ojo:** el rol `bld-prod-sagrilaft-bedrock` debe existir antes del primer despliegue en
+la cuenta nueva. Sin él, los documentos se suben igual pero sin lectura con IA.
+
+<a id="p25"></a>
+### P25 — Pipeline de despliegue con CodePipeline
+
+**Estado:** 🔴 Pendiente: depende de [P24](#p24).
+
+En la cuenta nueva el despliegue lo hace AWS CodePipeline con CodeBuild. El código sigue
+en GitHub y lo lee una conexión (CodeStar Connections) aprobada por un administrador de
+GitHub. El pipeline solo despliega producción, con aprobación manual antes de ejecutar.
+En la cuenta nueva no se despliega nada hasta que exista el pipeline, salvo la primera
+instalación ([P24](#p24)).
+
+Hoy el CI solo corre pruebas y no entra a AWS ([P11](#p11)).
+
+**Qué falta:** crear el pipeline en la cuenta nueva (CodePipeline + CodeBuild + la
+conexión a GitHub), con los permisos de [P24](#p24). La primera instalación necesita un
+permiso temporal o que la haga Cloud.
+
+**Para cerrarla:** un despliegue completo en la cuenta nueva hecho desde el pipeline, con
+aprobación manual.
 
 ## 2. Operación
 
@@ -286,6 +353,18 @@ sin referencia en el sistema (`ruta_documento_firmado` se sobrescribe con la nue
 El portal muestra solo la última versión firmada; las anteriores quedan en S3 para
 auditoría. Falta verificar que ninguna regla de ciclo de vida de S3 las borre
 (revisar las políticas de retención del bucket de documentos en staging y producción).
+
+<a id="p26"></a>
+### P26 — Unir a `dev` la limpieza de la verificación SAGRILAFT vieja
+
+**Estado:** 🔴 Pendiente: rama `fix/codigo-muerto-sagrilaft` (un commit), con copia en GitHub,
+sin unir.
+
+Quita la verificación SAGRILAFT vieja, que ya no usa nadie: su servicio, la dependencia que
+lo entregaba y lo que quedaba de ella en la ruta y los esquemas de expedientes. No cambia nada
+de lo que ve el usuario.
+
+**Para cerrarla:** unirla a `dev` con `merge --no-ff`, con las pruebas en verde.
 
 <a id="p27"></a>
 ### P27 — Modelo de ramas y despliegue
