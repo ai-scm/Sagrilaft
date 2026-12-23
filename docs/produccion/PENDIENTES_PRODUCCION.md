@@ -7,11 +7,33 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 - Cómo se hace algo: [guía de despliegue](despliegue/GUIA_DESPLIEGUE_LOCAL.md) o [runbook](../operacion/RUNBOOK_OPERATIVO.md).
 - Valores de configuración: [Configuración en AWS](configuracion/MATRIZ_AWS_CONFIG.md).
 
-Revisado el 2026-12-04. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
+Revisado el 2026-12-22. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
 fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
 ([qué puede hacer el rol](configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 Los permisos de la cuenta anterior están concedidos ([P23](#p23)); los de la cuenta nueva van en
 [P24](#p24) y el pipeline de despliegue, en [P25](#p25).
+
+**Plan de despliegue (2026-12-23).** Hay 10 ramas listas con cambios de seguridad, correos
+y limpieza de código. Los permisos de la cuenta anterior ya están concedidos ([P23](#p23)):
+unir a `dev` con PRs → desplegar en staging desde `dev` → probar → si todo funciona, pasar
+`dev` a `main` con un PR y desplegar en producción (cuenta 874641912777). Las 3 ramas de
+la cuenta nueva (nomenclatura Blend, firewall por países y rol de Bedrock) quedan aparte
+hasta que la cuenta 703552289794 esté lista.
+
+**Bloqueantes (2026-12-23):**
+- **Ticket #209683** (permisos en la cuenta 874): concedido el 2026-12-23, lectura probada,
+  falta probar el despliegue en staging ([P23](#p23)).
+- **Zoho Sign sin créditos** ([P05](#p05)): las firmas están en modo de prueba desde el
+  2026-11-25. En staging funciona, pero en producción los documentos salen con marca de
+  agua y sin validez legal.
+- **Ticket de la cuenta nueva**: borrador listo, sin enviar. El CI/CD pasa a AWS
+  CodePipeline en la cuenta nueva. Esperando respuesta de Andrés sobre el primer montaje
+  del pipeline.
+- **Ticket de correos (cuenta nueva, aparte)**: sin crear. Para que la producción en la
+  cuenta nueva pueda enviar correos hay que pedir: usuario SMTP
+  (`bld-prod-sagrilaft-smtp`), sacar SES del modo de prueba (falta el volumen diario de
+  correos), permiso de SES para el rol de CodeBuild (`ses:CreateEmailIdentity`) y los 3
+  registros DKIM en la zona `ia.blend360.com` de la cuenta 874641912777.
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.
@@ -213,11 +235,15 @@ quiere publicar en staging desde GitHub, hay un rol propio preparado, limitado a
 <a id="p12"></a>
 ### P12 — Proteger las ramas `dev` y `main`
 
-**Estado:** 🔴 Sin protección (verificado el 2026-12-04: `branches/main/protection` responde 404, no hay rulesets, la rama por defecto sigue siendo `main` y el borrado automático de ramas está apagado). `dev` existe desde el 2026-11-24.
+**Estado:** 🔴 Sin protección (verificado el 2026-12-04: `branches/main/protection` responde
+404, no hay rulesets, la rama por defecto sigue siendo `main` y el borrado automático de
+ramas está apagado). `dev` existe desde el 2026-11-24.
 
 Un administrador del repositorio debe proteger las dos ramas del
-[flujo](despliegue/GUIA_DESPLIEGUE_LOCAL.md#ramas): exigir PR, al menos una revisión y las
-cuatro revisiones del CI en verde. Se puede hacer en *Settings → Branches* o con:
+[flujo](despliegue/GUIA_DESPLIEGUE_LOCAL.md#ramas): todo cambio entra por PR y el CI debe
+pasar. Hoy hay un solo desarrollador, así que no se exige aprobación de otra persona;
+cuando haya más de uno, agregar al menos una aprobación. Se puede hacer en
+*Settings → Branches* o con:
 
 ```bash
 for rama in dev main; do
@@ -228,7 +254,7 @@ gh api -X PUT repos/ai-scm/Sagrilaft/branches/$rama/protection --input - <<'JSON
     "contexts": ["Secretos (gitleaks)", "Backend", "Frontend", "Infraestructura"]
   },
   "enforce_admins": true,
-  "required_pull_request_reviews": { "required_approving_review_count": 1 },
+  "required_pull_request_reviews": null,
   "restrictions": null
 }
 JSON
@@ -317,6 +343,17 @@ compila los dos frontends. Faltan: pruebas contra PostgreSQL (las de persistenci
 listas se saltan), pruebas propias del portal interno y las de navegador (Playwright). Los comandos están en el
 [README del arnés](../../tests/integration/README.md).
 
+<a id="p20"></a>
+### P20 — Versiones firmadas anteriores al corregir
+
+**Estado:** 🟡 Decisión tomada, falta verificar retención en S3.
+
+Al corregir un formulario ya firmado, el PDF firmado anterior queda guardado en S3 pero
+sin referencia en el sistema (`ruta_documento_firmado` se sobrescribe con la nueva key).
+El portal muestra solo la última versión firmada; las anteriores quedan en S3 para
+auditoría. Falta verificar que ninguna regla de ciclo de vida de S3 las borre
+(revisar las políticas de retención del bucket de documentos en staging y producción).
+
 <a id="p26"></a>
 ### P26 — Unir a `dev` la limpieza de la verificación SAGRILAFT vieja
 
@@ -328,6 +365,107 @@ lo entregaba y lo que quedaba de ella en la ruta y los esquemas de expedientes. 
 de lo que ve el usuario.
 
 **Para cerrarla:** unirla a `dev` con `merge --no-ff`, con las pruebas en verde.
+
+<a id="p27"></a>
+### P27 — Modelo de ramas y despliegue
+
+**Estado:** 🟡 Definido, pendiente de aplicar.
+
+Modelo acordado:
+
+- **Dos ramas permanentes:** `dev` (se despliega en staging) y `main` (se despliega en producción).
+- Cada arreglo o mejora va en su propia rama (`fix/...` o `feature/...`), entra a `dev`
+  con un PR y se borra de GitHub después de unirse.
+- Solo lo probado en staging pasa de `dev` a `main` con un PR.
+- Arreglos urgentes de producción: rama `hotfix/...` desde `main`, se une a `main` y
+  también a `dev`.
+- Mientras el despliegue sea a mano, antes de desplegar hay que confirmar la rama y que
+  no haya cambios sin guardar.
+- Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
+
+**Ramas limpias que reemplazan a las contaminadas con Blend** (2026-12-23):
+
+Las ramas `fix/sesion-formulario`, `feature/copia-cuenta-anterior` y
+`feature/cortafuegos-paises-cuenta-anterior` contenían commits de
+`feature/nomenclatura-blend` (nombres, etiquetas y tags de Blend) que romperían la
+infraestructura de la cuenta anterior. Se separaron en 4 ramas limpias, sin Blend:
+
+| Rama limpia | Qué tiene | Reemplaza a |
+|---|---|---|
+| `fix/confirmacion-limpieza-datos` (C) | Confirmación antes de limpiar datos fuera de staging | Parte de `fix/sesion-formulario` |
+| `fix/apagar-rutas-ia-sin-uso` (B) | Apagar rutas de IA sin pantalla | Parte de `fix/sesion-formulario` |
+| `feature/infra-cuenta-anterior-limpia` (A) | Copia de infra + scripts + doc de transición + cortafuegos de la copia | `feature/copia-cuenta-anterior` y `feature/cortafuegos-paises-cuenta-anterior` |
+| `fix/sesion-formulario-limpia` (D) | 13 commits de seguridad del formulario (llave de sesión, cookie, CSP, cabeceras, enlace de un solo uso, PDF temporal, docs) | `fix/sesion-formulario` |
+
+Las ramas originales (`fix/sesion-formulario`, `feature/copia-cuenta-anterior`,
+`feature/cortafuegos-paises-cuenta-anterior`) quedan de respaldo hasta probar las nuevas
+en staging.
+
+`tmp/integracion-cuenta-vieja` no se une a `dev`: es una rama temporal de trabajo.
+
+**Pendiente de decisión: a dónde llegan las respuestas a los correos del sistema.**
+Hoy, cuando alguien le da "Responder" a un correo del sistema, la respuesta va a
+no-reply (`no-reply-sagrilaft@ia.blend360.com`) porque el dato de respuesta no llega a
+las tareas. La copia (rama A) corrige eso y manda las respuestas a
+`legal@blend360.com`. La rama de Blend (`feature/nomenclatura-blend`, commit 9304289)
+las cambia a `legalcol@blend360.com`. La decisión entre las dos direcciones es del
+usuario y está pendiente.
+
+**Orden de unión a `dev`** (después de cada unión, desplegar staging con la copia
+`infra/sagrilaft-cuenta-anterior` y probar antes de seguir con la siguiente):
+
+La copia genera la misma infraestructura que la carpeta original (`infra/sagrilaft`),
+con dos diferencias:
+
+- **Cortafuegos por países y límite de subidas de archivos**: reglas nuevas en el
+  cortafuegos web (WAF) que solo permite tráfico de ciertos países y frena las subidas
+  excesivas. Es lo que se quiere probar.
+- **Dirección de respuesta de los correos** (`SMTP_REPLY_TO`): hoy los correos de staging
+  responden a no-reply porque ese dato no llega a las tareas. Con la copia, las respuestas
+  irán a `legal@blend360.com`. La producción de la cuenta vieja no se toca y sigue como
+  está.
+
+**Antes del primer despliegue con la copia**, correr la comparación (`cdk diff`) con
+credenciales reales de la cuenta vieja y confirmar que no reemplaza ni borra recursos
+existentes. Los pasos están en
+[TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md#origen-de-la-copia).
+
+1. `docs/pendientes-cuentas` — documentación
+2. `docs/pendientes-modelo-ramas` — documentación (las dos tocan
+   `PENDIENTES_PRODUCCION.md`: al unir la segunda habrá conflicto en ese archivo)
+3. `feature/infra-cuenta-anterior-limpia` (A) — va primero porque trae la copia de
+   infraestructura y los scripts con los que se despliega staging de la cuenta vieja, y el
+   cortafuegos por países que se quiere probar. También debe estar en `dev` antes de
+   `feature/nomenclatura-blend`: cuando esa rama cambie los nombres en la carpeta original,
+   la copia será la única forma de desplegar staging en la cuenta vieja
+4. `fix/codigo-muerto-sagrilaft` (base de las de limpieza)
+5. `fix/quitar-cadena-consultor-v1` ← depende de 4
+6. `fix/quitar-funciones-listas-v1` (independiente, sale de `dev`)
+7. `fix/quitar-servicio-listas-v1` ← depende de 6
+8. `fix/confirmacion-limpieza-datos` (C) — independiente
+9. `fix/apagar-rutas-ia-sin-uso` (B) — independiente
+10. `fix/sesion-formulario-limpia` (D) — independiente, pero ver nota B+D abajo
+11. Las demás ramas `fix/` de limpieza — independientes entre sí
+
+**Conflicto entre B y D:** las dos tocan las rutas del formulario (`formulario.py` y
+`validacion.py`) y la prueba de las rutas de IA. Al unir la segunda (la que sea) habrá
+conflicto en esos archivos. Si D va primero, al unir B la prueba de rutas de IA deberá
+incluir la llave de sesión en las rutas apagadas. Si B va primero, al unir D hay que
+agregar la protección de IA a las rutas que D protege con sesión.
+
+**B y C ya están en `feature/nomenclatura-blend`:** los commits originales de B y C
+siguen dentro de esa rama. Cuando se una para la cuenta nueva, habrá conflicto con lo que
+ya esté en `dev` por las ramas limpias. Resolver tomando la versión de `dev` (que ya
+tiene los cambios limpios).
+
+**El candado `eb9d340` solo va con `feature/nomenclatura-blend`:** ese commit hace que la
+infraestructura original (`infra/sagrilaft`) rechace la cuenta vieja (874641912777). Es
+una protección para cuando producción esté en la cuenta nueva. Nunca se une a `dev`
+directamente: si se uniera hoy, nadie podría desplegar producción en la cuenta vieja.
+
+**Pruebas en staging después de cada unión:** probar en Safari (Mac y iPhone), Edge y
+Chrome con la dirección real de staging. Al terminar las pruebas, apagar staging para no
+acumular costos.
 
 <a id="cierres"></a>
 ## 4. Cerrado
