@@ -24,8 +24,14 @@ hasta que la cuenta 703552289794 esté lista.
 - **Zoho Sign sin créditos** ([P05](#p05)): las firmas están en modo de prueba desde el
   2026-11-25. En staging funciona, pero en producción los documentos salen con marca de
   agua y sin validez legal.
-- **Ticket de la cuenta nueva**: borrador listo, sin enviar. Falta el volumen diario de
-  correos para salir del sandbox de SES.
+- **Ticket de la cuenta nueva**: borrador listo, sin enviar. El CI/CD pasa a AWS
+  CodePipeline en la cuenta nueva. Esperando respuesta de Andrés sobre el primer montaje
+  del pipeline.
+- **Ticket de correos (cuenta nueva, aparte)**: sin crear. Para que la producción en la
+  cuenta nueva pueda enviar correos hay que pedir: usuario SMTP
+  (`bld-prod-sagrilaft-smtp`), sacar SES del modo de prueba (falta el volumen diario de
+  correos), permiso de SES para el rol de CodeBuild (`ses:CreateEmailIdentity`) y los 3
+  registros DKIM en la zona `ia.blend360.com` de la cuenta 874641912777.
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.
