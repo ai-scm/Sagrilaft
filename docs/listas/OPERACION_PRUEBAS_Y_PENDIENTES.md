@@ -466,7 +466,8 @@ Con `externo` y el secreto vacío, el backend no arranca.
 
 **Sigue pendiente:**
 
-- Copia y restauración coordinada de SQL y custodia. Procedimiento **propuesto**, nunca ensayado:
+- Copia y restauración coordinada de SQL y custodia ([P10](../produccion/PENDIENTES_PRODUCCION.md#p10)).
+  Procedimiento **propuesto**, nunca ensayado:
   1. Detener admisiones y trabajos del módulo; identificar operaciones en curso y anotar
      la revisión de Alembic y el punto de corte de la copia SQL.
   2. Copiar la base y un manifiesto de todos los objetos referenciados (originales,
@@ -487,7 +488,8 @@ Con `externo` y el secreto vacío, el backend no arranca.
 
 ### Antes de producción
 
-- Pasar Tusdatos al servicio real: [TUSDATOS.md, «Activar en producción»](TUSDATOS.md#activar-en-producción).
+- Pasar Tusdatos al servicio real ([P15](../produccion/PENDIENTES_PRODUCCION.md#p15);
+  pasos en [TUSDATOS.md, «Activar en producción»](TUSDATOS.md#activar-en-producción)).
 - Políticas operativas aprobadas: frecuencia de comprobación y vigencia (P02,
   **propuesto**), umbrales de anomalías (P04, **propuesto**), retención y purga,
   enmascaramiento de datos por rol, responsables (titular y suplente) y auditoría
@@ -521,4 +523,4 @@ El secreto `sagrilaft_listas_cautela_credentials` (`SAGRILAFT_API_KEY`) y
 | DEP-02 | `datetime.utcnow()` en el dummy retirado |
 | DEP-03 | Avisos de Uvicorn y `websockets.legacy` |
 | — | `servicios_externos/sagrilaft/deshabilitado.py` usa `ErrorConsultaListas` sin importarlo: `descargar_pdf` lanza `NameError` (código retirado) |
-| — | Retirar el circuito anterior: `domain/puertos/consultor_listas_cautela.py`, `servicios_externos/sagrilaft/`, `ServicioVerificacionSagrilaft`, `ListaCautelaService`, `proveedores_simulados.py` y la ruta `/api/expedientes/sagrilaft/disponibilidad` |
+| — | Retirar el circuito anterior: `domain/puertos/consultor_listas_cautela.py`, `servicios_externos/sagrilaft/`, `ServicioVerificacionSagrilaft`, `proveedores_simulados.py` y la ruta `/api/expedientes/sagrilaft/disponibilidad`. `ListaCautelaService` se borra en `fix/quitar-servicio-listas-v1`, pendiente de unir; orden de ramas en [P27](../produccion/PENDIENTES_PRODUCCION.md#p27) |
