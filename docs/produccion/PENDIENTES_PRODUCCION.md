@@ -298,6 +298,9 @@ Modelo acordado:
   no haya cambios sin guardar.
 - Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
 
+**Dependencia entre ramas de limpieza:** `fix/quitar-servicio-listas-v1` depende de
+`fix/quitar-funciones-listas-v1`. Deben unirse a `dev` en ese orden.
+
 <a id="cierres"></a>
 ## 4. Cerrado
 
