@@ -11,13 +11,8 @@ Nota: este módulo NO contiene lógica de negocio; solo composición.
 from __future__ import annotations
 
 import logging
-from typing import List, Optional
-
 from infrastructure.config.configuracion import AppConfig
 from infrastructure.ia.bedrock_extractor import ExtractorBedrock
-from domain.puertos.proveedor_lista_cautela import ProveedorListaCautelaImp
-from services.listas.proveedores_simulados import PROVEEDORES_SIMULADOS
-from services.listas.servicio_listas_cautela import ListaCautelaService
 from services.validacion.orquestador import OrquestadorValidacionDocumentos
 from services.validacion.validadores.camara_comercio import ValidadorCamaraComercio
 from services.validacion.validadores.cedula import ValidadorCedula
@@ -115,15 +110,3 @@ def crear_alertas_portal(config: AppConfig):
     # Fallback: ninguno configurado
     logger.info("Alertas al portal deshabilitadas (SES y SNS no configurados).")
     return None
-
-
-def crear_servicio_listas_cautela(
-    proveedores: Optional[List[ProveedorListaCautelaImp]] = None,
-) -> ListaCautelaService:
-    """
-    Construye el servicio de listas de cautela con los proveedores disponibles.
-
-    En este proyecto los proveedores son simulados por defecto; en producción
-    se reemplazan por implementaciones reales.
-    """
-    return ListaCautelaService(proveedores=proveedores or PROVEEDORES_SIMULADOS)
