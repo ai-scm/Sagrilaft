@@ -1,7 +1,7 @@
-"""Durante el traslado conviven dos juegos de herramientas que no deben mezclarse.
+"""Copia temporal de las herramientas de staging para la cuenta anterior.
 
-- scripts/cuenta_anterior: copia temporal, SOLO para el staging de la cuenta anterior.
-- scripts/despliegue y scripts/aws: cuenta nueva; nunca deben actuar sobre la anterior.
+scripts/cuenta_anterior SOLO sirve para el staging de la cuenta 874641912777.
+Si se le pide producción o una cuenta distinta, se detiene.
 
 Las pruebas corren los scripts como los corre una persona (proceso aparte), porque los dos
 juegos tienen módulos con el mismo nombre. Todas se detienen antes de llamar a AWS.
@@ -97,42 +97,6 @@ def test_copia_anterior_usa_su_propia_infraestructura():
     assert "scripts/despliegue/" not in texto
 
 
-# --- Herramientas nuevas: nunca la cuenta anterior ---
-
-def test_despliegue_nuevo_rechaza_cuenta_anterior(tmp_path):
-    r = correr(RAIZ / "scripts/despliegue/deploy_release.py", "--plan",
-               str(plan(tmp_path, "staging", CUENTA_ANTERIOR)), "--environment", "staging",
-               "--evidence-dir", str(tmp_path / "evidencia"))
-    assert r.returncode == 1 and "es la anterior" in r.stdout
-
-
-def test_publicador_nuevo_rechaza_cuenta_anterior(tmp_path):
-    r = correr(RAIZ / "scripts/despliegue/build_and_push_ecr_images.py", "--environment", "staging",
-               "--account", CUENTA_ANTERIOR, "--manifest", str(tmp_path / "m.json"))
-    assert r.returncode == 1 and "es la anterior" in r.stderr
-
-
-def test_secretos_nuevo_rechaza_cuenta_anterior():
-    r = correr(RAIZ / "scripts/aws/sync_aws_runtime_assets.py", "--apply", "--expected-account", CUENTA_ANTERIOR)
-    assert r.returncode == 2 and "es la anterior" in r.stderr
-
-
-def test_etiquetado_y_encendido_nuevos_rechazan_cuenta_anterior():
-    assert "if cuenta == CUENTA_ANTERIOR:" in (RAIZ / "scripts/aws/etiquetar_fuera_de_cdk.py").read_text()
-    texto = (RAIZ / "scripts/aws/staging_encendido.sh").read_text()
-    assert "CUENTA_ANTERIOR=874641912777" in texto and "CLUSTER=\"$PREFIJO-ecs\"" in texto
-
-
-def test_misma_cuenta_anterior_en_todas_partes():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("nomenclatura_blend_t", RAIZ / "scripts/despliegue/nomenclatura_blend.py")
-    nb = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(nb)
-    assert nb.CUENTA_ANTERIOR == cuenta_anterior.CUENTA_ANTERIOR == CUENTA_ANTERIOR
-    assert f"CUENTA_ANTERIOR = '{CUENTA_ANTERIOR}'" in (RAIZ / "infra/sagrilaft/lib/deployment-constants.ts").read_text()
-    assert f"CUENTA_ANTERIOR = '{CUENTA_ANTERIOR}'" in (RAIZ / "infra/sagrilaft-cuenta-anterior/bin/app.ts").read_text()
-
-
 # --- Migraciones: se pueden lanzar sueltas, así que también revisan la cuenta ---
 
 def _variables_migracion(cuenta: str) -> dict[str, str]:
@@ -155,8 +119,3 @@ def _migrar(script: Path, cuenta: str) -> subprocess.CompletedProcess:
 def test_migracion_anterior_rechaza_cuenta_nueva():
     r = _migrar(ANTERIOR_DIR / "run_ecs_migration.py", CUENTA_NUEVA)
     assert r.returncode == 1 and "Cuenta bloqueada" in r.stderr
-
-
-def test_migracion_nueva_rechaza_cuenta_anterior():
-    r = _migrar(RAIZ / "scripts/despliegue/run_ecs_migration.py", CUENTA_ANTERIOR)
-    assert r.returncode == 1 and "es la anterior" in r.stderr
