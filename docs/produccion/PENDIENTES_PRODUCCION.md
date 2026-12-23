@@ -318,9 +318,13 @@ en staging.
 
 `tmp/integracion-cuenta-vieja` no se une a `dev`: es una rama temporal de trabajo.
 
-**Pendiente de decisión:** el correo `legalcol@blend360.com` como destino de respuestas
-(`SMTP_REPLY_TO`) queda en espera de la decisión del usuario. Hoy `dev` tiene
-`legal@blend360.com`.
+**Pendiente de decisión: a dónde llegan las respuestas a los correos del sistema.**
+Hoy, cuando alguien le da "Responder" a un correo del sistema, la respuesta va a
+no-reply (`no-reply-sagrilaft@ia.blend360.com`) porque el dato de respuesta no llega a
+las tareas. La copia (rama A) corrige eso y manda las respuestas a
+`legal@blend360.com`. La rama de Blend (`feature/nomenclatura-blend`, commit 9304289)
+las cambia a `legalcol@blend360.com`. La decisión entre las dos direcciones es del
+usuario y está pendiente.
 
 **Orden de unión a `dev`** (después de cada unión, desplegar staging con la copia
 `infra/sagrilaft-cuenta-anterior` y probar antes de seguir con la siguiente):
@@ -368,6 +372,15 @@ agregar la protección de IA a las rutas que D protege con sesión.
 siguen dentro de esa rama. Cuando se una para la cuenta nueva, habrá conflicto con lo que
 ya esté en `dev` por las ramas limpias. Resolver tomando la versión de `dev` (que ya
 tiene los cambios limpios).
+
+**El candado `eb9d340` solo va con `feature/nomenclatura-blend`:** ese commit hace que la
+infraestructura original (`infra/sagrilaft`) rechace la cuenta vieja (874641912777). Es
+una protección para cuando producción esté en la cuenta nueva. Nunca se une a `dev`
+directamente: si se uniera hoy, nadie podría desplegar producción en la cuenta vieja.
+
+**Pruebas en staging después de cada unión:** probar en Safari (Mac y iPhone), Edge y
+Chrome con la dirección real de staging. Al terminar las pruebas, apagar staging para no
+acumular costos.
 
 <a id="cierres"></a>
 ## 4. Cerrado
