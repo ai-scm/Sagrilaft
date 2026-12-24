@@ -106,7 +106,7 @@ def strip_metadata(value):
     return value
 
 
-# Excepción aprobada para staging y prod: cinco rutas y pares completos, no reglas Unicode.
+# Excepción aprobada para staging y prod: seis rutas y pares completos, no reglas Unicode.
 # GetTemplate devuelve `?` donde el código sintetizado conserva tildes; se verificó el
 # mismo comportamiento en ambos stacks. Solo afecta a copias de comparación; nunca a
 # assemblies ni recursos AWS. Cualquier otro ambiente, ruta o texto sigue siendo estricto.
@@ -117,6 +117,7 @@ APPROVED_UNICODE_PAIRS = (
     (('Resources', 'EcrPortalInternoRepo64131791', 'Properties', 'LifecyclePolicy', 'LifecyclePolicyText'), '{"rules":[{"rulePriority":1,"description":"Mantener las últimas 30 imágenes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}', '{"rules":[{"rulePriority":1,"description":"Mantener las ?ltimas 30 im?genes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}'),
     (('Resources', 'EcrKeycloakRepoD812844A', 'Properties', 'LifecyclePolicy', 'LifecyclePolicyText'), '{"rules":[{"rulePriority":1,"description":"Mantener las últimas 30 imágenes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}', '{"rules":[{"rulePriority":1,"description":"Mantener las ?ltimas 30 im?genes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}'),
     (('Resources', 'DashboardNegocio53ADAF63', 'Properties', 'DashboardBody', 'Fn::Join', 1, 0), '{"widgets":[{"type":"metric","width":24,"height":6,"x":0,"y":0,"properties":{"view":"bar","title":"Tasas de Éxito: Decisiones de Expedientes","region":"', '{"widgets":[{"type":"metric","width":24,"height":6,"x":0,"y":0,"properties":{"view":"bar","title":"Tasas de ?xito: Decisiones de Expedientes","region":"'),
+    (('Resources', 'CortafuegosWebAclSagrilaft9CBFE815', 'Properties', 'CustomResponseBodies', 'DemasiadasSubidas', 'Content'), '{"detail":"Demasiadas solicitudes. Intente más tarde."}', '{"detail":"Demasiadas solicitudes. Intente m?s tarde."}'),
 )
 
 

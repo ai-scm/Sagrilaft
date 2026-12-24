@@ -131,6 +131,11 @@ reset_entorno.sh
 !/docs/produccion/configuracion/
 /docs/produccion/configuracion/*
 !/docs/produccion/configuracion/ETIQUETADO_AWS.md
+# Traslado de cuenta (TEMPORAL): lo enlazan las herramientas de la cuenta anterior.
+# Se quita junto con ellas al trasladar staging.
+!/docs/produccion/despliegue/
+/docs/produccion/despliegue/*
+!/docs/produccion/despliegue/TRANSICION_CUENTA_ANTERIOR.md
 tmp/
 PLAN.md
 
