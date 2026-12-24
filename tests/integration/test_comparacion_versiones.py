@@ -7,6 +7,7 @@ from domain.formulario.tipos import EstadoFormulario
 from infrastructure.persistencia.models import AccesoManual, DocumentoAdjunto
 from soporte.formularios import formulario_minimo_juridica_para_envio
 from soporte.radicacion import radicar_formulario_juridico_con_documentos
+from soporte.sesion import ingresar_con_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -49,6 +50,7 @@ def _reenviar_correccion_con_telefono(
     telefono: str,
     correo: str,
 ) -> None:
+    ingresar_con_enlace(cliente_api, token_correccion)  # la contraparte abre el enlace de corrección
     respuesta_guardado = cliente_api.put(
         f"/api/formularios/{formulario_id}",
         json=formulario_minimo_juridica_para_envio(
@@ -61,11 +63,6 @@ def _reenviar_correccion_con_telefono(
 
     respuesta_reenvio = cliente_api.post(
         f"/api/formularios/{formulario_id}/enviar",
-        json={
-            "credenciales": {
-                "token_diligenciamiento": token_correccion,
-            },
-        },
     )
     assert respuesta_reenvio.status_code == 200, respuesta_reenvio.text
 

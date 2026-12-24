@@ -15,6 +15,7 @@ from infrastructure.persistencia.models import (
 )
 from main import app as aplicacion_sagrilaft
 from soporte.accesos import crear_acceso_manual
+from soporte.base_datos import usar_una_sesion_por_peticion
 from soporte.documentos import (
     DOCUMENTOS_REQUERIDOS,
     TIPO_DOCUMENTO_RUT,
@@ -24,6 +25,7 @@ from soporte.documentos import (
     subir_documentos_requeridos,
 )
 from soporte.formularios import formulario_minimo_juridica_para_envio
+
 
 
 pytestmark = pytest.mark.integration
@@ -41,11 +43,6 @@ def _autoguardar_formulario_completo(cliente_api, formulario_id: str) -> None:
 def _enviar_formulario(cliente_api, acceso: dict) -> None:
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        json={
-            "credenciales": {
-                "token_diligenciamiento": acceso["token_diligenciamiento"],
-            },
-        },
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -137,7 +134,7 @@ def test_carga_documento_registra_evidencia_en_bd_storage_e_ia(
     ]
 
     respuesta_listado = cliente_api.get(
-        f"/api/formularios/{acceso['formulario_id']}/documentos"
+        f"/api/formularios/{acceso['formulario_id']}/documentos",
     )
     assert respuesta_listado.status_code == 200, respuesta_listado.text
     documentos = respuesta_listado.json()
@@ -189,7 +186,7 @@ def test_reemplazo_y_radicacion_mueven_documento_a_carpeta_definitiva(
     ruta_temporal_vigente = documento_vigente.ruta_archivo
 
     respuesta_listado = cliente_api.get(
-        f"/api/formularios/{acceso['formulario_id']}/documentos"
+        f"/api/formularios/{acceso['formulario_id']}/documentos",
     )
     assert respuesta_listado.status_code == 200, respuesta_listado.text
     documentos_activos = respuesta_listado.json()
@@ -280,7 +277,7 @@ def test_ciclo_documental_con_los_seis_documentos_requeridos(
         rutas_temporales[tipo_documento] = str(documento.ruta_archivo)
 
     respuesta_listado = cliente_api.get(
-        f"/api/formularios/{acceso['formulario_id']}/documentos"
+        f"/api/formularios/{acceso['formulario_id']}/documentos",
     )
     assert respuesta_listado.status_code == 200, respuesta_listado.text
     assert {
@@ -331,11 +328,6 @@ def test_radicacion_rechaza_si_no_hay_documentos_e_indica_los_seis_faltantes(
     _autoguardar_formulario_completo(cliente_api, acceso["formulario_id"])
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        json={
-            "credenciales": {
-                "token_diligenciamiento": acceso["token_diligenciamiento"],
-            },
-        },
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -382,9 +374,6 @@ def test_radicacion_rechaza_si_falta_un_documento_requerido_sin_efectos_secundar
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
         json={
-            "credenciales": {
-                "token_diligenciamiento": acceso["token_diligenciamiento"],
-            },
             "alertas_ignoradas": [
                 {
                     "tipo_campo": "razon_social",
@@ -538,8 +527,8 @@ def test_rechaza_archivo_demasiado_grande_sin_guardar_evidencia(
 
 def test_subidas_concurrentes_con_mismo_nombre_archivo_no_generan_500(
     cliente_api,
-    sesion_bd,
     dependencias_dobles,
+    tmp_path,
 ):
     """
     Regresión del bug de concurrencia encontrado en el load test del
@@ -551,7 +540,11 @@ def test_subidas_concurrentes_con_mismo_nombre_archivo_no_generan_500(
 
     Con el fix (key única por carga), todas deben resolver sin 500, y al
     final debe quedar exactamente un documento activo de ese tipo, íntegro.
+
+    Las subidas van a la vez, así que cada petición usa su propia sesión de base de datos,
+    como en producción (soporte.base_datos).
     """
+    motor, Sesiones = usar_una_sesion_por_peticion(tmp_path)
     acceso = crear_acceso_manual(cliente_api)
     contenido = b"%PDF-1.4\nrut concurrente\n"
     intentos = 8
@@ -572,11 +565,13 @@ def test_subidas_concurrentes_con_mismo_nombre_archivo_no_generan_500(
     assert 500 not in codigos, f"códigos inesperados: {codigos}"
     assert all(codigo == 200 for codigo in codigos), f"códigos inesperados: {codigos}"
 
-    documentos_activos = [
-        doc for doc in _documentos_en_bd(sesion_bd, acceso["formulario_id"])
-        if doc.deleted_at is None and doc.tipo_documento == TIPO_DOCUMENTO_RUT
-    ]
-    assert len(documentos_activos) == 1
-    documento_final = documentos_activos[0]
-    assert dependencias_dobles["storage"].existe(documento_final.ruta_archivo)
-    assert documento_final.version_numero == intentos
+    with Sesiones() as sesion:
+        documentos_activos = [
+            doc for doc in _documentos_en_bd(sesion, acceso["formulario_id"])
+            if doc.deleted_at is None and doc.tipo_documento == TIPO_DOCUMENTO_RUT
+        ]
+        assert len(documentos_activos) == 1
+        documento_final = documentos_activos[0]
+        assert dependencias_dobles["storage"].existe(documento_final.ruta_archivo)
+        assert documento_final.version_numero == intentos
+    motor.dispose()

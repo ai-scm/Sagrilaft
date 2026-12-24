@@ -245,10 +245,6 @@ class FormularioBase(BaseModel):
         return valor.isoformat() if valor else None
 
 
-class FormularioCreate(FormularioBase):
-    pass
-
-
 class FormularioUpdate(FormularioBase):
     pass
 
@@ -274,21 +270,27 @@ class FormularioConDetalles(FormularioResponse):
     validaciones: List[ValidacionResponse] = Field(default_factory=list)
     alertas_inconsistencia: List[AlertaInconsistenciaResponse] = Field(default_factory=list)
 
+class SesionFormularioResponse(BaseModel):
+    """Vencimiento de la sesión. La llave va en una cookie HttpOnly que la página no lee;
+    el vencimiento sirve para avisar antes de que la sesión se cierre."""
+    vence: datetime
+
+
+class FormularioConSesion(FormularioConDetalles):
+    """Formulario recién abierto con código y PIN (o enlace), junto con su llave de sesión."""
+    sesion: SesionFormularioResponse
+
+
+class DescargaPdfResponse(BaseModel):
+    """Enlace temporal de S3 para descargar el PDF. No lleva la llave de sesión."""
+    url: str
+    nombre_archivo: str
+
+
 class ResultadoValidacionEnvio(BaseModel):
     valido: bool
     errores: List[ErrorValidacion] = Field(default_factory=list)
 
-
-class CredencialesEnvioFormulario(BaseModel):
-    """
-    Credenciales opcionales para radicar un formulario con acceso manual.
-
-    Acepta token O código+PIN.
-    """
-
-    token_diligenciamiento: Optional[str] = None
-    codigo_peticion: Optional[str] = None
-    pin: Optional[str] = None
 
 class AlertaInconsistenciaBase(BaseModel):
     tipo_campo: str
@@ -315,5 +317,5 @@ class AlertaInconsistenciaResponse(AlertaInconsistenciaBase):
         return a_iso_utc(valor) or ""
 
 class SolicitudEnvioFormulario(BaseModel):
-    credenciales: Optional[CredencialesEnvioFormulario] = None
+    """Cuerpo de enviar. La autorización la da la llave de sesión, no el cuerpo."""
     alertas_ignoradas: List[AlertaInconsistenciaCreate] = Field(default_factory=list)

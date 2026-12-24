@@ -14,13 +14,13 @@ from soporte.documentos import TIPO_DOCUMENTO_RUT, subir_documento, subir_docume
 from soporte.formularios import formulario_minimo_juridica_para_envio
 
 
+
 pytestmark = pytest.mark.integration
 
 
 def _enviar(cliente_api, acceso):
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        json={"credenciales": {"token_diligenciamiento": acceso["token_diligenciamiento"]}},
     )
     assert respuesta.status_code == 200, respuesta.text
     return respuesta.json()
@@ -44,7 +44,7 @@ def test_no_radica_si_falta_el_archivo_y_radica_al_volver_a_cargarlo(
     acceso = crear_acceso_manual(cliente_api)
     formulario_id = acceso["formulario_id"]
     respuesta = cliente_api.put(
-        f"/api/formularios/{formulario_id}", json=formulario_minimo_juridica_para_envio()
+        f"/api/formularios/{formulario_id}", json=formulario_minimo_juridica_para_envio(),
     )
     assert respuesta.status_code == 200, respuesta.text
     subir_documentos_requeridos(cliente_api, formulario_id)

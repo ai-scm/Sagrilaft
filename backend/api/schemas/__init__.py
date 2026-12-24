@@ -8,9 +8,8 @@ Los módulos están nombrados con intención y organizados por contexto.
 from .acceso_manual import (
     AccesoManualCreado,
     AccesoManualResumen,
-    ActualizarCorreoAcceso,
     CredencialesAccesoManual,
-    EstadoCorreoAcceso,
+    IngresoConEnlace,
     SolicitudAccesoManual,
 )
 from .documentos import AlertaInconsistenciaResponse, DocumentoResponse
@@ -18,11 +17,12 @@ from .comunes import FechaServidorResponse
 from .formularios import (
     Accionista,
     BeneficiarioFinal,
-    CredencialesEnvioFormulario,
     EntidadConParticipacion,
     FormularioBase,
     FormularioConDetalles,
-    FormularioCreate,
+    DescargaPdfResponse,
+    FormularioConSesion,
+    SesionFormularioResponse,
     FormularioResponse,
     FormularioUpdate,
     InformacionBancariaPago,
@@ -59,9 +59,8 @@ __all__ = [
     # Acceso manual
     "AccesoManualCreado",
     "AccesoManualResumen",
-    "ActualizarCorreoAcceso",
     "CredencialesAccesoManual",
-    "EstadoCorreoAcceso",
+    "IngresoConEnlace",
     "SolicitudAccesoManual",
     # Documentos
     "AlertaInconsistenciaResponse",
@@ -70,11 +69,12 @@ __all__ = [
     # Formularios
     "Accionista",
     "BeneficiarioFinal",
-    "CredencialesEnvioFormulario",
     "EntidadConParticipacion",
     "FormularioBase",
     "FormularioConDetalles",
-    "FormularioCreate",
+    "DescargaPdfResponse",
+    "FormularioConSesion",
+    "SesionFormularioResponse",
     "FormularioResponse",
     "FormularioUpdate",
     "InformacionBancariaPago",

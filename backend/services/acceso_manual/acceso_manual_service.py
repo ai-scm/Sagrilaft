@@ -182,7 +182,9 @@ class AccesoManualService:
     # ─── Serialización / DTOs ───────────────────────────────────────────────
 
     def _construir_enlace_diligenciamiento(self, token: str) -> str:
-        return f"{self._url_base}/?token={token}"
+        # El token va después de "#": esa parte del enlace nunca se envía al servidor, así
+        # que no queda en los registros del balanceador. El formulario la lee y la borra.
+        return f"{self._url_base}/#t={token}"
 
     def _serializar_acceso_creado(self, resultado, pin: str) -> Dict[str, Any]:
         return {
@@ -293,7 +295,7 @@ class AccesoManualService:
         accesos = self._repo.listar_accesos()
         acceso = next((a for a in accesos if a.id == acceso_id), None)
         if not acceso:
-            raise TokenDiligenciamientoInvalidoError("Acceso no encontrado")
+            raise TokenDiligenciamientoInvalidoError()
 
         _exigir_contraparte_permitida(
             acceso.tipo_contraparte,
@@ -354,53 +356,32 @@ class AccesoManualService:
         if not es_estado_editable(acceso.estado_formulario):
             raise TokenConsumidoError()
 
-    def resolver_token(self, token: str) -> Dict[str, Any]:
+    def ingresar_con_enlace(self, token: str) -> Dict[str, Any]:
         """
-        Valida el token de diligenciamiento y devuelve el Formulario vinculado.
+        Cambia el token del enlace del correo por el formulario vinculado. Sirve una sola vez.
 
-        Usado cuando el destinatario externo accede desde el enlace recibido por correo.
+        Al usarse, el token se reemplaza por uno nuevo que nadie conoce: el mismo enlace ya
+        no vuelve a abrir el formulario (un correo reenviado o un enlace copiado no sirven).
+        Después, la contraparte entra con código y PIN, que vienen en el mismo correo.
         """
         acceso = self._repo.obtener_acceso_por_token(token)
         if not acceso:
-            raise TokenDiligenciamientoInvalidoError(token)
+            raise TokenDiligenciamientoInvalidoError()
 
         self._validar_acceso_para_token(acceso)
+        if not self._repo.reemplazar_token_diligenciamiento(acceso.id, token, _generar_token_diligenciamiento()):
+            raise TokenDiligenciamientoInvalidoError()  # otra pestaña lo usó primero
         formulario = self._repo.obtener_formulario_completo(acceso.formulario_id)
         return construir_snapshot_formulario(formulario)
 
-    def registrar_correo_desde_token(self, token: str, correo: str) -> None:
+    def formulario_de_la_sesion(self, formulario_id: str) -> Dict[str, Any]:
+        """El formulario de una sesión ya validada: el mismo que devuelve el ingreso.
+
+        Lo usa la página al recargarse. Si el formulario ya se envió, se devuelve igual (la
+        contraparte puede estar en la pantalla de enviado, descargando su PDF).
         """
-        Registra el correo del destinatario en un acceso historico asociado al token.
-
-        En el flujo principal actual el correo es obligatorio al crear el acceso
-        manual. Este metodo queda para compatibilidad con enlaces antiguos.
-        """
-        acceso = self._repo.obtener_acceso_por_token(token)
-        if not acceso:
-            raise TokenDiligenciamientoInvalidoError(token)
-
-        self._validar_acceso_para_token(acceso)
-        self._repo.actualizar_correo_por_token(token, correo)
-
-    def verificar_estado_correo(self, token: str) -> bool:
-        """
-        Verifica si el acceso asociado al token tiene correo registrado.
-
-        Endpoint liviano de compatibilidad: no carga el snapshot completo del
-        formulario. Para accesos nuevos debe retornar True porque el correo es
-        obligatorio desde la creacion.
-
-        Raises:
-            TokenDiligenciamientoInvalidoError: si el token no existe.
-            AccesoExpiradoError: si el acceso ya venció.
-            TokenConsumidoError: si el formulario ya fue enviado.
-        """
-        acceso = self._repo.obtener_acceso_por_token(token)
-        if not acceso:
-            raise TokenDiligenciamientoInvalidoError(token)
-
-        self._validar_acceso_para_token(acceso)
-        return bool(acceso.correo_destinatario and acceso.correo_destinatario.strip())
+        formulario = self._repo.obtener_formulario_completo(formulario_id)
+        return construir_snapshot_formulario(formulario)
 
     # ─── Verificación de credenciales ────────────────────────────────────────
 
@@ -434,63 +415,6 @@ class AccesoManualService:
             raise FormularioYaEnviadoError()
 
         return construir_snapshot_formulario(formulario)
-
-    # ─── Verificación de credenciales al enviar ──────────────────────────────
-
-    @staticmethod
-    def _verificar_por_token(acceso: AccesoManualDatos, token: str) -> None:
-        if acceso.consumed_at is not None:
-            raise FormularioYaEnviadoError()
-        if not es_estado_editable(acceso.estado_formulario):
-            raise FormularioYaEnviadoError()
-        if not secrets.compare_digest(acceso.token_diligenciamiento, token):
-            raise CredencialesAccesoInvalidasError()
-
-    @staticmethod
-    def _verificar_por_codigo_y_pin(
-        acceso: AccesoManualDatos, codigo_peticion: str, pin: str
-    ) -> None:
-        if not secrets.compare_digest(acceso.codigo_peticion, codigo_peticion):
-            raise CredencialesAccesoInvalidasError()
-        _verificar_pin(acceso.pin_hash, pin)
-
-    def verificar_credenciales_si_aplica(
-        self,
-        formulario_id: str,
-        token: Optional[str] = None,
-        codigo_peticion: Optional[str] = None,
-        pin: Optional[str] = None,
-    ) -> None:
-        """
-        Verifica credenciales solo cuando el formulario tiene AccesoManual vinculado.
-
-        Para formularios regulares (sin AccesoManual) retorna sin hacer nada.
-        Para formularios con AccesoManual acepta token O (código+PIN). Lanza
-        CredencialesAccesoInvalidasError en cualquier forma de fallo para no
-        revelar qué campo falló (prevención de enumeración).
-        """
-        acceso = self._repo.obtener_acceso_por_formulario_id(
-            formulario_id, cargar_formulario=True
-        )
-        if not acceso:
-            return  # formulario regular, sin PIN requerido
-
-        _verificar_vigencia(acceso)
-
-        if not es_estado_editable(acceso.estado_formulario):
-            raise FormularioYaEnviadoError()
-
-        # Verificar por token de diligenciamiento (flujo enlace por correo)
-        if token:
-            self._verificar_por_token(acceso, token)
-            return
-
-        # Verificar por código de petición + PIN (flujo recuperación de sesión)
-        if codigo_peticion and pin:
-            self._verificar_por_codigo_y_pin(acceso, codigo_peticion, pin)
-            return
-
-        raise CredencialesAccesoInvalidasError()
 
     # ─── Consulta de datos del destinatario ──────────────────────────────────
 

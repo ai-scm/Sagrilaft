@@ -11,8 +11,11 @@ Diseño:
 """
 
 from fastapi import Depends, HTTPException, Request
+
+from api import sesion_cookie
 from typing import Optional
 
+from domain.excepciones import OrigenNoPermitidoError, SesionFormularioInvalidaError
 from domain.puertos.extraccion_ia import ExtractorIAImp
 from domain.puertos.almacenamiento import IAlmacenamiento
 from domain.puertos.auditoria import RepositorioAuditoria
@@ -40,6 +43,7 @@ from infrastructure.composicion.dependencies import (
     obtener_storage,
 )
 from infrastructure.notificaciones.email_service import EmailService
+from infrastructure.seguridad.sesion_formulario import SesionFormulario, derivar_llave
 from services.acceso_manual.acceso_manual_service import AccesoManualService
 from services.auditoria.auditoria_service import AuditoriaService
 from services.expedientes.comparacion import ComparadorService
@@ -55,6 +59,7 @@ from services.expedientes.handlers import (
 )
 from services.expedientes.reportes import RendereadorReporteService
 from services.firma.firma_service import FirmaService
+from services.sesion.sesion_formulario_service import SesionFormularioService
 from services.formulario.documento_service import DocumentoService
 from services.formulario.formulario_service import FormularioService
 from services.formulario.verificacion_sagrilaft import ServicioVerificacionSagrilaft
@@ -98,6 +103,56 @@ def obtener_servicio_acceso(
     notificador: INotificador = Depends(obtener_servicio_email),
 ) -> AccesoManualService:
     return AccesoManualService(repo, config.frontend_urls[0], notificador)
+
+
+def obtener_servicio_sesion(
+    repo: RepositorioAccesoManual = Depends(obtener_repo_acceso),
+    config: AppConfig = Depends(obtener_config),
+) -> SesionFormularioService:
+    return SesionFormularioService(repo, derivar_llave(config.secret_key))
+
+
+_METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+
+
+def exigir_origen_propio(solicitud: Request, config: AppConfig = Depends(obtener_config)) -> None:
+    """Las acciones que modifican tienen que venir de la página del formulario.
+
+    El navegador manda el encabezado Origin en toda petición que no es GET. Si falta o es
+    de otro sitio, se rechaza con 403: así otra página no puede usar la sesión de la
+    contraparte (CSRF). La cookie además es SameSite=Strict.
+    """
+    if solicitud.method in _METODOS_SEGUROS:
+        return
+    origen = (solicitud.headers.get("origin") or "").rstrip("/")
+    permitidos = {url.rstrip("/") for url in config.frontend_urls}
+    if not origen or origen not in permitidos:
+        raise OrigenNoPermitidoError()
+
+
+def sesion_del_formulario(
+    formulario_id: str,
+    solicitud: Request,
+    _origen: None = Depends(exigir_origen_propio),
+    config: AppConfig = Depends(obtener_config),
+    servicio: SesionFormularioService = Depends(obtener_servicio_sesion),
+) -> SesionFormulario:
+    """Exige la llave de sesión del formulario de la URL.
+
+    Toda ruta que lee o modifica un formulario de la contraparte pasa por aquí. La llave
+    llega en la cookie de ese formulario (ver api.sesion_cookie) y tiene que ser válida,
+    del acceso y del PIN vigentes, y de este formulario: la de otro formulario se rechaza
+    igual que una falsa (401, mismo mensaje). Las acciones que modifican, además, tienen
+    que venir de la página del formulario (Origin). Si el formulario se puede modificar en
+    su estado actual lo decide el servicio de cada ruta.
+    """
+    token = sesion_cookie.leer(solicitud, formulario_id, sesion_cookie.es_segura(config))
+    if not token:
+        raise SesionFormularioInvalidaError("sin llave")
+    sesion = servicio.validar(token)
+    if sesion.formulario_id != formulario_id:
+        raise SesionFormularioInvalidaError("la llave es de otro formulario")
+    return sesion
 
 
 def obtener_alertas_portal(solicitud: Request) -> Optional[IAlertasPortal]:

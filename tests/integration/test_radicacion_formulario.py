@@ -16,13 +16,16 @@ from soporte.formularios import (
     formulario_minimo_juridica_para_envio,
     formulario_minimo_natural_para_envio,
 )
+from soporte.sesion import usar_enlace
 
 
 pytestmark = pytest.mark.integration
 
 
 def _autoguardar_formulario(cliente_api, formulario_id, datos_formulario):
-    respuesta = cliente_api.put(f"/api/formularios/{formulario_id}", json=datos_formulario)
+    respuesta = cliente_api.put(
+        f"/api/formularios/{formulario_id}", json=datos_formulario,
+    )
 
     assert respuesta.status_code == 200, respuesta.text
     return respuesta.json()
@@ -31,11 +34,6 @@ def _autoguardar_formulario(cliente_api, formulario_id, datos_formulario):
 def _enviar_formulario(cliente_api, acceso):
     respuesta = cliente_api.post(
         f"/api/formularios/{acceso['formulario_id']}/enviar",
-        json={
-            "credenciales": {
-                "token_diligenciamiento": acceso["token_diligenciamiento"],
-            },
-        },
     )
 
     assert respuesta.status_code == 200, respuesta.text
@@ -102,9 +100,7 @@ def _assert_alerta_formulario_recibido(alertas_portal, formulario_id):
 
 
 def _assert_acceso_bloqueado_despues_de_radicacion(cliente_api, acceso):
-    respuesta_token = cliente_api.get(
-        f"/api/accesos-manuales/token/{acceso['token_diligenciamiento']}"
-    )
+    respuesta_token = usar_enlace(cliente_api, acceso['token_diligenciamiento'])
     assert respuesta_token.status_code == 410, respuesta_token.text
 
     respuesta_recuperacion = cliente_api.post(
