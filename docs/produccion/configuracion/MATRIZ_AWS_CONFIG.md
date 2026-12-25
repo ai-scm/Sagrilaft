@@ -87,7 +87,7 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 |---|---|---|
 | `SMTP_HOST` / `SMTP_PORT` | Servidor de correo de AWS (SES) | `email-smtp.us-east-1.amazonaws.com` / `587` |
 | `SMTP_FROM` y `SES_EMAIL_ORIGEN` | Remitente | `no-reply-sagrilaft@ia.blend360.com` |
-| `SMTP_REPLY_TO` | A quién llegan las respuestas | `legal@blend360.com` |
+| `SMTP_REPLY_TO` | A quién llegan las respuestas | `legalcol@blend360.com` |
 | `SES_NOTIFICACIONES_ENABLED` | Avisos internos por correo | `true` |
 | `ALERTAS_EMAIL_DESTINATARIO` | Quién recibe esos avisos; los mismos correos se suscriben a las alarmas | Se pasa al desplegar (`snsAlertasSub`). No se publica aquí; ver [destinatarios](#destinatarios) |
 | `SNS_NOTIFICACIONES_ENABLED` | Envío de avisos de la aplicación por SNS. Apagado: las alarmas de CloudWatch usan SNS por su cuenta | `false` |

@@ -115,39 +115,38 @@ el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P2
 <a id="p22"></a>
 ### P22 — Probar en staging el acceso nuevo de las contrapartes
 
-**Estado:** 🔴 Pendiente: el cambio está en la rama `fix/sesion-formulario`, sin desplegar. Bloqueada
-por [P23](#p23): sin ese permiso no se puede desplegar en staging.
+**Estado:** 🟡 Parcial: probado en staging el 2026-12-24 (commit `6289926`, rama `dev`
+con PR #26). Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
 
-El formulario cambió su forma de entrar: llave de sesión en cookie, revisión de `Origin`,
-enlace del correo de un solo uso (`/#t=`) y aviso antes de que venza la sesión
-([cómo funciona](../arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes)).
-Las pruebas automáticas pasan en Chrome, Firefox y WebKit (el motor de Safari, también con
-pantalla de iPhone). Falta, en staging:
+Los 3 huecos de seguridad quedaron cerrados en Chrome (Linux):
 
-1. **`FRONTEND_URL` real.** El rol del equipo no puede leer SSM. Quien pueda, ejecuta
-   `aws ssm get-parameter --region us-east-1 --name /sagrilaft/<ambiente>/config/FRONTEND_URL --query Parameter.Value`
-   para `staging` y `prod` (en la cuenta nueva: `/bld/stag/sagrilaft/api/frontend_url` y `/bld/prod/sagrilaft/api/frontend_url`).
-   Debe decir `https://<dominio del formulario>,https://<dominio del portal>`. Si no
-   coincide con la dirección con que se abre el formulario, nadie podrá ingresar.
-2. **Safari real (Mac y iPhone) y Edge**, que no se pudieron probar en el equipo de
-   desarrollo: ingresar con el enlace y comprobar que desaparece de la dirección; volver a
-   abrir el mismo enlace (debe pedir código y PIN); ingresar con código y PIN; subir un
-   documento; recargar la página (debe seguir adentro); pulsar «Salir»; enviar y descargar
-   el PDF.
-3. En los registros, que no aparezca `SECURITY event=ORIGIN_REJECTED` durante esas pruebas.
+- Hueco 1: `GET /api/formularios/{id}` sin sesión responde 405 (ruta eliminada).
+- Hueco 3: el enlace del correo, la segunda vez, pide código y PIN (por dentro,
+  `POST /api/accesos-manuales/enlace/ingresar` responde 404 porque el enlace de un
+  solo uso ya fue consumido).
+- Hueco 4: `GET /api/formularios/{id}/pdf` sin sesión responde «la sesión no es válida».
+
+El formulario funciona: autoguardado, ingreso con código y PIN, radicar, devolver para
+corrección, correo de corrección, corregir y recibir la corrección en el portal.
+`FRONTEND_URL` está bien configurado en staging.
+
+Falta:
+
+1. **Safari real (Mac y iPhone) y Edge**: ingresar con el enlace y comprobar que
+   desaparece de la dirección; volver a abrir el mismo enlace (debe pedir código y PIN);
+   ingresar con código y PIN; subir un documento; recargar la página (debe seguir
+   adentro); pulsar «Salir»; enviar y descargar el PDF.
+2. En los registros, que no aparezca `SECURITY event=ORIGIN_REJECTED` durante esas
+   pruebas.
 
 <a id="p23"></a>
 ### P23 — Permisos para operar SAGRILAFT en la cuenta anterior (874641912777)
 
-**Estado:** 🟡 Concedido el 2026-12-23. La lectura se probó sin error; la escritura se
-prueba al desplegar staging.
+**Estado:** 🟢 Cerrado el 2026-12-24.
 
 Cloud creó el permission set `PS-SAGRILAFT-Deploy` con dos políticas (lectura y escritura)
-y el complemento de DNS, ticket #209683. La lectura se probó sin error
-(foto en la carpeta de tickets, `foto_estado_2026-12-23.md`).
-
-**Para cerrarla:** desplegar staging con este permission set y confirmar que el despliegue
-completo funciona.
+y el complemento de DNS, ticket #209683. Staging se desplegó el 2026-12-24 con este
+permission set (commits `ef33be7` y `6289926`): lectura y escritura funcionan.
 
 <a id="p24"></a>
 ### P24 — Permisos para alojar producción en la cuenta nueva (BLD - PROD - Apps Internal)
@@ -427,13 +426,11 @@ en staging.
 
 `tmp/integracion-cuenta-vieja` no se une a `dev`: es una rama temporal de trabajo.
 
-**Pendiente de decisión: a dónde llegan las respuestas a los correos del sistema.**
-Hoy, cuando alguien le da "Responder" a un correo del sistema, la respuesta va a
-no-reply (`no-reply-sagrilaft@ia.blend360.com`) porque el dato de respuesta no llega a
-las tareas. La copia (rama A) corrige eso y manda las respuestas a
-`legal@blend360.com`. La rama de Blend (`feature/nomenclatura-blend`, commit 9304289)
-las cambia a `legalcol@blend360.com`. La decisión entre las dos direcciones es del
-usuario y está pendiente.
+**Decidido: las respuestas a los correos del sistema van a `legalcol@blend360.com`.**
+Antes iban a no-reply (`no-reply-sagrilaft@ia.blend360.com`) porque el dato de respuesta
+no llegaba a las tareas. La copia (rama A) corrigió eso con `legal@blend360.com`. La rama
+`fix/reply-to-legalcol` (2026-12-24) lo cambia a `legalcol@blend360.com` en la copia vieja
+y en la carpeta original.
 
 **Orden de unión a `dev`** (después de cada unión, desplegar staging con la copia
 `infra/sagrilaft-cuenta-anterior` y probar antes de seguir con la siguiente):
@@ -445,9 +442,8 @@ con dos diferencias:
   cortafuegos web (WAF) que solo permite tráfico de ciertos países y frena las subidas
   excesivas. Es lo que se quiere probar.
 - **Dirección de respuesta de los correos** (`SMTP_REPLY_TO`): hoy los correos de staging
-  responden a no-reply porque ese dato no llega a las tareas. Con la copia, las respuestas
-  irán a `legal@blend360.com`. La producción de la cuenta vieja no se toca y sigue como
-  está.
+  responden a `legal@blend360.com`. Con la rama `fix/reply-to-legalcol`, las respuestas
+  irán a `legalcol@blend360.com` tanto en staging como en producción.
 
 **Antes del primer despliegue con la copia**, correr la comparación (`cdk diff`) con
 credenciales reales de la cuenta vieja y confirmar que no reemplaza ni borra recursos
@@ -494,7 +490,7 @@ acumular costos.
 <a id="cierres"></a>
 ## 4. Cerrado
 
-<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a>
+<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a>
 
 | Tarea o decisión | Fecha y alcance | Evidencia |
 |---|---|---|
@@ -509,3 +505,5 @@ acumular costos.
 | Simulacros de staging (carga, restauración, alarmas, Zoho, SES) | Septiembre y octubre | [Runbook, historial](../operacion/RUNBOOK_OPERATIVO.md#historial) |
 | Pruebas del backend obligatorias en CI | 19 de septiembre | [Workflow](../../.github/workflows/ci.yml) |
 | Volumen acordado con negocio | 27 de septiembre: unas 100 contrapartes al mes | Decisión registrada |
+| P23 — Permisos cuenta anterior (874641912777) | 2026-12-24: staging desplegado con `PS-SAGRILAFT-Deploy` (commits `ef33be7` y `6289926`); lectura y escritura funcionan | Ticket #209683 |
+| Clasificación de Actividad (campo del Paso 2) se puede perder | 2026-12-24: negocio confirmó que no bloquea producción. Campo eliminado en migración `p76f89a012bc` | Confirmado en reunión (Isabel Castrillon, 2026-12-24) |
