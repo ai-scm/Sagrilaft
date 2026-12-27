@@ -9,28 +9,33 @@ SRP: parsea solicitudes HTTP y delega toda la lógica al AccesoManualService.
 
 from typing import List
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
-from api.dependencies import obtener_servicio_acceso
+from api import sesion_cookie
+from api.dependencies import (
+    AppConfig,
+    exigir_origen_propio,
+    obtener_config,
+    obtener_servicio_acceso,
+    obtener_servicio_sesion,
+)
 from api.limitador import limitador
 from api.middleware.autenticacion import UsuarioPortalInterno, portal_interno
 from api.rbac import contrapartes_permitidas
 from api.schemas import (
     AccesoManualCreado,
     AccesoManualResumen,
-    ActualizarCorreoAcceso,
-    EstadoCorreoAcceso,
-    FormularioConDetalles,
+    FormularioConSesion,
+    IngresoConEnlace,
     SolicitudAccesoManual,
 )
 from domain.contratos import SolicitudCreacionAcceso
 from services.acceso_manual.acceso_manual_service import AccesoManualService
+from services.sesion.sesion_formulario_service import SesionFormularioService
 
 enrutador = APIRouter(prefix="/api/accesos-manuales", tags=["accesos-manuales"])
 
-_RATE_LIMIT_CONSULTA_CORREO = "60/minute"
-_RATE_LIMIT_REGISTRO_CORREO = "10/minute"
-_RATE_LIMIT_RESOLUCION_TOKEN = "30/minute"
+_RATE_LIMIT_INGRESO_ENLACE = "30/minute"
 
 
 # ─── 1. Creación ──────────────────────────────────────────────────────────────
@@ -95,78 +100,35 @@ def obtener_accesos_manuales_creados(
     return servicio.listar_accesos(contrapartes_permitidas(usuario))
 
 
-# ─── 3. Gestión de correo del destinatario ────────────────────────────────────
+# ─── 3. Ingreso con el enlace del correo ──────────────────────────────────────
 
-@enrutador.get(
-    "/token/{token}/estado-correo",
-    response_model=EstadoCorreoAcceso,
-    summary="Verificar si el acceso tiene correo registrado",
+@enrutador.post(
+    "/enlace/ingresar",
+    response_model=FormularioConSesion,
+    summary="Ingresar con el enlace del correo",
     description=(
-        "Endpoint liviano de compatibilidad para comprobar si un acceso historico "
-        "tiene correo registrado. En el flujo principal actual el correo es "
-        "obligatorio al crear el acceso manual. No devuelve datos del formulario."
+        "Cambia el token del enlace que recibe la contraparte por su formulario y su llave "
+        "de sesión. El token viaja en el cuerpo, nunca en la URL, y sirve una sola vez: "
+        "después se ingresa con código y PIN, que vienen en el mismo correo."
     ),
     responses={
-        status.HTTP_404_NOT_FOUND: {"description": "Token inválido o no encontrado"},
-        status.HTTP_410_GONE: {"description": "El acceso ha expirado"},
+        status.HTTP_404_NOT_FOUND: {"description": "Enlace inválido o ya usado"},
+        status.HTTP_410_GONE: {"description": "El acceso expiró o el formulario ya fue enviado"},
+        status.HTTP_403_FORBIDDEN: {"description": "La solicitud no viene del formulario"},
         status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Demasiadas solicitudes. Espere un momento antes de reintentar"},
     },
+    dependencies=[Depends(exigir_origen_propio)],
 )
-@limitador.limit(_RATE_LIMIT_CONSULTA_CORREO)
-def consultar_estado_correo_acceso(
+@limitador.limit(_RATE_LIMIT_INGRESO_ENLACE)
+def ingresar_con_enlace(
     request: Request,
-    token: str,
+    solicitud: IngresoConEnlace,
+    response: Response,
     servicio: AccesoManualService = Depends(obtener_servicio_acceso),
-) -> EstadoCorreoAcceso:
-    correo_registrado = servicio.verificar_estado_correo(token)
-    return EstadoCorreoAcceso(correo_registrado=correo_registrado)
-
-
-@enrutador.patch(
-    "/token/{token}/correo",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Registrar correo del destinatario",
-    description=(
-        "Endpoint de compatibilidad para registrar correo en accesos historicos. "
-        "En el flujo principal actual el correo es obligatorio al crear el acceso."
-    ),
-    responses={
-        status.HTTP_404_NOT_FOUND: {"description": "Token inválido, no encontrado o ya consumido"},
-        status.HTTP_410_GONE: {"description": "El acceso ha expirado"},
-        status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Demasiadas solicitudes. Espere un momento antes de reintentar"},
-    },
-)
-@limitador.limit(_RATE_LIMIT_REGISTRO_CORREO)
-def capturar_correo_desde_acceso_manual(
-    request: Request,
-    token: str,
-    payload: ActualizarCorreoAcceso,
-    servicio: AccesoManualService = Depends(obtener_servicio_acceso),
-) -> None:
-    servicio.registrar_correo_desde_token(token, payload.correo_destinatario)
-
-
-# ─── 4. Resolución de token y diligenciamiento ─────────────────────────────────
-
-@enrutador.get(
-    "/token/{token}",
-    response_model=FormularioConDetalles,
-    summary="Resolver token de diligenciamiento",
-    description=(
-        "Valida el token incluido en el enlace enviado al destinatario y devuelve "
-        "el formulario SAGRILAFT pre-inicializado. El destinatario externo usa este "
-        "endpoint al hacer clic en el enlace recibido por correo."
-    ),
-    responses={
-        status.HTTP_404_NOT_FOUND: {"description": "Token inválido, no encontrado o ya consumido"},
-        status.HTTP_410_GONE: {"description": "El acceso ha expirado"},
-        status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Demasiadas solicitudes. Espere un momento antes de reintentar"},
-    },
-)
-@limitador.limit(_RATE_LIMIT_RESOLUCION_TOKEN)
-def obtener_formulario_por_codigo_acceso(
-    request: Request,
-    token: str,
-    servicio: AccesoManualService = Depends(obtener_servicio_acceso),
-) -> FormularioConDetalles:
-    return servicio.resolver_token(token)
+    servicio_sesion: SesionFormularioService = Depends(obtener_servicio_sesion),
+    config: AppConfig = Depends(obtener_config),
+) -> dict:
+    formulario = servicio.ingresar_con_enlace(solicitud.token)
+    sesion = servicio_sesion.emitir(formulario["id"])
+    sesion_cookie.poner(response, formulario["id"], sesion.token, sesion.vence, sesion_cookie.es_segura(config))
+    return {**formulario, "sesion": {"vence": sesion.vence}}
