@@ -48,7 +48,6 @@ from .expedientes import (
     SolicitudReaperturaRevisionFirmado,
     SolicitudRechazo,
     SolicitudAuditoriaAlerta,
-    SagrilaftConsultaManual,
     SolicitudCancelarFirma,
 )
 from .listas_cautela import BusquedaListaCautela, RespuestaListaCautela, ResultadoListaCautela
@@ -99,7 +98,6 @@ __all__ = [
     "SolicitudReaperturaRevisionFirmado",
     "SolicitudRechazo",
     "SolicitudAuditoriaAlerta",
-    "SagrilaftConsultaManual",
     "SolicitudCancelarFirma",
     # Listas de cautela
     "BusquedaListaCautela",
