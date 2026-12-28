@@ -169,6 +169,9 @@ export async function setupNetworkMocks(page, options = {}) {
     ...formDataMock,
   };
 
+  // La sesión real va en una cookie HttpOnly; aquí basta con devolver el vencimiento.
+  const conSesion = () => ({ ...formularioMock, sesion: { vence: new Date(Date.now() + 60 * 60 * 1000).toISOString() } });
+
   // ─── Login por código + PIN ───────────────────────────────────────────────
   await page.route('**/formularios/sesion/recuperar-por-acceso', async route => {
     if (route.request().method() !== 'POST') { await route.continue(); return; }
@@ -183,32 +186,40 @@ export async function setupNetworkMocks(page, options = {}) {
         body: JSON.stringify({ detail: 'Credenciales inválidas' }) });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(formularioMock),
-    });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(conSesion()) });
   });
 
-  // ─── Token URL ────────────────────────────────────────────────────────────
-  await page.route('**/accesos-manuales/token/**', async route => {
-    const method = route.request().method();
-    if (method === 'PATCH') {
-      await route.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify({ valido: true }) });
-      return;
-    }
-    if (method !== 'GET') { await route.continue(); return; }
-    if (tokenExpirado || route.request().url().includes('EXPIRED')) {
+  // ─── Enlace del correo (POST con el token en el cuerpo, un solo uso) ─────
+  await page.route('**/accesos-manuales/enlace/ingresar', async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    const { token } = JSON.parse(route.request().postData() || '{}');
+    if (tokenExpirado || String(token).includes('EXPIRED')) {
       await route.fulfill({ status: 410, contentType: 'application/json',
-        body: JSON.stringify({ detail: 'Token expirado' }) });
+        body: JSON.stringify({ detail: 'El acceso expiró' }) });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(formularioMock),
-    });
+    if (String(token).includes('USADO')) {
+      await route.fulfill({ status: 404, contentType: 'application/json',
+        body: JSON.stringify({ detail: 'El enlace de diligenciamiento no es válido.' }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(conSesion()) });
+  });
+
+  // ─── Sesión: recuperar al recargar, renovar y cerrar ─────────────────────
+  await page.route('**/formularios/9999/sesion', async route => {
+    const method = route.request().method();
+    if (method === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(conSesion()) });
+    } else if (method === 'DELETE') {
+      await route.fulfill({ status: 204 });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.route('**/formularios/9999/sesion/renovar', async route => {
+    await route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ vence: new Date(Date.now() + 60 * 60 * 1000).toISOString() }) });
   });
 
   // ─── Guardar / actualizar formulario (PUT) ───────────────────────────────

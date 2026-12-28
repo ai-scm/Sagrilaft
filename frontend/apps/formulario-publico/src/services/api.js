@@ -1,52 +1,104 @@
-import { requestJson, configurarTokenPortal } from '@shared/services/apiClient';
+import {
+  API_BASE,
+  leerDetalleError,
+  requestJson,
+  requestJsonConFecha,
+  configurarTokenPortal,
+  configurarManejadorAuthError,
+} from '@shared/services/apiClient';
+import { venceEnRelojLocal } from '../utils/vencimientoSesion';
 
-export { configurarTokenPortal };
+export { configurarTokenPortal, configurarManejadorAuthError };
+
+/*
+ * La llave de sesión de la contraparte viaja en una cookie HttpOnly, una por formulario:
+ * la pone el backend al ingresar y el navegador la manda sola en cada petición. Esta
+ * página nunca la lee ni la escribe; solo recibe la hora de vencimiento (`vence`).
+ */
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+/** Separa el formulario de los datos de la sesión y calcula el vencimiento local. */
+function _formularioYVencimiento({ datos, fechaServidor }) {
+  const { sesion, ...formulario } = datos ?? {};
+  return { formulario, venceMs: venceEnRelojLocal(sesion?.vence, fechaServidor) };
+}
+
+function _vencimiento({ datos, fechaServidor }) {
+  return venceEnRelojLocal(datos?.vence, fechaServidor);
+}
 
 export const api = {
-  // Formularios
   async obtenerFechaServidor() {
     return requestJson('/formularios/fecha-servidor');
   },
 
-  async crearFormulario(data = {}) {
-    return requestJson('/formularios/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-  },
+  // ─── Sesión ────────────────────────────────────────────────────────────────
 
-  async obtenerFormulario(codigo) {
+  /** Ingreso con código de petición + PIN. */
+  async ingresarConCodigo(codigoPeticion, pin) {
     try {
-      return await requestJson(`/formularios/${codigo}`);
+      return _formularioYVencimiento(await requestJsonConFecha('/formularios/sesion/recuperar-por-acceso', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ codigo_peticion: codigoPeticion, pin }),
+      }));
     } catch (err) {
-      if (err.status === 404) throw new Error('Formulario no encontrado');
+      if (err.status === 401) err.code = 'CREDENCIALES_INVALIDAS';
+      else if (err.status === 409) err.code = 'FORMULARIO_YA_ENVIADO';
+      else if (err.status === 410) err.code = 'ACCESO_EXPIRADO';
       throw err;
     }
   },
 
+  /** Ingreso con el enlace del correo. El token va en el cuerpo y sirve una sola vez. */
+  async ingresarConEnlace(token) {
+    try {
+      return _formularioYVencimiento(await requestJsonConFecha('/accesos-manuales/enlace/ingresar', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ token }),
+      }));
+    } catch (err) {
+      if (err.status === 404 || err.status === 422) err.code = 'ENLACE_USADO_O_INVALIDO';
+      else if (err.status === 410) err.code = 'ACCESO_EXPIRADO';
+      throw err;
+    }
+  },
+
+  /** Al recargar la página: recupera el formulario con la cookie vigente y la renueva. */
+  async recuperarSesion(formularioId) {
+    return _formularioYVencimiento(await requestJsonConFecha(`/formularios/${formularioId}/sesion`));
+  },
+
+  /** Cambia la llave vigente por otra nueva. Devuelve el nuevo vencimiento local. */
+  async renovarSesion(formularioId) {
+    return _vencimiento(await requestJsonConFecha(`/formularios/${formularioId}/sesion/renovar`, {
+      method: 'POST',
+    }));
+  },
+
+  /** Borra la cookie de este formulario. */
+  async cerrarSesion(formularioId) {
+    return requestJson(`/formularios/${formularioId}/sesion`, { method: 'DELETE' });
+  },
+
+  // ─── Formulario ────────────────────────────────────────────────────────────
+
   async actualizarFormulario(id, data) {
     return requestJson(`/formularios/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: JSON_HEADERS,
       body: JSON.stringify(data),
     });
   },
 
-  async enviarFormulario(id, credenciales = null, alertasIgnoradas = []) {
-    const payload = {
-      alertas_ignoradas: alertasIgnoradas,
-    };
-    if (credenciales) {
-      payload.credenciales = credenciales;
-    }
-    const opciones = {
+  async enviarFormulario(id, alertasIgnoradas = []) {
+    const resultado = await requestJson(`/formularios/${id}/enviar`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    };
-    
-    const resultado = await requestJson(`/formularios/${id}/enviar`, opciones);
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ alertas_ignoradas: alertasIgnoradas }),
+    });
     if (!resultado.valido) {
       const detalle = resultado.errores?.map(e => e.mensaje).join('\n') ?? 'El formulario no pudo enviarse';
       throw new Error(detalle);
@@ -54,7 +106,28 @@ export const api = {
     return resultado;
   },
 
-  // Documentos
+  /**
+   * PDF del formulario enviado. Con S3 el backend responde un enlace temporal en JSON;
+   * en local responde el archivo. Devuelve { url, nombre } o { archivo, nombre }.
+   */
+  async obtenerPdf(formularioId) {
+    const res = await fetch(`${API_BASE}/formularios/${formularioId}/pdf`, { credentials: 'same-origin' });
+    if (!res.ok) {
+      const err = new Error(await leerDetalleError(res));
+      err.status = res.status;
+      throw err;
+    }
+    if ((res.headers.get('content-type') ?? '').includes('application/json')) {
+      const { url, nombre_archivo } = await res.json();
+      return { url, nombre: nombre_archivo };
+    }
+    const disposicion = res.headers.get('content-disposition') ?? '';
+    const nombre = /filename="?([^";]+)"?/i.exec(disposicion)?.[1] ?? 'formulario.pdf';
+    return { archivo: await res.blob(), nombre };
+  },
+
+  // ─── Documentos ────────────────────────────────────────────────────────────
+
   async subirDocumento(formularioId, tipoDocumento, archivo) {
     const formData = new FormData();
     formData.append('tipo_documento', tipoDocumento);
@@ -72,81 +145,17 @@ export const api = {
     });
   },
 
-  // Validación
+  // ─── IA bajo demanda (rutas apagadas por defecto en el backend) ───────────
+
   async validarFormulario(id) {
-    return requestJson(`/validar/${id}`, {
-      method: 'POST',
-    });
+    return requestJson(`/validar/${id}`, { method: 'POST' });
   },
 
-  // Recuperación de sesión por acceso manual (código de petición + PIN)
-  async recuperarSesionPorAcceso(codigoPeticion, pin) {
-    try {
-      return await requestJson('/formularios/sesion/recuperar-por-acceso', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo_peticion: codigoPeticion, pin }),
-      });
-    } catch (err) {
-      if (err.status === 401) { err.code = 'CREDENCIALES_INVALIDAS'; throw err; }
-      if (err.status === 409) { err.code = 'FORMULARIO_YA_ENVIADO';  throw err; }
-      if (err.status === 410) { err.code = 'ACCESO_EXPIRADO';        throw err; }
-      throw err;
-    }
-  },
-
-  // Acceso via token de diligenciamiento (enlace recibido por correo)
-  async resolverTokenDiligenciamiento(token) {
-    try {
-      return await requestJson(`/accesos-manuales/token/${token}`);
-    } catch (err) {
-      if (err.status === 404) { err.code = 'TOKEN_INVALIDO';  throw err; }
-      if (err.status === 410) { err.code = 'ACCESO_EXPIRADO'; throw err; }
-      throw err;
-    }
-  },
-
-  // Compatibilidad historica: el flujo principal actual recibe el correo desde
-  // la creacion del acceso manual en el portal interno.
-  async actualizarCorreoPorToken(token, correo) {
-    try {
-      return await requestJson(`/accesos-manuales/token/${token}/correo`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ correo_destinatario: correo }),
-      });
-    } catch (err) {
-      if (err.status === 404) { err.code = 'TOKEN_INVALIDO';  throw err; }
-      if (err.status === 410) { err.code = 'ACCESO_EXPIRADO'; throw err; }
-      throw err;
-    }
-  },
-
-  /**
-   * Compatibilidad historica para accesos anteriores al correo obligatorio.
-   * Endpoint liviano: solo devuelve { correo_registrado: bool }.
-   * No carga el snapshot del formulario.
-   */
-  async verificarEstadoCorreo(token) {
-    try {
-      return await requestJson(`/accesos-manuales/token/${token}/estado-correo`);
-    } catch (err) {
-      if (err.status === 404) { err.code = 'TOKEN_INVALIDO';  throw err; }
-      if (err.status === 410) { err.code = 'ACCESO_EXPIRADO'; throw err; }
-      throw err;
-    }
-  },
-
-  // Pre-llenado IA
   async prefillDocumento(formularioId, docId) {
-    return requestJson(`/formularios/${formularioId}/documentos/${docId}/prefill`, {
-      method: 'POST',
-    });
+    return requestJson(`/formularios/${formularioId}/documentos/${docId}/prefill`, { method: 'POST' });
   },
 
   async prefillAll(formularioId) {
-    return requestJson(`/formularios/${formularioId}/prefill-all`, {
-      method: 'POST',
-    });
+    return requestJson(`/formularios/${formularioId}/prefill-all`, { method: 'POST' });
   },
 };

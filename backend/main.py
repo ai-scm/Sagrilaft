@@ -28,6 +28,8 @@ from domain.excepciones import (
     FormularioNoEditableError,
     FormularioNoEncontradoError,
     FormularioYaEnviadoError,
+    OrigenNoPermitidoError,
+    SesionFormularioInvalidaError,
     SinPermisoError,
     TokenConsumidoError,
     TokenDiligenciamientoInvalidoError,
@@ -182,6 +184,8 @@ def _registrar_manejadores_excepcion(app: FastAPI) -> None:
 
     app.add_exception_handler(SinPermisoError,             handler_seguridad(403, "ACCESS_DENIED", "Acceso denegado"))
     app.add_exception_handler(CredencialesAccesoInvalidasError, handler_seguridad_from_exception(401, "CREDENTIALS_INVALID"))
+    app.add_exception_handler(SesionFormularioInvalidaError, handler_seguridad_from_exception(401, "SESSION_INVALID"))
+    app.add_exception_handler(OrigenNoPermitidoError, handler_seguridad_from_exception(403, "ORIGIN_REJECTED"))
     app.add_exception_handler(WebhookTokenInvalidoError,   handler_seguridad(403, "WEBHOOK_TOKEN_INVALID", "Token de webhook inválido"))
     app.add_exception_handler(FormularioNoEncontradoError, handler(404, "Formulario no encontrado"))
     app.add_exception_handler(FormularioNoEditableError, handler_from_exception(400))

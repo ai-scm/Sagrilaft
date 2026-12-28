@@ -1,6 +1,7 @@
 import pytest
 
 from soporte.accesos import crear_acceso_manual
+from soporte.sesion import usar_enlace
 
 
 pytestmark = pytest.mark.integration
@@ -13,9 +14,7 @@ def _crear_acceso_manual(cliente_api):
 def test_destinatario_entra_por_link_autoguarda_y_retoma_con_codigo_pin(cliente_api):
     acceso = _crear_acceso_manual(cliente_api)
 
-    respuesta_link = cliente_api.get(
-        f"/api/accesos-manuales/token/{acceso['token_diligenciamiento']}"
-    )
+    respuesta_link = usar_enlace(cliente_api, acceso['token_diligenciamiento'])
 
     assert respuesta_link.status_code == 200, respuesta_link.text
     formulario_por_link = respuesta_link.json()

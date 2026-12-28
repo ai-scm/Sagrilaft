@@ -172,7 +172,7 @@ export default function FormularioSagrilaft() {
     step, formData, errors, helpField, setHelpField, pasosVisibles,
     rutaCorreccion, hayPasoAnterior,
     recuperacion,
-    codigoPeticion, estadoFormulario, camposACorregir, formDataOriginal, tablasOriginales,
+    formularioId, codigoPeticion, estadoFormulario, camposACorregir, formDataOriginal, tablasOriginales,
     documentos, saving, uploadingDoc, eliminandoDoc,
     estadoConfirmacion, confirmarEliminacion, cancelarEliminacion,
     juntaDirectiva, accionistas, beneficiarios, submitted, lastSaved,
@@ -181,7 +181,7 @@ export default function FormularioSagrilaft() {
     infoBancariaPagos, handleInfoBancariaPagosChange, addInfoBancariaPagos, eliminarInfoBancariaPagos,
     handleChange, handleMonedaExtranjeraChange, handleActividadChange, handleTiposTransaccionChange,
     handleMonedaDeclaracionChange,
-    handleFileChange, handleRemoveFile, handleSaveDraft,
+    handleFileChange, handleRemoveFile, handleSaveDraft, handleSalir,
     handleNext, handlePrev, handleStepClick, irAPasoCorreccion, handleSubmit,
     handleJuntaChange, handleJuntaTipoIdChange, addJuntaMember, eliminarJuntaMember,
     handleAccionistaChange, handleAccionistaTipoIdChange, addAccionista, eliminarAccionista,
@@ -196,7 +196,7 @@ export default function FormularioSagrilaft() {
   const disclaimerRadicacion = useDisclaimerRadicacion();
 
   if (submitted) {
-    return <SubmittedView codigoPeticion={codigoPeticion} />;
+    return <SubmittedView formularioId={formularioId} codigoPeticion={codigoPeticion} />;
   }
 
   const pasoProps = { formData, onChange: handleChange, onOpenHelp: setHelpField, errors };
@@ -236,6 +236,16 @@ export default function FormularioSagrilaft() {
         <header className="app-header">
           <h1>FORMULARIO DE VINCULACIÓN O ACTUALIZACIÓN DE CONTRAPARTE</h1>
           <p className="subtitle">SAGRILAFT - Sistema de Autocontrol de Riesgo de LA/FT</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleSalir}
+            disabled={saving}
+            title="Guarda su avance y cierra la sesión"
+            style={{ marginTop: '12px' }}
+          >
+            Salir
+          </button>
         </header>
 
         <main className="main-content">
