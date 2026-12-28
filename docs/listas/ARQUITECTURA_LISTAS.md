@@ -76,7 +76,9 @@ no altera el historial.
 Antes de v2 existían dos caminos: la verificación del expediente con
 `ConsultorListasCautela` (dummy por prefijos, cliente Tusdatos en
 `infrastructure/servicios_externos/sagrilaft/real.py`) y `ListaCautelaService`
-con proveedores en memoria que calculaba un riesgo contando listas. Hoy:
+con proveedores en memoria que calculaba un riesgo contando listas. Ambos se
+borraron del repositorio en las ramas `fix/quitar-cadena-consultor-v1` y
+`fix/quitar-servicio-listas-v1`. Hoy:
 
 - `POST /api/expedientes/{id}/verificar-sagrilaft`, `GET /api/expedientes/{id}/sagrilaft/pdf`
   y `POST /api/listas-cautela/buscar` responden **410** después de autenticar.
@@ -85,8 +87,8 @@ con proveedores en memoria que calculaba un riesgo contando listas. Hoy:
   riesgo ALTO/MEDIO/BAJO del dummy antiguo, que respondía según el prefijo del documento
   (999, 888, 777 y 000 para error). El formulario público ya no tiene el método de
   búsqueda de listas, y la validación documental ya no consulta listas.
-- El código antiguo sigue en el repositorio pero no está conectado a ninguna ruta
-  de consulta. Su retiro definitivo está pendiente (ver
+- El código antiguo se retiró del repositorio. Solo queda la ruta informativa
+  `/api/expedientes/sagrilaft/disponibilidad` (ver
   [pendientes](OPERACION_PRUEBAS_Y_PENDIENTES.md#7-pendientes)).
 - `formularios.sagrilaft_reporte_id` y las filas `resultado_validacion` de tipo
   `lista_cautela` se conservan como **legado**. El historial las muestra aparte,

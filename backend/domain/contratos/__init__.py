@@ -7,8 +7,8 @@ Todos los nombres se reexportan aquí para mantener compatibles las
 importaciones existentes (`from domain.contratos import X`).
 
 Los Protocols (interfaces de puertos) viven en `domain.puertos` —
-ver `domain/puertos/extraccion_ia.py`, `validadores.py`,
-`firma_externa.py` y `proveedor_lista_cautela.py`.
+ver `domain/puertos/extraccion_ia.py`, `validadores.py`
+y `firma_externa.py`.
 """
 
 from __future__ import annotations
