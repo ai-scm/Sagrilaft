@@ -24,7 +24,6 @@ from domain.contratos.envio_formulario import (
     ResultadoEnvioFormulario,
 )
 from domain.contratos.firma import SolicitudFirmaCreada
-from domain.contratos.listas import RespuestaBusquedaLista, ResultadoBusquedaLista
 from domain.contratos.validacion import (
     AlertaInconsistencia,
     HallazgoValidacion,
@@ -37,8 +36,6 @@ __all__ = [
     "DocumentoDatos",
     "ErrorCampoFormulario",
     "HallazgoValidacion",
-    "RespuestaBusquedaLista",
-    "ResultadoBusquedaLista",
     "ResultadoComparacion",
     "ResultadoCreacionAcceso",
     "ResultadoEnvioFormulario",
