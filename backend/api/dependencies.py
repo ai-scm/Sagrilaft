@@ -62,7 +62,7 @@ from services.firma.firma_service import FirmaService
 from services.sesion.sesion_formulario_service import SesionFormularioService
 from services.formulario.documento_service import DocumentoService
 from services.formulario.formulario_service import FormularioService
-from infrastructure.servicios_externos.sagrilaft.fabrica import PROVEEDOR_DESHABILITADO
+from infrastructure.config.configuracion import PROVEEDOR_DESHABILITADO
 from services.listas.servicio_listas_cautela import ListaCautelaService
 from services.validacion.orquestador import OrquestadorValidacionDocumentos
 from services.validacion.validacion_service import ValidacionService
