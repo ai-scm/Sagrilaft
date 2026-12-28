@@ -78,11 +78,6 @@ class OperacionMotivada(DTO):
     clave: ClaveIdempotencia
 
 
-class AdmisionAdministrativa(DTO):
-    recepcion_id: UUID
-    intento_id: UUID
-
-
 class ProgresoImportacion(DTO):
     intento_id: UUID
     estado: EstadoIntento

@@ -1,8 +1,8 @@
 /**
  * E2E: Token expirado
  *
- * Valida que cuando el usuario accede con un token expirado (?token=EXPIRED),
- * el frontend muestra el mensaje de error adecuado y no carga el formulario.
+ * Enlace del correo vencido o ya usado, y PIN incorrecto: el frontend muestra el mensaje
+ * adecuado, no carga el formulario y el token no queda en la barra de direcciones.
  */
 import { test, expect } from '@playwright/test';
 import { setupNetworkMocks } from './utils/networkMocks';
@@ -13,13 +13,25 @@ test.describe('Token Expirado', () => {
     await setupNetworkMocks(page, { tokenExpirado: true });
 
     // Navegar con un token en la URL
-    await page.goto('/?token=EXPIRED_TOKEN_123');
+    await page.goto('/#t=EXPIRED_TOKEN_123');
 
     // El frontend debe mostrar el mensaje de acceso expirado
     await expect(page.getByText(/expirado|El acceso ha expirado/i)).toBeVisible({ timeout: 10000 });
 
     // No debe haber cargado el formulario principal
     await expect(page.getByText(/FORMULARIO DE VINCULACI/i)).not.toBeVisible();
+  });
+
+  test('Enlace ya usado pide entrar con código y PIN, y no deja el token en la dirección', async ({ page }) => {
+    await setupNetworkMocks(page);
+
+    await page.goto('/#t=USADO_TOKEN_456');
+
+    await expect(page.getByText(
+      'Este enlace ya se usó o no es válido. Ingrese con el código de petición y el PIN que recibió en el mismo correo.',
+    )).toBeVisible({ timeout: 10000 });
+    expect(page.url()).not.toContain('USADO_TOKEN_456');
+    await expect(page.getByText('Acceso Seguro')).toBeVisible();
   });
 
   test('Acceso con PIN incorrecto muestra mensaje de error', async ({ page }) => {

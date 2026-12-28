@@ -10,9 +10,12 @@ Diseño:
   - Los routers dependen solo de api.dependencies, api.schemas y domain.* (tipos).
 """
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Request
+
+from api import sesion_cookie
 from typing import Optional
 
+from domain.excepciones import OrigenNoPermitidoError, SesionFormularioInvalidaError
 from domain.puertos.extraccion_ia import ExtractorIAImp
 from domain.puertos.almacenamiento import IAlmacenamiento
 from domain.puertos.auditoria import RepositorioAuditoria
@@ -40,6 +43,7 @@ from infrastructure.composicion.dependencies import (
     obtener_storage,
 )
 from infrastructure.notificaciones.email_service import EmailService
+from infrastructure.seguridad.sesion_formulario import SesionFormulario, derivar_llave
 from services.acceso_manual.acceso_manual_service import AccesoManualService
 from services.auditoria.auditoria_service import AuditoriaService
 from services.expedientes.comparacion import ComparadorService
@@ -55,14 +59,10 @@ from services.expedientes.handlers import (
 )
 from services.expedientes.reportes import RendereadorReporteService
 from services.firma.firma_service import FirmaService
+from services.sesion.sesion_formulario_service import SesionFormularioService
 from services.formulario.documento_service import DocumentoService
 from services.formulario.formulario_service import FormularioService
-from services.formulario.verificacion_sagrilaft import ServicioVerificacionSagrilaft
-from infrastructure.servicios_externos.sagrilaft.fabrica import (
-    PROVEEDOR_DESHABILITADO,
-    obtener_consultor_listas,
-)
-from services.listas.servicio_listas_cautela import ListaCautelaService
+from infrastructure.config.configuracion import PROVEEDOR_DESHABILITADO
 from services.validacion.orquestador import OrquestadorValidacionDocumentos
 from services.validacion.validacion_service import ValidacionService
 
@@ -72,11 +72,6 @@ from services.validacion.validacion_service import ValidacionService
 def obtener_orquestador(solicitud: Request) -> OrquestadorValidacionDocumentos:
     """Obtiene el orquestador de validación documental registrado en app.state."""
     return solicitud.app.state.orchestrator
-
-
-def obtener_servicio_lista_cautela(solicitud: Request) -> ListaCautelaService:
-    """Obtiene el servicio de listas de cautela registrado en app.state."""
-    return solicitud.app.state.servicio_listas_cautela
 
 
 def obtener_max_upload_mb(config: AppConfig = Depends(obtener_config)) -> int:
@@ -98,6 +93,56 @@ def obtener_servicio_acceso(
     notificador: INotificador = Depends(obtener_servicio_email),
 ) -> AccesoManualService:
     return AccesoManualService(repo, config.frontend_urls[0], notificador)
+
+
+def obtener_servicio_sesion(
+    repo: RepositorioAccesoManual = Depends(obtener_repo_acceso),
+    config: AppConfig = Depends(obtener_config),
+) -> SesionFormularioService:
+    return SesionFormularioService(repo, derivar_llave(config.secret_key))
+
+
+_METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+
+
+def exigir_origen_propio(solicitud: Request, config: AppConfig = Depends(obtener_config)) -> None:
+    """Las acciones que modifican tienen que venir de la página del formulario.
+
+    El navegador manda el encabezado Origin en toda petición que no es GET. Si falta o es
+    de otro sitio, se rechaza con 403: así otra página no puede usar la sesión de la
+    contraparte (CSRF). La cookie además es SameSite=Strict.
+    """
+    if solicitud.method in _METODOS_SEGUROS:
+        return
+    origen = (solicitud.headers.get("origin") or "").rstrip("/")
+    permitidos = {url.rstrip("/") for url in config.frontend_urls}
+    if not origen or origen not in permitidos:
+        raise OrigenNoPermitidoError()
+
+
+def sesion_del_formulario(
+    formulario_id: str,
+    solicitud: Request,
+    _origen: None = Depends(exigir_origen_propio),
+    config: AppConfig = Depends(obtener_config),
+    servicio: SesionFormularioService = Depends(obtener_servicio_sesion),
+) -> SesionFormulario:
+    """Exige la llave de sesión del formulario de la URL.
+
+    Toda ruta que lee o modifica un formulario de la contraparte pasa por aquí. La llave
+    llega en la cookie de ese formulario (ver api.sesion_cookie) y tiene que ser válida,
+    del acceso y del PIN vigentes, y de este formulario: la de otro formulario se rechaza
+    igual que una falsa (401, mismo mensaje). Las acciones que modifican, además, tienen
+    que venir de la página del formulario (Origin). Si el formulario se puede modificar en
+    su estado actual lo decide el servicio de cada ruta.
+    """
+    token = sesion_cookie.leer(solicitud, formulario_id, sesion_cookie.es_segura(config))
+    if not token:
+        raise SesionFormularioInvalidaError("sin llave")
+    sesion = servicio.validar(token)
+    if sesion.formulario_id != formulario_id:
+        raise SesionFormularioInvalidaError("la llave es de otro formulario")
+    return sesion
 
 
 def obtener_alertas_portal(solicitud: Request) -> Optional[IAlertasPortal]:
@@ -257,31 +302,7 @@ def obtener_servicio_validacion(
     return ValidacionService(repo, orquestador)
 
 
-def obtener_servicio_verificacion_sagrilaft(
-    repo: RepositorioExpediente = Depends(obtener_repo_expediente),
-    config: AppConfig = Depends(obtener_config),
-) -> ServicioVerificacionSagrilaft:
-    consultor = obtener_consultor_listas(config.listas_cautela)
-    return ServicioVerificacionSagrilaft(consultor, repo)
-
-
 def sagrilaft_habilitado(config: AppConfig = Depends(obtener_config)) -> bool:
     """Estado del feature flag PROVEEDOR_LISTAS_CAUTELA (única fuente: AppConfig)."""
     return config.listas_cautela.proveedor != PROVEEDOR_DESHABILITADO
 
-
-def exigir_sagrilaft_habilitado(habilitado: bool = Depends(sagrilaft_habilitado)) -> None:
-    """Corta la petición HTTP antes de llegar al servicio si el flag está apagado.
-
-    El adaptador Deshabilitado (Null Object) sigue existiendo para quien lo
-    inyecte directamente, pero los endpoints HTTP de verificación/descarga no
-    deben ejecutar una consulta que en realidad no verifica nada.
-    """
-    if not habilitado:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "La verificación SAGRILAFT está deshabilitada por configuración "
-                "(PROVEEDOR_LISTAS_CAUTELA=deshabilitado)."
-            ),
-        )

@@ -321,8 +321,9 @@ rol actual no se puede tomar.
 Hay dos fuentes:
 
 - **Registros de la aplicación** (`/sagrilaft/<ambiente>/ecs/backend`). Los avisos de
-  seguridad (`RATE_LIMIT_EXCEEDED`, `CREDENTIALS_INVALID`, `ACCESS_DENIED`,
-  `AUTH_FAILED`) traen `ip=` con la IP real del visitante. Si en cambio aparece una
+  seguridad (`RATE_LIMIT_EXCEEDED`, `CREDENTIALS_INVALID`, `SESSION_INVALID`,
+  `ORIGIN_REJECTED`, `ACCESS_DENIED`, `AUTH_FAILED`) traen `ip=` con la IP real del
+  visitante. Si en cambio aparece una
   dirección `10.0.x.x`, el backend no está leyendo la IP real: revisar que
   `TRUSTED_PROXY_IPS` sea la red de la VPC. Las líneas de acceso del servidor web
   (`INFO:     10.0.x.x:puerto - "POST /api/..."`) siempre muestran la IP del
@@ -340,7 +341,7 @@ avisos traen la misma IP `10.0.x.x`, se perdió la IP real.
 ## 9. Correo
 
 Los correos salen por SES desde `no-reply-sagrilaft@ia.blend360.com`, con respuesta a
-`legal@blend360.com`. El dominio `ia.blend360.com` está verificado en SES con DKIM; la
+`legalcol@blend360.com`. El dominio `ia.blend360.com` está verificado en SES con DKIM; la
 identidad se creó fuera de este proyecto y CDK solo la importa.
 
 **Outlook y Hotmail pueden mandar los correos a spam.** Gmail y Yahoo los entregan en la
@@ -369,6 +370,29 @@ Si una contraparte no recibe el correo:
   ejemplo), lanzarlo con `nohup … > log 2>&1 < /dev/null &` para que siga aunque se cierre
   la sesión.
 
+<a id="acceso-contraparte"></a>
+## 11. La contraparte no puede entrar o el formulario la saca
+
+Cómo funciona el acceso: [Arquitectura de la aplicación](../arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes).
+
+| Lo que cuenta la contraparte | Qué pasa | Qué hacer |
+|---|---|---|
+| «Este enlace ya se usó o no es válido» | El enlace del correo sirve una sola vez. También pasa si lo abrió otra persona, si se reenvió el correo o si alguien del equipo lo abrió para probarlo | Que entre con el código de petición y el PIN del mismo correo |
+| «Su sesión se cerró por inactividad» o «Su sesión terminó» | La sesión dura 60 minutos sin actividad y nunca más de 12 horas. También se cierra si se reenvió el acceso con un PIN nuevo | Que vuelva a entrar con código y PIN (el PIN más reciente). Lo que guardó no se pierde |
+| Al cerrar la pestaña y volver, le pide código y PIN | Es lo esperado: la pestaña olvida el formulario al cerrarse y el enlace ya se usó. Recargar la página sí la mantiene adentro | Que entre con código y PIN |
+| «El acceso ha expirado» | Venció el plazo de 15 días hábiles, o el formulario ya se envió | Revisar el acceso en el portal; si venció, generar uno nuevo |
+| No puede descargar el PDF después de enviar | La sesión terminó | El equipo lo descarga desde el portal y se lo hace llegar |
+
+En los registros del backend:
+
+- `SECURITY event=SESSION_INVALID`: una petición llegó sin la llave del formulario, con
+  una falsa, de otro formulario o vencida. Unos pocos son normales (sesiones que
+  vencieron). Muchos desde una misma IP pueden ser alguien probando formularios ajenos.
+- `SECURITY event=ORIGIN_REJECTED`: una acción llegó sin la cabecera `Origin` del
+  formulario. Los navegadores la mandan siempre, así que no debería verse con usuarios
+  reales. Si aparece con ellos, revisar que `FRONTEND_URL` tenga exactamente la dirección
+  con que se abre el formulario (con `https://`).
+
 <a id="historial"></a>
 ## Historial de simulacros e incidentes
 
@@ -389,6 +413,11 @@ en el historial de git de este archivo.
 | 2026-10-21 | Primer corte de producción: el cliente de `cdk deploy` falló por red (`ECONNRESET`) después de que CloudFormation terminara | Producción quedó sana (verificación manual 12/12); el lock se liberó el 2026-10-24 |
 | 2026-11-03 | Primer intento de firma en producción | Zoho lo rechazó por falta de créditos de API ([P05](../produccion/PENDIENTES_PRODUCCION.md#p05)) |
 | 2026-12-04 | Limpieza de datos de prueba en staging y producción ([sección 7](#limpieza)) | Staging: 1102 filas y 246 archivos. Producción: 97 filas y 79 versiones de archivos. Keycloak intacto. Sin copia previa de la base, porque el rol ya no tenía permisos de RDS |
+| 2026-12-24 | Primer despliegue en staging con la copia de la cuenta anterior (`ef33be7`, PR #24), con el permission set `PS-SAGRILAFT-Deploy`. Respaldo de BD tomado el 2026-12-23 (snapshot `sagrilaft-staging-pre-ef33be7`) | Los 5 servicios quedaron 1/1; lectura y escritura en la cuenta vieja funcionaron |
+| 2026-12-24 | Despliegue en staging del acceso nuevo de las contrapartes (`6289926`, PR #26) | Los 5 servicios quedaron 1/1. Probado en Chrome; falta Safari y Edge ([P22](../produccion/PENDIENTES_PRODUCCION.md#p22)) |
+| 2026-12-27 | Despliegue en staging, una por una, de las ramas de limpieza 1, 2 y 3 (`c1518af`, `5b0bd2e`, `2c879f4`) | Cada una quedó 1/1 en los 5 servicios y se probó antes de seguir. En el último (`2c879f4`) ocurrió el incidente del candado (fila siguiente) |
+| 2026-12-27 | Incidente del candado al desplegar `2c879f4`: el instalador falló tras activar porque revisó 24 s antes de que Keycloak apagara su tarea vieja (vio dos *deployments*) | El stack y los 5 servicios estaban sanos; se comprobó a mano y se liberó el candado con `--if-match`. Se arregló el instalador para que espere y vuelva a revisar hasta 2 min antes de fallar (`fix/espera-servicios-deploy`, PR #31) |
+| 2026-12-28 | Despliegue en staging del release `e0220f2` (rama 4 + limpieza de código muerto, PR #32 y #33) | Los 5 servicios quedaron 1/1. El instalador ya no falló: el arreglo del candado hizo su trabajo. Probado en staging y cerrado con validación manual |
 
 Lección que sigue valiendo: los dos errores del webhook pasaron las pruebas porque las
 pruebas usaban el mismo formato que esperaba el código, no el que manda Zoho. Toda

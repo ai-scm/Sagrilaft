@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from html import escape
 import os
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from domain.formulario.entidades import FormularioDatos
@@ -40,12 +39,6 @@ _CORREO_DATOS_PERSONALES = os.getenv("VITE_CORREO_DATOS", "administrativocol@ble
 
 class DependenciaPdfNoInstaladaError(RuntimeError):
     pass
-
-
-@dataclass(frozen=True)
-class ArchivoPdfGenerado:
-    nombre_archivo: str
-    ruta_archivo: Path
 
 
 # ─── Presentación de valores ──────────────────────────────────────────────────
