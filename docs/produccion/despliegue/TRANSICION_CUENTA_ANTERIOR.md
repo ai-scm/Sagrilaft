@@ -64,28 +64,30 @@ arriba, las rutas de la carpeta nueva y que se quitaron los comandos de producci
 | 2026-12-20 | El backend, el trabajador de listas y las migraciones reciben `SMTP_REPLY_TO` (las respuestas a los correos van a `legal@blend360.com` y no a no-reply) | Cambian esas 3 definiciones de tarea, y el rol de arranque puede leer ese parámetro |
 | 2026-12-24 | `SMTP_REPLY_TO` cambia de `legal@blend360.com` a `legalcol@blend360.com` | Solo cambia el valor del parámetro SSM; las definiciones de tarea no cambian |
 
-**Antes del primer despliegue con la copia,** compararla con el staging real. Hay que pasar la
-imagen que corre hoy y los destinatarios reales de las alertas; con los valores del comando
-(`imageTag=synth-placeholder`) la comparación mostraría cambios que no existen:
+El primer despliegue con la copia se hizo el 2026-12-24 (release `ef33be7`, PR #24; el respaldo
+de BD `sagrilaft-staging-pre-ef33be7` se tomó el 2026-12-23). Desde entonces staging se ha
+desplegado varias veces con la copia (ver el
+[historial del runbook](../../operacion/RUNBOOK_OPERATIVO.md#historial)); el último release es
+`e0220f2`, del 2026-12-28.
+
+**Antes de cada despliegue con la copia,** compararla con el staging real, pasando la imagen que
+corre en ese momento y los destinatarios reales de las alertas; con los valores del comando
+(`imageTag=synth-placeholder`) la comparación mostraría cambios que no existen. El comando:
 
 ```bash
 cd infra/sagrilaft-cuenta-anterior
 export CUENTA_AWS=874641912777 HOSTED_ZONE_ID=<zona> CERTIFICATE_ARN=<certificado de staging>
 export ALERTAS_STAGING="<valor de /sagrilaft/staging/config/ALERTAS_EMAIL_DESTINATARIO>"
-npm run diff:staging -- -c imageTag=<SHA completo que muestra /health de staging>
+npm run diff:staging -- -c imageTag=<SHA completo que corre en staging; se confirma con aws ecs describe-task-definition, no con /health>
 ```
 
-Lo esperado son dos cambios: los archivos de `tmp/` del bucket de documentos pasan de
-borrarse a 1 día a 21 días (está en `dev` y no se había desplegado), y `SMTP_REPLY_TO`
-en las 3 tareas (tabla de arriba). Con staging apagado
-aparecen además los servicios pasando de 0 a 1. Cualquier reemplazo, borrado o parámetro
-distinto se revisa antes de desplegar.
+Revisar cualquier reemplazo, borrado o parámetro distinto antes de desplegar.
 
-**Permisos:** desde diciembre de 2026, el rol del equipo en la cuenta anterior
-(`PS-PowerUserAccess`) no puede leer CloudFormation, el balanceador, SSM ni el detalle de
-los servicios, ni asumir los roles de CDK. Con ese rol no se puede comparar, desplegar ni
-encender o apagar staging: hace falta que Cloud devuelva esos permisos o que lo haga
-alguien que los tenga.
+**Permisos:** el permission set `PS-SAGRILAFT-Deploy` (ticket #209683, [P23](../PENDIENTES_PRODUCCION.md#p23))
+da lectura y escritura en la cuenta anterior. Con él ya se desplegó staging varias veces desde
+el 2026-12-24 (desplegar). El rol anterior `PS-PowerUserAccess`
+no servía para esto: no podía leer CloudFormation, el balanceador, SSM ni el detalle de los
+servicios, ni asumir los roles de CDK.
 
 ## Regla mientras dure el traslado
 
