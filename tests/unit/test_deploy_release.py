@@ -627,6 +627,73 @@ def test_all_approved_pairs_together_match_the_deployed_template(env):
     assert release.comparison_template(deployed, None) != release.comparison_template(synthesized, None)
 
 
+def test_post_activate_waits_for_draining_service(runtime):
+    rt = manual_runtime(runtime)
+    original_aws = rt.aws
+    post_activate_calls = [0]
+    def aws(service, operation, *args):
+        result = original_aws(service, operation, *args)
+        if operation == "describe-services" and "activate" in rt.deployments:
+            post_activate_calls[0] += 1
+            if post_activate_calls[0] == 1:
+                for svc in result["services"]:
+                    if svc["serviceName"] == "keycloak":
+                        svc["deployments"].append({"rolloutState": "IN_PROGRESS"})
+        return result
+    rt.aws = aws
+    sleeps = []
+    import unittest.mock
+    with unittest.mock.patch("time.sleep", side_effect=lambda s: sleeps.append(s)):
+        assert release.coordinate(rt, True) == 3
+    assert len(sleeps) == 1 and sleeps[0] == 10
+    assert rt.locked and rt.saved["manual-validation.json"]["status"] == "pending"
+
+
+def test_post_activate_fails_immediately_on_failed_rollout(runtime):
+    rt = manual_runtime(runtime)
+    original_aws = rt.aws
+    def aws(service, operation, *args):
+        result = original_aws(service, operation, *args)
+        if operation == "describe-services" and "activate" in rt.deployments:
+            for svc in result["services"]:
+                if svc["serviceName"] == "keycloak":
+                    svc["deployments"] = [{"rolloutState": "FAILED"}]
+        return result
+    rt.aws = aws
+    sleeps = []
+    import unittest.mock
+    with unittest.mock.patch("time.sleep", side_effect=lambda s: sleeps.append(s)):
+        with pytest.raises(release.MigrationError, match="despliegue en curso o fallido"):
+            release.coordinate(rt, True)
+    assert sleeps == []
+    assert rt.locked
+
+
+def test_post_activate_fails_after_timeout_if_service_never_completes(runtime):
+    rt = manual_runtime(runtime)
+    original_aws = rt.aws
+    def aws(service, operation, *args):
+        result = original_aws(service, operation, *args)
+        if operation == "describe-services" and "activate" in rt.deployments:
+            for svc in result["services"]:
+                if svc["serviceName"] == "keycloak":
+                    svc["deployments"].append({"rolloutState": "IN_PROGRESS"})
+        return result
+    rt.aws = aws
+    elapsed = [0.0]
+    def fake_sleep(s):
+        elapsed[0] += s
+    def fake_monotonic():
+        return elapsed[0]
+    import unittest.mock
+    with unittest.mock.patch("time.sleep", side_effect=fake_sleep), \
+         unittest.mock.patch("time.monotonic", side_effect=fake_monotonic):
+        with pytest.raises(release.MigrationError, match="despliegue en curso o fallido"):
+            release.coordinate(rt, True)
+    assert elapsed[0] >= 120
+    assert rt.locked
+
+
 def test_prod_preflight_does_not_hide_other_changes_next_to_unicode_pairs():
     synthesized, deployed = template(), template()
     for path, original, observed in release.APPROVED_UNICODE_PAIRS:
