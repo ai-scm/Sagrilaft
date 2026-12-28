@@ -63,7 +63,6 @@ from services.sesion.sesion_formulario_service import SesionFormularioService
 from services.formulario.documento_service import DocumentoService
 from services.formulario.formulario_service import FormularioService
 from infrastructure.config.configuracion import PROVEEDOR_DESHABILITADO
-from services.listas.servicio_listas_cautela import ListaCautelaService
 from services.validacion.orquestador import OrquestadorValidacionDocumentos
 from services.validacion.validacion_service import ValidacionService
 
@@ -73,11 +72,6 @@ from services.validacion.validacion_service import ValidacionService
 def obtener_orquestador(solicitud: Request) -> OrquestadorValidacionDocumentos:
     """Obtiene el orquestador de validación documental registrado en app.state."""
     return solicitud.app.state.orchestrator
-
-
-def obtener_servicio_lista_cautela(solicitud: Request) -> ListaCautelaService:
-    """Obtiene el servicio de listas de cautela registrado en app.state."""
-    return solicitud.app.state.servicio_listas_cautela
 
 
 def obtener_max_upload_mb(config: AppConfig = Depends(obtener_config)) -> int:
