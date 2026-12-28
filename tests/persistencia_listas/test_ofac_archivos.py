@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select, func
 from infrastructure.persistencia.modelos_listas import (FuenteLista, VersionFuente, IntentoImportacion,
-    RegistroLista, RelacionRegistro, FuenteVersionActiva)
+    RegistroLista, RelacionRegistro, FuenteVersionActiva, RevisionComparacion)
 from services.listas.validacion_archivos import TrabajadorValidacionArchivos
 from services.listas.importacion_archivos import TrabajadorImportacionArchivos
 from services.listas.integridad_administrativa import verificar_version
@@ -82,9 +82,8 @@ def test_carga_importa_sella_deduplica_y_conserva_fecha(carga,monkeypatch):
             aprobador_emisor=carga.app.state.config.keycloak.issuer,aprobador_sujeto='revisor'))
     monkeypatch.setenv('LISTAS_ADMIN_POLITICA_ID',str(carga.politica_id))
     solicitud=solicitar(carga)
+    # La migración k21f34a567b8 permite que el mismo usuario cargue y apruebe; la auditoría guarda quién decide.
     identidad(carga,'operador-local',('listas_aprobador',))
-    assert decidir(carga,solicitud).status_code==403
-    identidad(carga,'revisor',('listas_aprobador',))
     aprobacion=decidir(carga,solicitud)
     assert aprobacion.status_code==201,aprobacion.text
     revision=aprobacion.json()['revision_id']
@@ -92,6 +91,7 @@ def test_carga_importa_sella_deduplica_y_conserva_fecha(carga,monkeypatch):
     assert respuesta.status_code==200,respuesta.text
     assert ejecutar(carga,solicitud,revision).json()==respuesta.json()
     with carga.sesiones() as sesion:
+        assert sesion.get(RevisionComparacion,UUID(revision)).actor_sujeto=='operador-local'
         assert sesion.get(FuenteVersionActiva,carga.fuente).version_id==versiones[0]
 
     with carga.sesiones() as sesion:
