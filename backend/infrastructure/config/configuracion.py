@@ -159,6 +159,14 @@ class AWSConfig:
     max_caracteres_log_respuesta: int = field(
         default_factory=lambda: _int_env("BEDROCK_RESPONSE_LOG_CHARS", 800)
     )
+    # Rutas de IA bajo demanda (prellenar un documento, prellenar todos y validar el
+    # formulario contra sus documentos). Ninguna pantalla las usa: la lectura con IA que
+    # usa el formulario ocurre al subir cada documento y no depende de esto. Apagadas por
+    # defecto para no dejar llamadas a Bedrock abiertas sin uso. Cómo reactivarlas:
+    # docs/produccion/configuracion/VARIABLES_DE_ENTORNO.md (Inteligencia artificial).
+    rutas_bajo_demanda_habilitadas: bool = field(
+        default_factory=lambda: os.getenv("IA_RUTAS_BAJO_DEMANDA", "false").lower() == "true"
+    )
 
 
 @dataclass(frozen=True)

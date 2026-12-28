@@ -82,6 +82,35 @@ Cualquiera puede verlas en el navegador: nunca deben llevar secretos.
 | `BEDROCK_MODEL_ID` | Modelo que lee los documentos. Vacía: la IA se apaga y solo queda un aviso en el registro | Sí en AWS (CDK no despliega sin ella). No en local |
 | `BEDROCK_MAX_TOKENS`, `BEDROCK_TEMPERATURE`, `BEDROCK_CONNECT_TIMEOUT_SECONDS`, `BEDROCK_READ_TIMEOUT_SECONDS`, `BEDROCK_MAX_ATTEMPTS`, `BEDROCK_PDF_MAX_PAGES`, `BEDROCK_DEFAULT_CONFIDENCE`, `BEDROCK_RESPONSE_LOG_CHARS` | Largo de la respuesta, tiempos de espera, reintentos, páginas que se envían y cuánto se guarda en el registro | No. Sus valores están en [Configuración en AWS](MATRIZ_AWS_CONFIG.md#ia-bedrock) |
 
+| `IA_RUTAS_BAJO_DEMANDA` | Enciende 3 rutas de IA que ninguna pantalla usa: prellenar un documento, prellenar todos y validar el formulario contra sus documentos. Apagada (`false`), responden 404 | No. Apagada por defecto, y no va en las plantillas ni en CDK mientras siga así |
+
+**La lectura con IA del formulario no depende de `IA_RUTAS_BAJO_DEMANDA`.** Cuando la
+contraparte sube un documento, el backend lo lee con IA y devuelve los campos sugeridos,
+que el formulario coloca solo. Eso funciona igual con la variable apagada.
+
+<a id="ia-rutas-bajo-demanda"></a>
+**Por qué están apagadas las 3 rutas (revisado el 2026-12-20).** Ninguna pantalla del
+formulario ni del portal las llama, en ninguna versión ni rama del repositorio. Tampoco las
+usa ningún script ni integración. Los resultados de la validación no se muestran en ningún
+lado. Abiertas, permitían llamar a Bedrock sin límite y sin uso real. El código se conserva.
+
+**Para volver a encenderlas:**
+
+1. Antes, ponerles límite de uso: un `@limitador.limit(...)` por ruta en
+   `backend/api/routers/formulario.py` y `validacion.py`, y en el firewall una regla de
+   límite para esas rutas.
+2. **En local:** `IA_RUTAS_BAJO_DEMANDA=true` en `.env`.
+3. **En AWS:** agregar el parámetro en `infra/sagrilaft/lib/constructs/config-parameters.ts`
+   y entregarlo al backend en `ecs-fargate.ts` (la prueba
+   `parametros-al-contenedor.test.ts` falla si se olvida este paso). Después, desplegar.
+4. Si una pantalla las va a usar, llamarlas desde el frontend: las funciones
+   `prefillDocumento`, `prefillAll` y `validarFormulario` ya existen en
+   `frontend/apps/formulario-publico/src/services/api.js`.
+
+La prueba `tests/integration/test_ia_rutas_bajo_demanda.py` comprueba tres cosas: que
+apagadas responden 404 sin llamar a la IA, que al encenderlas vuelven a funcionar, y que la
+lectura al subir sigue igual.
+
 En local, el modelo tiene que ser uno al que llegue la sesión SSO. El 2026-10-20 funcionaba
 `us.amazon.nova-pro-v1:0`. Con el rol recortado desde el 2026-12-04 es probable que
 ninguno funcione ([detalle](MATRIZ_AWS_CONFIG.md#credenciales-de-aws)).

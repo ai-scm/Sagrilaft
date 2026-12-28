@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.responses import Response
 
 from api.dependencies import (
+    exigir_ia_bajo_demanda,
     obtener_max_upload_mb,
     obtener_servicio_acceso,
     obtener_servicio_formulario,
@@ -349,10 +350,12 @@ def listar_documentos(
 
 
 # ─── Endpoints de pre-llenado con IA ─────────────────────────────────────────
+# Apagados por defecto (IA_RUTAS_BAJO_DEMANDA): ninguna pantalla los usa. El prellenado
+# real ocurre al subir cada documento (subir_documento devuelve campos_sugeridos).
 
 @enrutador.post(
     "/{formulario_id}/documentos/{doc_id}/prefill",
-    dependencies=[Depends(sesion_del_formulario)],
+    dependencies=[Depends(sesion_del_formulario), Depends(exigir_ia_bajo_demanda)],
 )
 async def prellenar_desde_documento(
     formulario_id: str,
@@ -370,7 +373,7 @@ async def prellenar_desde_documento(
 
 @enrutador.post(
     "/{formulario_id}/prefill-all",
-    dependencies=[Depends(sesion_del_formulario)],
+    dependencies=[Depends(sesion_del_formulario), Depends(exigir_ia_bajo_demanda)],
 )
 async def prellenar_todos_documentos(
     formulario_id: str,
