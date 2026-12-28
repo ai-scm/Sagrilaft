@@ -141,13 +141,20 @@ class RepositorioAccesoManualSQLAlchemy:
             orm.consumed_at = None
             orm.expires_at = nuevo_expires_at
 
-    def actualizar_correo_por_token(self, token: str, correo: str) -> None:
-        """Actualiza el correo_destinatario del acceso asociado a un token."""
-        _validar_correo_persistible(correo)
-        acceso = self._sesion.query(AccesoManual).filter(AccesoManual.token_diligenciamiento == token).first()
-        if acceso:
-            acceso.correo_destinatario = correo
-            self._sesion.commit()
+    def reemplazar_token_diligenciamiento(self, acceso_id: str, token_actual: str, token_nuevo: str) -> bool:
+        """Cambia el token del enlace solo si sigue siendo `token_actual`.
+
+        Es una sola sentencia UPDATE con la condición del token viejo: si dos pestañas usan
+        el mismo enlace a la vez, solo una lo cambia (la otra recibe False). Así el enlace
+        sirve una sola vez.
+        """
+        filas = (
+            self._sesion.query(AccesoManual)
+            .filter(AccesoManual.id == acceso_id, AccesoManual.token_diligenciamiento == token_actual)
+            .update({AccesoManual.token_diligenciamiento: token_nuevo}, synchronize_session=False)
+        )
+        self._sesion.commit()
+        return filas == 1
 
     def obtener_acceso_activo_por_correo(self, correo: str) -> Optional[AccesoManualDatos]:
         """Obtiene el acceso más reciente que no esté consumido ni expirado para un correo."""

@@ -8,9 +8,8 @@ Los módulos están nombrados con intención y organizados por contexto.
 from .acceso_manual import (
     AccesoManualCreado,
     AccesoManualResumen,
-    ActualizarCorreoAcceso,
     CredencialesAccesoManual,
-    EstadoCorreoAcceso,
+    IngresoConEnlace,
     SolicitudAccesoManual,
 )
 from .documentos import AlertaInconsistenciaResponse, DocumentoResponse
@@ -18,11 +17,12 @@ from .comunes import FechaServidorResponse
 from .formularios import (
     Accionista,
     BeneficiarioFinal,
-    CredencialesEnvioFormulario,
     EntidadConParticipacion,
     FormularioBase,
     FormularioConDetalles,
-    FormularioCreate,
+    DescargaPdfResponse,
+    FormularioConSesion,
+    SesionFormularioResponse,
     FormularioResponse,
     FormularioUpdate,
     InformacionBancariaPago,
@@ -48,10 +48,9 @@ from .expedientes import (
     SolicitudReaperturaRevisionFirmado,
     SolicitudRechazo,
     SolicitudAuditoriaAlerta,
-    SagrilaftConsultaManual,
     SolicitudCancelarFirma,
 )
-from .listas_cautela import BusquedaListaCautela, RespuestaListaCautela, ResultadoListaCautela
+from .listas_cautela import RespuestaListaCautela, ResultadoListaCautela
 from .validaciones import ValidacionResponse
 from .webhooks import ZohoWebhookPayload
 
@@ -59,9 +58,8 @@ __all__ = [
     # Acceso manual
     "AccesoManualCreado",
     "AccesoManualResumen",
-    "ActualizarCorreoAcceso",
     "CredencialesAccesoManual",
-    "EstadoCorreoAcceso",
+    "IngresoConEnlace",
     "SolicitudAccesoManual",
     # Documentos
     "AlertaInconsistenciaResponse",
@@ -70,11 +68,12 @@ __all__ = [
     # Formularios
     "Accionista",
     "BeneficiarioFinal",
-    "CredencialesEnvioFormulario",
     "EntidadConParticipacion",
     "FormularioBase",
     "FormularioConDetalles",
-    "FormularioCreate",
+    "DescargaPdfResponse",
+    "FormularioConSesion",
+    "SesionFormularioResponse",
     "FormularioResponse",
     "FormularioUpdate",
     "InformacionBancariaPago",
@@ -99,10 +98,8 @@ __all__ = [
     "SolicitudReaperturaRevisionFirmado",
     "SolicitudRechazo",
     "SolicitudAuditoriaAlerta",
-    "SagrilaftConsultaManual",
     "SolicitudCancelarFirma",
     # Listas de cautela
-    "BusquedaListaCautela",
     "RespuestaListaCautela",
     "ResultadoListaCautela",
     # Validaciones

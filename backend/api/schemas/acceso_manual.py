@@ -71,19 +71,7 @@ class CredencialesAccesoManual(BaseModel):
     pin: str
 
 
-class ActualizarCorreoAcceso(BaseModel):
-    """Datos para actualizar el correo de un acceso manual vía token."""
+class IngresoConEnlace(BaseModel):
+    """Token del enlace del correo. Va en el cuerpo para que no quede en ninguna URL."""
 
-    correo_destinatario: EmailStr
-
-
-class EstadoCorreoAcceso(BaseModel):
-    """
-    Respuesta liviana para verificar si el destinatario ya registró su correo.
-
-    Se conserva como compatibilidad operativa para enlaces historicos. En el
-    flujo principal actual el correo es obligatorio al crear el acceso manual.
-    No expone datos del formulario.
-    """
-
-    correo_registrado: bool
+    token: str = Field(min_length=20, max_length=200)

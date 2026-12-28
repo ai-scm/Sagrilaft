@@ -106,7 +106,7 @@ def strip_metadata(value):
     return value
 
 
-# Excepción aprobada para staging y prod: cinco rutas y pares completos, no reglas Unicode.
+# Excepción aprobada para staging y prod: seis rutas y pares completos, no reglas Unicode.
 # GetTemplate devuelve `?` donde el código sintetizado conserva tildes; se verificó el
 # mismo comportamiento en ambos stacks. Solo afecta a copias de comparación; nunca a
 # assemblies ni recursos AWS. Cualquier otro ambiente, ruta o texto sigue siendo estricto.
@@ -117,6 +117,7 @@ APPROVED_UNICODE_PAIRS = (
     (('Resources', 'EcrPortalInternoRepo64131791', 'Properties', 'LifecyclePolicy', 'LifecyclePolicyText'), '{"rules":[{"rulePriority":1,"description":"Mantener las últimas 30 imágenes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}', '{"rules":[{"rulePriority":1,"description":"Mantener las ?ltimas 30 im?genes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}'),
     (('Resources', 'EcrKeycloakRepoD812844A', 'Properties', 'LifecyclePolicy', 'LifecyclePolicyText'), '{"rules":[{"rulePriority":1,"description":"Mantener las últimas 30 imágenes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}', '{"rules":[{"rulePriority":1,"description":"Mantener las ?ltimas 30 im?genes para ahorrar costos","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}'),
     (('Resources', 'DashboardNegocio53ADAF63', 'Properties', 'DashboardBody', 'Fn::Join', 1, 0), '{"widgets":[{"type":"metric","width":24,"height":6,"x":0,"y":0,"properties":{"view":"bar","title":"Tasas de Éxito: Decisiones de Expedientes","region":"', '{"widgets":[{"type":"metric","width":24,"height":6,"x":0,"y":0,"properties":{"view":"bar","title":"Tasas de ?xito: Decisiones de Expedientes","region":"'),
+    (('Resources', 'CortafuegosWebAclSagrilaft9CBFE815', 'Properties', 'CustomResponseBodies', 'DemasiadasSubidas', 'Content'), '{"detail":"Demasiadas solicitudes. Intente más tarde."}', '{"detail":"Demasiadas solicitudes. Intente m?s tarde."}'),
 )
 
 
@@ -312,11 +313,42 @@ def deployed_template(rt):
     return json.loads(body) if isinstance(body, str) else body
 
 
-def services(rt, outputs, tag, count):
+def _any_rollout_failed(response):
+    for service in response["services"]:
+        for dep in service.get("deployments", []):
+            if dep.get("rolloutState") == "FAILED":
+                return True
+    return False
+
+
+def _all_rollouts_complete(response, count):
+    for service in response["services"]:
+        if not (service["status"] == "ACTIVE" and service["pendingCount"] == 0
+                and service["runningCount"] == service["desiredCount"]):
+            return False
+        if not (service["desiredCount"] == 0 if count == 0 else service["desiredCount"] >= count):
+            return False
+        deployments = service["deployments"]
+        if not (len(deployments) == 1 and deployments[0].get("rolloutState") == "COMPLETED"):
+            return False
+    return True
+
+
+def services(rt, outputs, tag, count, wait_timeout=0):
+    deadline = time.monotonic() + wait_timeout
     response = rt.aws("ecs", "describe-services", "--cluster", outputs["EcsClusterName"], "--services",
                       *(outputs[key] for key in SERVICES.values()))
     require(not response.get("failures") and len(response.get("services", [])) == 4, "Faltan servicios ECS")
     require({s["serviceName"] for s in response["services"]} == {outputs[k] for k in SERVICES.values()}, "Servicios inesperados")
+    while not _all_rollouts_complete(response, count):
+        require(not _any_rollout_failed(response), "Hay despliegue en curso o fallido")
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(10)
+        response = rt.aws("ecs", "describe-services", "--cluster", outputs["EcsClusterName"], "--services",
+                          *(outputs[key] for key in SERVICES.values()))
+        require(not response.get("failures") and len(response.get("services", [])) == 4, "Faltan servicios ECS")
+        require({s["serviceName"] for s in response["services"]} == {outputs[k] for k in SERVICES.values()}, "Servicios inesperados")
     for service in response["services"]:
         require(service["status"] == "ACTIVE" and service["pendingCount"] == 0
                 and service["runningCount"] == service["desiredCount"], "Servicio no estable")
@@ -480,7 +512,7 @@ def coordinate(rt, execute=False):
     rt.deploy("activate")
     outputs = stack_state(rt)
     require(comparison_template(deployed_template(rt), p["environment"]) == comparison_template(activate, p["environment"]), "Activación no coincide con template aprobado")
-    rt.save("active-services.json", services(rt, outputs, p["candidate_tag"], p["desired_count"]))
+    rt.save("active-services.json", services(rt, outputs, p["candidate_tag"], p["desired_count"], wait_timeout=120))
     if p.get("smoke_mode") == "manual":
         assert_lock()
         pending = {"status": "pending_manual", "runId": run_id, "planHash": fingerprint(p),

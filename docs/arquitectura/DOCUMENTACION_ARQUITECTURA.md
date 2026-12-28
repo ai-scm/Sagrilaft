@@ -169,6 +169,11 @@ Paso a paso: [guía de despliegue](../produccion/despliegue/GUIA_DESPLIEGUE_LOCA
   apenas se pasa del límite. No se hace en el cortafuegos porque este solo revisa los
   primeros 64 KB de cada petición.
 - **`FRONTEND_URL` obligatorio** en staging y producción, para no abrir CORS por error.
+  También decide qué `Origin` acepta el formulario; la infraestructura lo arma con los
+  mismos dominios que usa el balanceador, así que coinciden por construcción.
+- **Acceso de las contrapartes con llave de sesión en cookie**, una por formulario, y
+  enlace del correo de un solo uso. El detalle está en
+  [Arquitectura de la aplicación](ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes).
 
 ## Diagramas
 

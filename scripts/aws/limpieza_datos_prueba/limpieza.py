@@ -1,11 +1,26 @@
 """Limpieza de datos de prueba (P21). Corre DENTRO del contenedor backend (ECS Exec).
-Uso: python limpieza.py ensayo|ejecutar
+Uso: python limpieza.py ensayo|ejecutar [--confirmo-prod]
+- Fuera de staging (APP_ENV distinto de "staging", incluido producción o sin valor), `ejecutar`
+  exige --confirmo-prod. Sin eso se detiene antes de conectarse a la base. Staging no cambia.
 - BD: TRUNCATE (lista cerrada, sin CASCADE) en una transacción; guarda que Keycloak/catálogo no cambien.
   ensayo => ROLLBACK. ejecutar => COMMIT.
 - S3: borra TODAS las versiones y marcas de borrado bajo CLIENTES/, PROVEEDORES/, listas/custodia/, tmp/.
   Nunca toca _deployment/ (estado del orquestador de despliegues). ensayo => solo cuenta.
 Orden: BD primero; si S3 falla quedan archivos huérfanos (inofensivos) y se puede repetir."""
 import os, sys
+
+# Primero la confirmación: antes de leer credenciales o conectarse a nada.
+args = sys.argv[1:]
+confirmo_prod = "--confirmo-prod" in args
+args = [a for a in args if a != "--confirmo-prod"]
+modo = args[0] if len(args) == 1 else ""
+if modo not in ("ensayo", "ejecutar"):
+    sys.exit("Uso: python limpieza.py ensayo|ejecutar [--confirmo-prod]")
+ambiente = os.environ.get("APP_ENV", "")
+if modo == "ejecutar" and ambiente != "staging" and not confirmo_prod:
+    sys.exit(f"DETENIDO: el contenedor es de APP_ENV={ambiente or 'sin valor'}, no de staging. "
+             "Borrar datos aquí exige --confirmo-prod. No se tocó nada.")
+
 from urllib.parse import quote
 e = os.environ
 e.setdefault("DATABASE_URL", f"postgresql+psycopg://{quote(e['DB_USER'])}:{quote(e['DB_PASSWORD'])}@{e['DATABASE_HOST']}:5432/{e['DATABASE_NAME']}")
@@ -14,8 +29,6 @@ from sqlalchemy import text
 from infrastructure.persistencia.database import engine
 import boto3
 
-modo = sys.argv[1]
-assert modo in ("ensayo", "ejecutar"), "modo: ensayo|ejecutar"
 
 BORRAR = """borrador_consulta coincidencia_lista consulta_fuente evento_consulta evidencia_consulta
 hallazgo_proveedor progreso_consulta_externa revision_cumplimiento trabajo_consulta consulta_lista

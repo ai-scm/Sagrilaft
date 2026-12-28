@@ -84,6 +84,14 @@ const estilos = {
   inputFocus: {
     borderColor: 'var(--primary-500)',
   },
+  aviso: {
+    fontSize: '0.85rem',
+    color: 'var(--gray-700)',
+    background: 'var(--primary-50)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '10px 14px',
+    marginBottom: '20px',
+  },
   error: {
     fontSize: '0.85rem',
     color: 'var(--error)',
@@ -138,8 +146,9 @@ export default function PantallaIngreso() {
   const { 
     ingresarConCredenciales, 
     cargando, 
-    error, 
-    borradorLocal, 
+ error,
+    aviso,
+    borradorLocal,
     descartarBorrador 
   } = useDiligenciamiento();
   
@@ -235,6 +244,7 @@ export default function PantallaIngreso() {
             disabled={cargando}
           />
 
+          {aviso && !error && <div style={estilos.aviso} role="status">{aviso}</div>}
           {error && <div style={estilos.error} role="alert">{error}</div>}
 
           <button

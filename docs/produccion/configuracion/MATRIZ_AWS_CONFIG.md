@@ -53,7 +53,7 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 |---|---|---|---|
 | `APP_ENV` | Nombre del ambiente que ve la aplicación | `staging` | `production` |
 | `AWS_REGION` | Región | `us-east-1` | igual |
-| `FRONTEND_URL` | Orígenes web permitidos (CORS): formulario y portal | los dos dominios de staging | los dos dominios de producción |
+| `FRONTEND_URL` | Orígenes web permitidos (CORS y revisión de `Origin` del formulario): primero el formulario, después el portal. Con el primero se arma el enlace de los correos | los dos dominios de staging | los dos dominios de producción |
 | `PORTAL_INTERNO_URL` | Dirección del portal, para enlaces en correos | `https://staging-sagrilaft.ia.blend360.com` | `https://sagrilaft.ia.blend360.com` |
 | `UVICORN_WORKERS` | Procesos del backend por copia | `4` | `4` |
 | `TRUSTED_PROXY_IPS` | Red interna desde la que se acepta la IP real del visitante (la del balanceador). Ver [runbook](../../operacion/RUNBOOK_OPERATIVO.md#ip-real) | `10.0.0.0/16` (CDK lo toma de la red) | igual |
@@ -87,7 +87,7 @@ Cuando staging y producción usan el mismo valor, aparece una sola vez.
 |---|---|---|
 | `SMTP_HOST` / `SMTP_PORT` | Servidor de correo de AWS (SES) | `email-smtp.us-east-1.amazonaws.com` / `587` |
 | `SMTP_FROM` y `SES_EMAIL_ORIGEN` | Remitente | `no-reply-sagrilaft@ia.blend360.com` |
-| `SMTP_REPLY_TO` | A quién llegan las respuestas | `legal@blend360.com` |
+| `SMTP_REPLY_TO` | A quién llegan las respuestas | `legalcol@blend360.com` |
 | `SES_NOTIFICACIONES_ENABLED` | Avisos internos por correo | `true` |
 | `ALERTAS_EMAIL_DESTINATARIO` | Quién recibe esos avisos; los mismos correos se suscriben a las alarmas | Se pasa al desplegar (`snsAlertasSub`). No se publica aquí; ver [destinatarios](#destinatarios) |
 | `SNS_NOTIFICACIONES_ENABLED` | Envío de avisos de la aplicación por SNS. Apagado: las alarmas de CloudWatch usan SNS por su cuenta | `false` |

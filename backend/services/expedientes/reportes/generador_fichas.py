@@ -10,7 +10,7 @@ Responsabilidades:
 
 import json
 from html import escape
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from services.expedientes.configuracion_campos_complejos import (
     ConfiguracionCamposComplejos,
@@ -19,26 +19,6 @@ from services.expedientes.configuracion_campos_complejos import (
 
 # Instancia global de configuración (puede ser inyectada en testing)
 _CONFIGURACION_GLOBAL = ConfiguracionCamposComplejos.por_defecto()
-
-
-def obtener_configuracion_comparador(nombre_campo: str) -> Dict[str, Any]:
-    """
-    Obtiene configuración de campos para un tipo de registro complejo.
-    
-    Nota: Esta función es un wrapper para compatibilidad con código existente.
-    En código nuevo, preferir usar ConfiguracionCamposComplejos directamente.
-    """
-    return _CONFIGURACION_GLOBAL.obtener(nombre_campo)
-
-
-def es_campo_complejo(nombre_campo: str) -> bool:
-    """
-    Determina si un campo requiere visualización como fichas o arreglo.
-    
-    Nota: Esta función es un wrapper para compatibilidad con código existente.
-    En código nuevo, preferir usar ConfiguracionCamposComplejos.es_campo_complejo().
-    """
-    return _CONFIGURACION_GLOBAL.es_campo_complejo(nombre_campo)
 
 
 def parsear_arreglo_valores(valor: Any) -> list:
