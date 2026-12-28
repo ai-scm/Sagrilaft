@@ -421,7 +421,9 @@ def cliente_api(sesion_bd, tmp_path, usuario_portal):
     hilo_servidor.start()
     _esperar_servidor(base_url)
 
-    cliente = httpx.Client(base_url=base_url, timeout=10.0)
+    # Como el navegador en la página del formulario: manda su Origin y guarda las cookies
+    # de sesión (una por formulario) que pone el backend al ingresar.
+    cliente = httpx.Client(base_url=base_url, timeout=10.0, headers={"Origin": "http://frontend.test"})
     try:
         yield cliente
     finally:

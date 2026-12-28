@@ -2,7 +2,7 @@
 Utilidades de manipulación de texto compartidas entre subsistemas.
 
 DRY: centraliza operaciones de texto que de otro modo se duplicarían en
-     validacion/comparadores, validacion/validadores y listas/proveedores_simulados.
+     validacion/comparadores y validacion/validadores.
 SRP: cada función tiene una única transformación bien definida.
 """
 

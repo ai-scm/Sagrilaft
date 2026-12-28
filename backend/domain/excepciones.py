@@ -61,10 +61,9 @@ class CredencialesAccesoInvalidasError(Exception):
 
 
 class TokenDiligenciamientoInvalidoError(Exception):
-    """El token nunca existió en el sistema."""
+    """El enlace no existe o ya se usó. No guarda el token, para que no termine en registros."""
 
-    def __init__(self, token: str) -> None:
-        self.token = token
+    def __init__(self) -> None:
         super().__init__("El enlace de diligenciamiento no es válido.")
 
 
@@ -106,6 +105,31 @@ class AccesoExpiradoError(Exception):
 
     def __init__(self) -> None:
         super().__init__("El acceso ha expirado. Solicite un nuevo enlace al área responsable.")
+
+
+class SesionFormularioInvalidaError(Exception):
+    """
+    Excepcion de dominio: la llave de sesión de la contraparte falta, no es válida,
+    venció o no corresponde al formulario.
+
+    Un solo tipo y un solo mensaje para todos los casos: la respuesta no dice cuál
+    falló. El motivo concreto queda solo en los registros de seguridad.
+    """
+
+    def __init__(self, motivo: str = "") -> None:
+        super().__init__("La sesión no es válida o venció. Vuelva a ingresar con su código y PIN.")
+        self.motivo = motivo
+
+
+class OrigenNoPermitidoError(Exception):
+    """
+    Excepcion de dominio: una acción que modifica el formulario no viene de la página del
+    formulario (encabezado Origin ausente o de otro sitio). Protege contra peticiones
+    falsas armadas desde otro sitio (CSRF), además de SameSite=Strict en la cookie.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("La solicitud no viene del formulario.")
 
 
 class SinPermisoError(Exception):

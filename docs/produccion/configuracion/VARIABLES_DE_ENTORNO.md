@@ -47,7 +47,7 @@ que las claves existan, no sus valores ni lo que hay en AWS.
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Ya no se usan en ningún ambiente. `validate_envs.py` las rechaza | — | Prohibidas |
 | `UVICORN_WORKERS` | Procesos del backend por contenedor | Local: Compose fija `1`. AWS: CDK fija `4` | No (`4`) |
 | `TRUSTED_PROXY_IPS` | Red desde la que el backend acepta la IP real del visitante que envía el balanceador. Con ella cuenta intentos y registra quién hizo qué ([runbook](../../operacion/RUNBOOK_OPERATIVO.md#ip-real)). Si está mal escrita, el backend no arranca | Local: Compose pone `172.0.0.0/8` (la red de Docker). AWS: la red interna, que CDK calcula | No (`127.0.0.1`) |
-| `SECRET_KEY` | Llave con la que se sella el PDF de auditoría. Si se cambia, los PDF anteriores ya no se pueden comprobar con la nueva | Local: `.env`. AWS: secreto `app_secret` | Sí. **Secreto** |
+| `SECRET_KEY` | Llave con la que se sella el PDF de auditoría y se firman las sesiones de las contrapartes. En staging y producción tiene que tener al menos 32 caracteres y no ser un valor de ejemplo, o el backend no arranca (en AWS la genera la infraestructura con 64). Si se cambia, los PDF anteriores ya no se pueden comprobar con la nueva y las contrapartes con el formulario abierto tienen que volver a ingresar | Local: `.env`. AWS: secreto `/bld/<ambiente>/sagrilaft/api` (en la cuenta anterior, `app_secret`) | Sí. **Secreto** |
 | `MAX_UPLOAD_SIZE_MB` | Tamaño máximo de un archivo subido | AWS: fija en CDK (`15`). Compose no la pasa | No (`15`) |
 | `JWKS_CACHE_TTL_SECONDS` | Cada cuánto el backend vuelve a pedir a Keycloak sus llaves públicas | No la pasan ni Compose ni CDK | No (`300`). Si se define vacía, el backend no arranca |
 | `PORTAL_AUTH_DISABLED` | En `true` apaga el inicio de sesión del portal. Solo para desarrollo: fuera de `development` el backend se niega a arrancar | Local: Compose. En AWS no se define | No |
@@ -64,7 +64,7 @@ que las claves existan, no sus valores ni lo que hay en AWS.
 
 | Variable | Para qué sirve | De dónde sale | ¿Obligatoria? |
 |---|---|---|---|
-| `FRONTEND_URL` | Direcciones web que pueden llamar al backend, separadas por coma. La primera también se usa al construir la imagen de Keycloak | Local: `.env`. AWS: parámetro | Sí en AWS. En local, `http://localhost:5173` |
+| `FRONTEND_URL` | Direcciones web del formulario y del portal, separadas por coma. Sirven para CORS y para la revisión de `Origin`: el formulario solo acepta acciones que vengan de una de ellas ([acceso de las contrapartes](../../arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes)). La primera es la del formulario: con ella se arma el enlace de los correos y se construye la imagen de Keycloak | Local: `.env`. AWS: parámetro | Sí en AWS. En local, `http://localhost:5173` |
 | `PORTAL_INTERNO_URL` | Dirección del portal, para los enlaces de los correos | Local: `.env`. AWS: parámetro | Sí |
 | `VITE_BACKEND_URL` | Dónde buscan los frontends el backend. Vacía en AWS: llaman a `/api` en el mismo dominio. En local, la dirección del backend | `.env` y `.env.staging`/`.env.prod` al construir | La clave debe existir; puede ir vacía |
 | `VITE_PORTAL_INTERNO_URL` | Dirección del portal dentro del formulario | Igual que la anterior, o el parámetro con `--from-ssm` | Sí al construir |
