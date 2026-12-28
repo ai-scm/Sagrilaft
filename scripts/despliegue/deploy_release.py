@@ -313,11 +313,42 @@ def deployed_template(rt):
     return json.loads(body) if isinstance(body, str) else body
 
 
-def services(rt, outputs, tag, count):
+def _any_rollout_failed(response):
+    for service in response["services"]:
+        for dep in service.get("deployments", []):
+            if dep.get("rolloutState") == "FAILED":
+                return True
+    return False
+
+
+def _all_rollouts_complete(response, count):
+    for service in response["services"]:
+        if not (service["status"] == "ACTIVE" and service["pendingCount"] == 0
+                and service["runningCount"] == service["desiredCount"]):
+            return False
+        if not (service["desiredCount"] == 0 if count == 0 else service["desiredCount"] >= count):
+            return False
+        deployments = service["deployments"]
+        if not (len(deployments) == 1 and deployments[0].get("rolloutState") == "COMPLETED"):
+            return False
+    return True
+
+
+def services(rt, outputs, tag, count, wait_timeout=0):
+    deadline = time.monotonic() + wait_timeout
     response = rt.aws("ecs", "describe-services", "--cluster", outputs["EcsClusterName"], "--services",
                       *(outputs[key] for key in SERVICES.values()))
     require(not response.get("failures") and len(response.get("services", [])) == 4, "Faltan servicios ECS")
     require({s["serviceName"] for s in response["services"]} == {outputs[k] for k in SERVICES.values()}, "Servicios inesperados")
+    while not _all_rollouts_complete(response, count):
+        require(not _any_rollout_failed(response), "Hay despliegue en curso o fallido")
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(10)
+        response = rt.aws("ecs", "describe-services", "--cluster", outputs["EcsClusterName"], "--services",
+                          *(outputs[key] for key in SERVICES.values()))
+        require(not response.get("failures") and len(response.get("services", [])) == 4, "Faltan servicios ECS")
+        require({s["serviceName"] for s in response["services"]} == {outputs[k] for k in SERVICES.values()}, "Servicios inesperados")
     for service in response["services"]:
         require(service["status"] == "ACTIVE" and service["pendingCount"] == 0
                 and service["runningCount"] == service["desiredCount"], "Servicio no estable")
@@ -481,7 +512,7 @@ def coordinate(rt, execute=False):
     rt.deploy("activate")
     outputs = stack_state(rt)
     require(comparison_template(deployed_template(rt), p["environment"]) == comparison_template(activate, p["environment"]), "Activación no coincide con template aprobado")
-    rt.save("active-services.json", services(rt, outputs, p["candidate_tag"], p["desired_count"]))
+    rt.save("active-services.json", services(rt, outputs, p["candidate_tag"], p["desired_count"], wait_timeout=120))
     if p.get("smoke_mode") == "manual":
         assert_lock()
         pending = {"status": "pending_manual", "runId": run_id, "planHash": fingerprint(p),
