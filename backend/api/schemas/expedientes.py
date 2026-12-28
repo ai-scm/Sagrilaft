@@ -164,14 +164,6 @@ class SolicitudRechazo(BaseModel):
         ),
     )
 
-class SagrilaftConsultaManual(BaseModel):
-    """Datos ingresados manualmente por el analista para consultar listas cautela."""
-    tipo_identificacion: str
-    numero_identificacion: str
-    nombre_completo: str
-    fecha_expedicion: Optional[str] = None
-
-
 class DisponibilidadSagrilaft(BaseModel):
     """Estado del feature flag de verificación SAGRILAFT (PROVEEDOR_LISTAS_CAUTELA).
 

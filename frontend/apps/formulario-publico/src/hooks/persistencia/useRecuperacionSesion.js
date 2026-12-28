@@ -1,20 +1,13 @@
 /**
  * Hook: useRecuperacionSesion
  *
- * Gestiona el flujo de recuperación de sesión identificado por código de petición + PIN.
+ * Carga en el formulario lo que devolvió el backend al abrir la sesión (ingreso con
+ * código + PIN, enlace del correo o recarga de la página; ver DiligenciamientoContext).
  *
- * La verificación del PIN requiere siempre una llamada de red al backend (el hash
- * Argon2 nunca se almacena en localStorage por razones de seguridad). El borrador
- * local se usa para detectar la existencia de una sesión previa y mostrar el modal,
- * pero las credenciales siempre se validan contra el servidor.
+ * Si el borrador local de ese mismo formulario es más reciente que el del servidor (por
+ * ejemplo, se recargó antes del autoguardado remoto), se usan los datos locales.
  *
- * Flujos de inicialización:
- *   - Token URL (?token=...): resuelve el enlace de diligenciamiento y carga el formulario.
- *   - Borrador local: detecta sesión previa y muestra el modal de recuperación.
- *   - Manual: el usuario pulsa "Recuperar sesión" desde el encabezado.
- *
- * SRP: única responsabilidad = detectar, identificar y restaurar sesiones previas.
- * DIP: depende de borradorStorage y api, no de implementaciones de persistencia.
+ * SRP: única responsabilidad = restaurar el estado del formulario desde la sesión.
  */
 
 import { useEffect, useCallback, useRef } from 'react';
@@ -28,7 +21,7 @@ const _CAMPOS_EXCLUIR_DE_FORMDATA = new Set([
   'campos_a_corregir',
   'junta_directiva', 'accionistas', 'beneficiario_final',
   'referencias_comerciales', 'referencias_bancarias', 'informacion_bancaria_pagos',
-  'documentos', 'validaciones',
+  'documentos', 'validaciones', '_borradorLocalPrecedente',
 ]);
 
 const _CAMPOS_BOOLEANOS_SI_NO = [
@@ -162,7 +155,7 @@ export function useRecuperacionSesion(setters) {
     setInfoBancariaPagos, setDocumentos, setAlertasServidor,
   } = setters;
 
-  const { snapshotInicial, credencialesRef, cerrarSesion } = useDiligenciamiento();
+  const { snapshotInicial, cerrarSesion } = useDiligenciamiento();
 
   const _restaurarDesdeSnapshot = useCallback((snapshot_recuperar_sesion) => {
     setFormData(_normalizarBooleanosFormulario(snapshot_recuperar_sesion.formData ?? {}));
@@ -209,16 +202,10 @@ export function useRecuperacionSesion(setters) {
 
   useEffect(() => {
     if (snapshotInicial) {
-      if (snapshotInicial.formularioId !== undefined) {
-        // Es un borrador local directamente (formato cliente)
-        restaurarDesdeSnapshotRef.current(snapshotInicial);
-      } else {
-        // Es respuesta del servidor (formato API)
-        restaurarDesdeSnapshotRef.current(_adaptarRespuestaServidor(
-          snapshotInicial, 
-          snapshotInicial._borradorLocalPrecedente
-        ));
-      }
+      restaurarDesdeSnapshotRef.current(_adaptarRespuestaServidor(
+        snapshotInicial,
+        snapshotInicial._borradorLocalPrecedente,
+      ));
     }
   }, [snapshotInicial]);
 
@@ -229,6 +216,5 @@ export function useRecuperacionSesion(setters) {
 
   return {
     abrirConError,
-    credencialesRef,
   };
 }

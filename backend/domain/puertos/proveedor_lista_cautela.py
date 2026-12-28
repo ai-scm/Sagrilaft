@@ -1,11 +1,8 @@
 """
 Puerto para proveedores individuales de listas de cautela.
 
-Distinto de `consultor_listas_cautela.ConsultorListasCautela`: aquel modela
-un único proveedor externo consolidado de verificación SAGRILAFT (con
-descarga de PDF), mientras que este modela N proveedores de listas
-individuales (OFAC, ONU, Procuraduría, etc.) que `ListaCautelaService`
-consulta y agrega.
+Modela N proveedores de listas individuales (OFAC, ONU, Procuraduría, etc.)
+que `ListaCautelaService` consulta y agrega.
 """
 
 from __future__ import annotations

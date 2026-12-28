@@ -10,7 +10,6 @@ import { JUNTA_INICIAL } from './useTablasDinamicas';
 // Mocks
 vi.mock('../../services/api', () => ({
   api: {
-    crearFormulario: vi.fn(),
     actualizarFormulario: vi.fn(),
     subirDocumento: vi.fn(),
     eliminarDocumento: vi.fn(),
@@ -44,6 +43,11 @@ vi.mock('../persistencia/useRecuperacionSesion', () => ({
   useRecuperacionSesion: vi.fn()
 }));
 
+const mockSalir = vi.fn();
+vi.mock('../../context/DiligenciamientoContext', () => ({
+  useDiligenciamiento: () => ({ salir: mockSalir }),
+}));
+
 vi.mock('./useFormValidacion', () => ({
   useFormValidacion: vi.fn(() => ({
     errors: {},
@@ -60,6 +64,16 @@ describe('useFormulario', () => {
   const mockAplicarErrores = vi.fn();
   const mockValidarPaso = vi.fn(() => ({}));
   const mockLimpiarError = vi.fn();
+  const mockLimpiarBorrador = vi.fn();
+  const mockGuardarBorradorLocal = vi.fn();
+  let settersActuales;
+
+  /** El formulario siempre existe: lo abre la sesión (ingreso, enlace o recarga). */
+  const montar = () => {
+    const hook = renderHook(() => useFormulario());
+    act(() => settersActuales.setFormularioId(123));
+    return hook;
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -74,19 +88,20 @@ describe('useFormulario', () => {
     // Default mock returns for persistence/recovery hooks to avoid breaking destructuring
     vi.mocked(persistenciaHooks.useFormPersistencia).mockReturnValue({
       lastSaved: null,
-      limpiarBorrador: vi.fn(),
-      guardarBorradorLocal: vi.fn()
+      limpiarBorrador: mockLimpiarBorrador,
+      guardarBorradorLocal: mockGuardarBorradorLocal
     });
-    
-    vi.mocked(recuperacionHooks.useRecuperacionSesion).mockReturnValue({
-      credencialesRef: { current: null },
-      abrirConError: vi.fn()
+
+    const abrirConError = vi.fn();
+    vi.mocked(recuperacionHooks.useRecuperacionSesion).mockImplementation((s) => {
+      settersActuales = s;
+      return { abrirConError };
     });
   });
 
   describe('1. Inicialización y Estado Base', () => {
     it('initializes with default values (Step 1)', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       expect(result.current.step).toBe(1);
       expect(result.current.formData).toEqual({});
@@ -98,7 +113,7 @@ describe('useFormulario', () => {
 
   describe('2. Flujo Exclusivo: Persona Natural', () => {
     it('purges enterprise-only variables when changing to natural', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       // Act: Set form data as if it were a juridica first
       act(() => {
@@ -121,7 +136,7 @@ describe('useFormulario', () => {
     });
 
     it('resets Step 4 tables when changing to natural', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       // Act: Add a member as juridica
       act(() => {
@@ -142,7 +157,7 @@ describe('useFormulario', () => {
     });
 
     it('builds payload with empty arrays for step 4 when natural, regardless of state', async () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       // Act: Setup as natural, but artificially populate the tables
       act(() => {
@@ -151,14 +166,13 @@ describe('useFormulario', () => {
       });
       
       // Trigger a sync by saving draft
-      api.crearFormulario.mockResolvedValueOnce({ id: 123, codigo_peticion: 'ABC' });
       await act(async () => {
         await result.current.handleSaveDraft();
       });
       
       // Assert payload sent to API
-      expect(api.crearFormulario).toHaveBeenCalled();
-      const payload = api.crearFormulario.mock.calls[0][0];
+      expect(api.actualizarFormulario).toHaveBeenCalledWith(123, expect.any(Object));
+      const payload = api.actualizarFormulario.mock.calls[0][1];
       
       expect(payload.tipo_persona).toBe('natural');
       expect(payload.junta_directiva).toEqual([]);
@@ -167,7 +181,7 @@ describe('useFormulario', () => {
     });
 
     it('clears all corporate and natural validation errors when changing to natural', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleChange({ target: { name: 'tipo_persona', value: 'natural' } });
@@ -182,7 +196,7 @@ describe('useFormulario', () => {
 
   describe('3. Flujo Exclusivo: Persona Jurídica', () => {
     it('purges natural-only variables when changing to juridica', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleChange({ target: { name: 'tipo_persona', value: 'natural' } });
@@ -200,7 +214,7 @@ describe('useFormulario', () => {
     });
 
     it('mutates corporate tables via exposed helpers', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleChange({ target: { name: 'tipo_persona', value: 'juridica' } });
@@ -219,7 +233,7 @@ describe('useFormulario', () => {
     });
 
     it('purges empty rows from tables when building payload', async () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleChange({ target: { name: 'tipo_persona', value: 'juridica' } });
@@ -227,13 +241,11 @@ describe('useFormulario', () => {
         result.current.handleJuntaChange(0, 'apellidos', 'Perez');
         // El resto (índice 1) queda vacío
       });
-      
-      api.crearFormulario.mockResolvedValueOnce({ id: 123, codigo_peticion: 'ABC' });
       await act(async () => {
         await result.current.handleSaveDraft();
       });
       
-      const payload = api.crearFormulario.mock.calls[0][0];
+      const payload = api.actualizarFormulario.mock.calls[0][1];
       
       // Expected: solo se envía la fila no vacía
       expect(payload.junta_directiva.length).toBe(1);
@@ -243,7 +255,7 @@ describe('useFormulario', () => {
 
   describe('4. Lógica de Cascada y Limpieza de Errores', () => {
     it('clears dependent fields when Moneda Extranjera is set to false', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleMonedaExtranjeraChange(true);
@@ -266,7 +278,7 @@ describe('useFormulario', () => {
     });
 
     it('clears ID number when ID type changes', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleChange({ target: { name: 'tipo_identificacion', value: 'CC' } });
@@ -284,7 +296,7 @@ describe('useFormulario', () => {
     });
 
     it('forces NA on actividad_especifica and moneda_declaracion_otra when not OTRA', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleActividadChange({ target: { value: 'Comercio' } });
@@ -316,7 +328,7 @@ describe('useFormulario', () => {
         limpiarError: vi.fn()
       });
 
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleNext(); // Falla porque simulamos que hay errores
@@ -327,7 +339,7 @@ describe('useFormulario', () => {
     });
 
     it('advances step on handleNext when no errors exist', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleChange({ target: { name: 'tipo_persona', value: 'juridica' } });
@@ -344,19 +356,17 @@ describe('useFormulario', () => {
 
   describe('6. Purgado de Tablas de Paso 6 y 7', () => {
     it('purges empty rows from Referencias and Info Bancaria on save', async () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       act(() => {
         result.current.handleReferenciaChange(0, 'nombre_establecimiento', 'Ref 1');
         result.current.handleInfoBancariaPagosChange(0, 'entidad_bancaria', 'Banco 1');
       });
-      
-      api.crearFormulario.mockResolvedValueOnce({ id: 123, codigo_peticion: 'ABC' });
       await act(async () => {
         await result.current.handleSaveDraft();
       });
       
-      const payload = api.crearFormulario.mock.calls[0][0];
+      const payload = api.actualizarFormulario.mock.calls[0][1];
       
       expect(payload.referencias_comerciales.length).toBe(1);
       expect(payload.referencias_comerciales[0].nombre_establecimiento).toBe('Ref 1');
@@ -367,9 +377,7 @@ describe('useFormulario', () => {
 
   describe('7. Lógica de Archivos e IA (Extracción y Borrado)', () => {
     it('merges suggested fields from AI when file is uploaded', async () => {
-      const { result } = renderHook(() => useFormulario());
-      
-      api.crearFormulario.mockResolvedValueOnce({ id: 123, codigo_peticion: 'ABC' });
+      const { result } = montar();
       api.subirDocumento.mockResolvedValueOnce({
         id: 1,
         extraccion_exitosa: true,
@@ -385,7 +393,7 @@ describe('useFormulario', () => {
     });
 
     it('clears associated formData when a document is deleted', async () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       // Inject some state
       act(() => {
@@ -393,7 +401,6 @@ describe('useFormulario', () => {
       });
       
       // Manually set the doc
-      api.crearFormulario.mockResolvedValueOnce({ id: 123, codigo_peticion: 'ABC' });
       api.subirDocumento.mockResolvedValueOnce({ id: 2, extraccion_exitosa: true });
       await act(async () => {
         await result.current.handleFileChange('rut', new File([''], 'rut.pdf'));
@@ -418,7 +425,7 @@ describe('useFormulario', () => {
 
   describe('8. Buscador Inverso de Errores (handleSubmit)', () => {
     it('navigates to the lowest step with errors when handleSubmit is called', async () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       // Advance to step 8 artificially
       act(() => {
@@ -446,10 +453,9 @@ describe('useFormulario', () => {
     it('procesa el envío exitoso', async () => {
       // Mock window.alert para que no rompa tests si falla algo
       const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => {});
-      api.crearFormulario.mockResolvedValueOnce({ id: 1, codigo_peticion: 'ABC' });
       api.enviarFormulario.mockResolvedValueOnce({});
       
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       
       // Forzar que el validador diga que todo está bien
       mockValidarPaso.mockReturnValue({});
@@ -466,16 +472,15 @@ describe('useFormulario', () => {
         try { await result.current.handleSubmit(); } catch (e) { console.log("ERROR IN SUBMIT:", e); }
       });
 
-      expect(api.enviarFormulario).toHaveBeenCalled();
+      expect(api.enviarFormulario).toHaveBeenCalledWith(123, expect.any(Array));  // sin PIN ni credenciales
       expect(result.current.submitted).toBe(true);
       expect(result.current.saving).toBe(false);
       alertMock.mockRestore();
     });
 
     it('abre modal de error (401) si las credenciales expiraron', async () => {
-      api.crearFormulario.mockResolvedValueOnce({ id: 1, codigo_peticion: 'ABC' });
       api.enviarFormulario.mockRejectedValueOnce({ status: 401 });
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       mockValidarPaso.mockReturnValue({});
 
       await act(async () => {
@@ -489,15 +494,14 @@ describe('useFormulario', () => {
       });
 
       // Se debió llamar al context mockAbrirConError (expuesto en recuperacion)
-      expect(result.current.recuperacion.abrirConError).toHaveBeenCalledWith(expect.stringContaining('Su sesión ha expirado'));
+      expect(result.current.recuperacion.abrirConError).toHaveBeenCalledWith(expect.stringContaining('Su sesión terminó'));
       expect(result.current.saving).toBe(false);
     });
 
     it('muestra alert con error 410 (enlace expirado)', async () => {
       const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => {});
-      api.crearFormulario.mockResolvedValueOnce({ id: 1, codigo_peticion: 'ABC' });
       api.enviarFormulario.mockRejectedValueOnce({ status: 410 });
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       mockValidarPaso.mockReturnValue({});
 
       await act(async () => {
@@ -516,9 +520,8 @@ describe('useFormulario', () => {
 
     it('muestra alert con mensaje genérico si hay otro error', async () => {
       const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => {});
-      api.crearFormulario.mockResolvedValueOnce({ id: 1, codigo_peticion: 'ABC' });
       api.enviarFormulario.mockRejectedValueOnce({ message: 'Error de servidor 500' });
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       mockValidarPaso.mockReturnValue({});
 
       await act(async () => {
@@ -535,13 +538,58 @@ describe('useFormulario', () => {
       alertMock.mockRestore();
     });
   });
+  describe('9b. Salir y formulario ya enviado', () => {
+    it('Salir guarda en el servidor, borra la copia local y cierra la sesión', async () => {
+      api.actualizarFormulario.mockResolvedValueOnce({});
+      const { result } = montar();
+
+      await act(async () => { await result.current.handleSalir(); });
+
+      expect(api.actualizarFormulario).toHaveBeenCalledWith(123, expect.any(Object));
+      expect(mockLimpiarBorrador).toHaveBeenCalled();
+      expect(mockSalir).toHaveBeenCalled();
+    });
+
+    it('si no se pudo guardar, Salir conserva la copia local y cierra igual', async () => {
+      api.actualizarFormulario.mockRejectedValueOnce(new Error('sin red'));
+      const { result } = montar();
+
+      await act(async () => { await result.current.handleSalir(); });
+
+      expect(mockLimpiarBorrador).not.toHaveBeenCalled();
+      expect(mockGuardarBorradorLocal).toHaveBeenCalled();
+      expect(mockSalir).toHaveBeenCalled();
+    });
+
+    it('al recargar un formulario ya enviado muestra la confirmación', () => {
+      const { result } = montar();
+      act(() => settersActuales.setEstadoFormulario('enviado'));
+      expect(result.current.submitted).toBe(true);
+    });
+
+    it('un formulario en corrección sigue siendo editable', () => {
+      const { result } = montar();
+      act(() => settersActuales.setEstadoFormulario('en_correccion'));
+      expect(result.current.submitted).toBe(false);
+    });
+
+    it('sube los documentos al formulario de la sesión, sin crear otro', async () => {
+      api.subirDocumento.mockResolvedValueOnce({ id: 9, extraccion_exitosa: true });
+      const { result } = montar();
+      await act(async () => {
+        await result.current.handleFileChange('rut', new File([''], 'rut.pdf'));
+      });
+      expect(api.subirDocumento).toHaveBeenCalledWith(123, 'rut', expect.any(File));
+    });
+  });
+
   describe('10. Navegación guiada en corrección', () => {
     /** Monta el hook con el formulario devuelto marcando campos de los pasos 2 y 6. */
     const montarEnCorreccion = (correccion) => {
       let setters;
       vi.mocked(recuperacionHooks.useRecuperacionSesion).mockImplementation((s) => {
         setters = s;
-        return { credencialesRef: { current: null }, abrirConError: vi.fn() };
+        return { abrirConError: vi.fn() };
       });
       const hook = renderHook(() => useFormulario());
       act(() => {
@@ -596,7 +644,7 @@ describe('useFormulario', () => {
     });
 
     it('sin corrección la barra solo permite volver atrás', () => {
-      const { result } = renderHook(() => useFormulario());
+      const { result } = montar();
       expect(result.current.rutaCorreccion).toBeNull();
       act(() => result.current.handleStepClick(3));
       expect(result.current.step).toBe(1);
