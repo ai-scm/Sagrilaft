@@ -115,8 +115,9 @@ el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P2
 <a id="p22"></a>
 ### P22 — Probar en staging el acceso nuevo de las contrapartes
 
-**Estado:** 🟡 Parcial: probado en staging el 2026-12-24 (commit `6289926`, rama `dev`
-con PR #26). Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
+**Estado:** 🟡 Parcial: probado en staging en Chrome (Linux) el 2026-12-24 (commit `6289926`,
+rama `dev` con PR #26). Staging corre hoy `e0220f2` (desplegado el 2026-12-28), que incluye
+estos mismos cambios. Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
 
 Los 3 huecos de seguridad quedaron cerrados en Chrome (Linux):
 
@@ -380,14 +381,12 @@ auditoría. Falta verificar que ninguna regla de ciclo de vida de S3 las borre
 <a id="p26"></a>
 ### P26 — Unir a `dev` la limpieza de la verificación SAGRILAFT vieja
 
-**Estado:** 🔴 Pendiente: rama `fix/codigo-muerto-sagrilaft` (un commit), con copia en GitHub,
-sin unir.
+**Estado:** 🟢 Cerrado el 2026-12-27: `fix/codigo-muerto-sagrilaft` unida a `dev` con el PR #28
+(commit `c1518af`) y desplegada en staging el mismo día.
 
 Quita la verificación SAGRILAFT vieja, que ya no usa nadie: su servicio, la dependencia que
 lo entregaba y lo que quedaba de ella en la ruta y los esquemas de expedientes. No cambia nada
 de lo que ve el usuario.
-
-**Para cerrarla:** unirla a `dev` con `merge --no-ff`, con las pruebas en verde.
 
 <a id="p27"></a>
 ### P27 — Modelo de ramas y despliegue
@@ -450,28 +449,55 @@ credenciales reales de la cuenta vieja y confirmar que no reemplaza ni borra rec
 existentes. Los pasos están en
 [TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md#origen-de-la-copia).
 
-1. `docs/pendientes-cuentas` — documentación
-2. `docs/pendientes-modelo-ramas` — documentación (las dos tocan
-   `PENDIENTES_PRODUCCION.md`: al unir la segunda habrá conflicto en ese archivo)
-3. `feature/infra-cuenta-anterior-limpia` (A) — va primero porque trae la copia de
-   infraestructura y los scripts con los que se despliega staging de la cuenta vieja, y el
-   cortafuegos por países que se quiere probar. También debe estar en `dev` antes de
-   `feature/nomenclatura-blend`: cuando esa rama cambie los nombres en la carpeta original,
-   la copia será la única forma de desplegar staging en la cuenta vieja
-4. `fix/codigo-muerto-sagrilaft` (base de las de limpieza)
-5. `fix/quitar-cadena-consultor-v1` ← depende de 4
-6. `fix/quitar-funciones-listas-v1` (independiente, sale de `dev`)
-7. `fix/quitar-servicio-listas-v1` ← depende de 6
-8. `fix/confirmacion-limpieza-datos` (C) — independiente
-9. `fix/apagar-rutas-ia-sin-uso` (B) — independiente
-10. `fix/sesion-formulario-limpia` (D) — independiente, pero ver nota B+D abajo
-11. Las demás ramas `fix/` de limpieza — independientes entre sí
+Estado al 2026-12-28 (fechas y PR confirmados con `git log`; staging corre hoy `e0220f2`):
+
+**Ya unidas a `dev` y probadas en staging:**
+
+1. `docs/pendientes-cuentas` — documentación. ✅ Unida (PR #21, 2026-12-23).
+2. `docs/pendientes-modelo-ramas` — documentación. ✅ Unida (PR #22, 2026-12-23).
+3. `feature/infra-cuenta-anterior-limpia` (A) — copia de infraestructura y scripts con los
+   que se despliega staging de la cuenta vieja, y el cortafuegos por países. ✅ Unida
+   (PR #24, 2026-12-23).
+4. `fix/codigo-muerto-sagrilaft` (rama 1, base de las de limpieza). ✅ Unida (PR #28,
+   `c1518af`) y probada en staging el 2026-12-27.
+5. `fix/quitar-cadena-consultor-v1` (rama 2) ← dependía de 4. ✅ Unida (PR #29, `5b0bd2e`) y
+   probada en staging el 2026-12-27.
+6. `fix/quitar-funciones-listas-v1` (rama 3). ✅ Unida (PR #30, `2c879f4`) y probada en
+   staging el 2026-12-27. En este despliegue ocurrió el incidente del candado (ver abajo).
+7. `fix/espera-servicios-deploy` — arreglo del instalador tras el incidente del candado.
+   ✅ Unida (PR #31, `469236a`, 2026-12-27). Solo cambia el instalador; no se despliega por
+   sí sola, se probó con el release `e0220f2`.
+8. `fix/quitar-servicio-listas-v1` (rama 4) ← dependía de 6. ✅ Unida (PR #32, 2026-12-28) y
+   probada en staging el 2026-12-28 dentro del release `e0220f2`.
+9. `fix/limpieza-codigo-muerto` — junta la limpieza de código muerto que estaba repartida
+   (esquema `BusquedaListaCautela`, `normalizar_identificacion`, `logging_utils.py`,
+   `puertos_busqueda.py`, 5 funciones muertas, el mock de Playwright y los moldes
+   `RespuestaBusquedaLista`/`ResultadoBusquedaLista`). ✅ Unida (PR #33, `e0220f2`) y probada
+   en staging el 2026-12-28.
+10. `fix/sesion-formulario-limpia` (D). ✅ Unida (PR #26, `6289926`, 2026-12-24) y probada en
+    Chrome; falta Safari y Edge ([P22](#p22)).
+
+**Pendientes de unir:**
+
+11. `fix/confirmacion-limpieza-datos` (C) — independiente. ⏳ Pendiente.
+12. `fix/apagar-rutas-ia-sin-uso` (B) — independiente, ver nota B+D abajo. ⏳ Pendiente.
+13. `fix/escapar-html-unificado` — unifica el escape de HTML en los correos. ⏳ Pendiente.
+14. Las demás ramas `fix/` de limpieza — independientes entre sí. ⏳ Pendientes.
+
+**Incidente del candado (rama 3, 2026-12-27).** Al desplegar `2c879f4` en staging, el
+instalador terminó con error en vez de quedar a la espera de la validación manual:
+CloudFormation ya había terminado bien, pero la revisión posterior a la activación se corrió
+24 segundos antes de que Keycloak apagara su tarea vieja, así que vio dos *deployments* y
+falló. El stack y los 5 servicios quedaron sanos; se comprobó a mano y se liberó el candado
+con `--if-match` del ETag. El arreglo está en `fix/espera-servicios-deploy` (PR #31): tras
+activar, el instalador ahora espera y vuelve a revisar cada 10 segundos, hasta 2 minutos,
+antes de dar error (y falla de inmediato si algún *deployment* queda en `FAILED`). Con ese
+arreglo, el release `e0220f2` del 2026-12-28 cerró sin repetir el problema.
 
 **Conflicto entre B y D:** las dos tocan las rutas del formulario (`formulario.py` y
-`validacion.py`) y la prueba de las rutas de IA. Al unir la segunda (la que sea) habrá
-conflicto en esos archivos. Si D va primero, al unir B la prueba de rutas de IA deberá
-incluir la llave de sesión en las rutas apagadas. Si B va primero, al unir D hay que
-agregar la protección de IA a las rutas que D protege con sesión.
+`validacion.py`) y la prueba de las rutas de IA. D ya está en `dev` (PR #26), así que al unir
+B habrá conflicto en esos archivos: la prueba de rutas de IA deberá incluir la llave de
+sesión en las rutas apagadas.
 
 **B y C ya están en `feature/nomenclatura-blend`:** los commits originales de B y C
 siguen dentro de esa rama. Cuando se una para la cuenta nueva, habrá conflicto con lo que
@@ -487,8 +513,60 @@ directamente: si se uniera hoy, nadie podría desplegar producción en la cuenta
 Chrome con la dirección real de staging. Al terminar las pruebas, apagar staging para no
 acumular costos.
 
-<a id="cierres"></a>
-## 4. Cerrado
+<a id="p28"></a>
+### P28 — 404 `/api/expedientes/undefined` en «Verificar SAGRILAFT»
+
+**Estado:** 🟡 Cosmético, no bloqueante. Ya existía antes de la limpieza (las imágenes del
+portal no cambiaron).
+
+Al abrir la vista «Verificar SAGRILAFT» sin un expediente seleccionado, el portal lanza una
+consulta con el id vacío (`GET /api/expedientes/undefined`), que el backend responde 404
+«Formulario no encontrado». El hook `useExpedienteDetalle.js` corre su efecto sin comprobar
+que el id exista; falta una guarda `if (!formularioId) return`. No afecta la función: es un
+404 en la consola del navegador. No arreglado.
+
+<a id="p29"></a>
+### P29 — Retirar la ruta `/api/expedientes/sagrilaft/disponibilidad`
+
+**Estado:** 🟡 Pendiente, no bloqueante. Último resto del circuito de listas v1.
+
+Todo lo demás del circuito v1 ya se borró (ver la deuda técnica en
+[Operación de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#7-pendientes)). Queda solo
+esta ruta informativa. No arreglado.
+
+<a id="p30"></a>
+### P30 — Gráfica de Tusdatos en el tablero de negocio
+
+**Estado:** 🟡 Mejora pendiente, no bloqueante.
+
+La gráfica de Tusdatos del tablero de negocio no muestra datos: debe leer del espacio de
+métricas `Sagrilaft/Listas`. Relacionada con la activación de la consulta de listas
+([P15](#p15)). No arreglada.
+
+<a id="p31"></a>
+### P31 — Actualizar las pruebas PG-01 y PG-02 de listas
+
+**Estado:** 🟡 Parcial. PG-02 resuelta el 2026-12-28; PG-01 sigue pendiente (necesita un
+cambio mayor).
+
+Las dos pruebas habían quedado desactualizadas por la migración `k21f34a567b8` («Permite
+cargar y aprobar con el mismo usuario; conserva la auditoría»). No es una falla de seguridad;
+hay que actualizar las pruebas, no el sistema.
+
+- **PG-02** (`test_carga_importa_sella_deduplica_y_conserva_fecha`): ✅ resuelta. Se quitó la
+  revisión de la regla vieja (403 cuando el solicitante decidía). Ahora el mismo usuario
+  (`operador-local`) carga y aprueba, y la prueba comprueba que la auditoría guarda quién
+  decidió.
+- **PG-01** (`test_f62_migracion_revierte_solo_derivados_y_reaplica`): 🔴 pendiente. Cambiar
+  solo el head esperado (`j10e23f456a7` → `p76f89a012bc`) no basta: al pasar esa aserción, la
+  prueba ejecuta su ciclo `downgrade`→`upgrade`, que recrea las tablas creadas después de
+  `h98c01d234e5` (`progreso_consulta_externa` y otras) **sin restaurar sus permisos** a
+  `aplicacion_listas` (solo restaura 3 tablas de F62), y eso rompe en cascada al resto de la
+  suite (116 fallos en la corrida del 2026-12-28). Arreglarla exige completar la restauración
+  de permisos para todas las tablas nuevas; no es un cambio pequeño. Queda pendiente de decidir
+  cómo abordarlo.
+
+Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#deuda-técnica).
 
 <a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a>
 

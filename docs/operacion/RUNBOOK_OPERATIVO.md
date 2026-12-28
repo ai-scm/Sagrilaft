@@ -400,6 +400,11 @@ en el historial de git de este archivo.
 | 2026-10-21 | Primer corte de producción: el cliente de `cdk deploy` falló por red (`ECONNRESET`) después de que CloudFormation terminara | Producción quedó sana (verificación manual 12/12); el lock se liberó el 2026-10-24 |
 | 2026-11-03 | Primer intento de firma en producción | Zoho lo rechazó por falta de créditos de API ([P05](../produccion/PENDIENTES_PRODUCCION.md#p05)) |
 | 2026-12-04 | Limpieza de datos de prueba en staging y producción ([sección 7](#limpieza)) | Staging: 1102 filas y 246 archivos. Producción: 97 filas y 79 versiones de archivos. Keycloak intacto. Sin copia previa de la base, porque el rol ya no tenía permisos de RDS |
+| 2026-12-24 | Primer despliegue en staging con la copia de la cuenta anterior (`ef33be7`, PR #24), con el permission set `PS-SAGRILAFT-Deploy`. Respaldo de BD tomado el 2026-12-23 (snapshot `sagrilaft-staging-pre-ef33be7`) | Los 5 servicios quedaron 1/1; lectura y escritura en la cuenta vieja funcionaron |
+| 2026-12-24 | Despliegue en staging del acceso nuevo de las contrapartes (`6289926`, PR #26) | Los 5 servicios quedaron 1/1. Probado en Chrome; falta Safari y Edge ([P22](../produccion/PENDIENTES_PRODUCCION.md#p22)) |
+| 2026-12-27 | Despliegue en staging, una por una, de las ramas de limpieza 1, 2 y 3 (`c1518af`, `5b0bd2e`, `2c879f4`) | Cada una quedó 1/1 en los 5 servicios y se probó antes de seguir. En el último (`2c879f4`) ocurrió el incidente del candado (fila siguiente) |
+| 2026-12-27 | Incidente del candado al desplegar `2c879f4`: el instalador falló tras activar porque revisó 24 s antes de que Keycloak apagara su tarea vieja (vio dos *deployments*) | El stack y los 5 servicios estaban sanos; se comprobó a mano y se liberó el candado con `--if-match`. Se arregló el instalador para que espere y vuelva a revisar hasta 2 min antes de fallar (`fix/espera-servicios-deploy`, PR #31) |
+| 2026-12-28 | Despliegue en staging del release `e0220f2` (rama 4 + limpieza de código muerto, PR #32 y #33) | Los 5 servicios quedaron 1/1. El instalador ya no falló: el arreglo del candado hizo su trabajo. Probado en staging y cerrado con validación manual |
 
 Lección que sigue valiendo: los dos errores del webhook pasaron las pruebas porque las
 pruebas usaban el mismo formato que esperaba el código, no el que manda Zoho. Toda
