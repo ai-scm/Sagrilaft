@@ -28,10 +28,12 @@ phases:
       - test -n "${FASE}" || { echo "Falta FASE"; exit 1; }
       - SHA="${CODEBUILD_RESOLVED_SOURCE_VERSION}"
       - REGION="${AWS_DEFAULT_REGION:-us-east-1}"
-      - PLAN="plan-${SHA}.json"
-      - MANIFIESTO="manifest-${SHA}.json"
-      - EVID="deploy-${SHA}"
       - ARTEFACTOS="s3://bld-prod-sagrilaft-artifacts"
+      # Carpeta FUERA del clon de git. El manifiesto, el plan y la evidencia se escriben
+      # aquí para no ensuciar el árbol: build_and_push_ecr_images.py exige que
+      # `git status --porcelain` esté vacío, y los .json dentro del repo lo romperían.
+      - SALIDA="${CODEBUILD_SRC_DIR}/../salida-pipeline"
+      - mkdir -p "${SALIDA}"
       - |
         case "${FASE}" in
           construir)
@@ -46,25 +48,31 @@ phases:
             echo "== Imágenes: reusar si el mismo commit ya se armó =="
             # Si ya existe un manifiesto de este commit en el bucket, se pasa como
             # --reuse-manifest: el publicador detecta las imágenes existentes en ECR
-            # (repos inmutables) y no las vuelve a subir.
-            if aws s3 cp "${ARTEFACTOS}/manifests/${MANIFIESTO}" "${MANIFIESTO}" --region "${REGION}" 2>/dev/null; then
-              REUSO="--reuse-manifest ${MANIFIESTO}"
-              NUEVO="manifest-${SHA}-reuso.json"
+            # (repos inmutables) y no las vuelve a subir. Todo fuera del clon (${SALIDA}).
+            if aws s3 cp "${ARTEFACTOS}/manifests/manifest-${SHA}.json" "${SALIDA}/reuso.json" --region "${REGION}" 2>/dev/null; then
+              REUSO="--reuse-manifest ${SALIDA}/reuso.json"
             else
               REUSO=""
-              NUEVO="${MANIFIESTO}"
             fi
+            # Diagnóstico: build_and_push exige el árbol limpio. Si no lo está, el log
+            # muestra qué archivos sueltos lo rompen antes de que el script falle.
+            echo "== git status antes de armar imágenes (debe estar vacío) =="
+            git status --porcelain --untracked-files=all
             python scripts/despliegue/build_and_push_ecr_images.py \
               --environment prod --account "${CUENTA_AWS}" --region "${REGION}" \
-              --tag "${SHA}" --manifest "${NUEVO}" ${REUSO}
-            aws s3 cp "${NUEVO}" "${ARTEFACTOS}/manifests/${MANIFIESTO}" --region "${REGION}"
+              --tag "${SHA}" --manifest "${SALIDA}/manifest-${SHA}.json" ${REUSO}
+            aws s3 cp "${SALIDA}/manifest-${SHA}.json" "${ARTEFACTOS}/manifests/manifest-${SHA}.json" --region "${REGION}"
 
             echo "== Armar el plan de despliegue (modo automatic: smoke smoke_readonly.py) =="
             # El plan toma los digests del manifiesto y el commit candidato. previous_tag lo
-            # consulta en ECS; expected_head lo calcula con alembic (sin AWS).
+            # consulta en ECS; expected_head lo calcula con alembic (sin AWS). Fuera del clon.
             python scripts/despliegue/armar_plan.py \
-              --manifest "${NUEVO}" --environment prod --region "${REGION}" \
-              --out "${PLAN}" --sns-alertas "${ALERTAS_CORTE}"
+              --manifest "${SALIDA}/manifest-${SHA}.json" --environment prod --region "${REGION}" \
+              --out "${SALIDA}/plan-${SHA}.json" --sns-alertas "${ALERTAS_CORTE}"
+
+            # Solo al final (ya no hay más chequeos de árbol limpio): copiar el plan y el
+            # manifiesto al repo para que viajen como artefacto a la fase desplegar.
+            cp "${SALIDA}/plan-${SHA}.json" "${SALIDA}/manifest-${SHA}.json" .
             ;;
           desplegar)
             echo "== Desplegar (reutiliza deploy_release.py) =="
@@ -73,19 +81,28 @@ phases:
             PLAN_DIR="${CODEBUILD_SRC_DIR_Construido:-.}"
             PLAN="${PLAN_DIR}/plan-${SHA}.json"
             test -f "${PLAN}" || { echo "No se encontró ${PLAN}"; exit 1; }
+            # La evidencia también va fuera del clon, para no ensuciar el árbol (deja
+            # checkoutDirty=false en la auditoría del instalador).
+            # Se sube al bucket SIEMPRE, salga bien o mal, con un trap que no altera el
+            # código de salida del despliegue.
+            subir_evidencia() {
+              aws s3 cp "${SALIDA}/deploy-${SHA}" "${ARTEFACTOS}/evidencias/${SHA}/" \
+                --recursive --region "${REGION}" || true
+            }
+            trap subir_evidencia EXIT
             # Modo automatic: prepara, migra, activa, corre el smoke y suelta el candado.
             # Si el smoke falla, el candado queda puesto y esta fase falla (lo correcto).
             python scripts/despliegue/deploy_release.py \
-              --plan "${PLAN}" --environment prod --evidence-dir "${EVID}" --execute
+              --plan "${PLAN}" --environment prod --evidence-dir "${SALIDA}/deploy-${SHA}" --execute
             ;;
           *)
             echo "FASE desconocida: ${FASE}"; exit 1 ;;
         esac
 
-# Lo que la fase construir deja (plan, manifiesto) viaja a la fase desplegar como artefacto.
+# La fase construir copia el plan y el manifiesto al repo (al final) para que viajen como
+# artefacto a la fase desplegar. La evidencia del despliegue queda fuera del clon.
 artifacts:
   files:
     - "plan-*.json"
     - "manifest-*.json"
-    - "deploy-*/**/*"
   name: pipeline-$CODEBUILD_RESOLVED_SOURCE_VERSION
