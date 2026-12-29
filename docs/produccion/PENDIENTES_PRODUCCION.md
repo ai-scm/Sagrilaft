@@ -150,8 +150,8 @@ permission set (commits `ef33be7` y `6289926`): lectura y escritura funcionan.
 <a id="p24"></a>
 ### P24 — Permisos para alojar producción en la cuenta nueva (BLD - PROD - Apps Internal)
 
-**Estado:** 🔴 Pendiente: pedido en borrador. Se envía cuando todo quede probado en la cuenta
-anterior ([P23](#p23)).
+**Estado:** 🟡 Enviado. 2026-12-29: enviado a Cloud el ticket de permisos de la cuenta nueva
+(permission set, política cdk-exec y roles de CodePipeline/CodeBuild). Pendiente de respuesta.
 
 **Qué pide:**
 - Un acceso de solo lectura para mi usuario, que no puede abrir los documentos de las
@@ -182,7 +182,8 @@ la cuenta nueva. Sin él, los documentos se suben igual pero sin lectura con IA.
 <a id="p25"></a>
 ### P25 — Pipeline de despliegue con CodePipeline
 
-**Estado:** 🔴 Pendiente: depende de [P24](#p24).
+**Estado:** 🔴 Pendiente: depende de [P24](#p24). 2026-12-29: enviado a Cloud el ticket de permisos
+de la cuenta nueva (permission set, política cdk-exec y roles de CodePipeline/CodeBuild).
 
 En la cuenta nueva el despliegue lo hace AWS CodePipeline con CodeBuild. El código sigue
 en GitHub y lo lee una conexión (CodeStar Connections) aprobada por un administrador de
@@ -485,30 +486,7 @@ hay que actualizar las pruebas, no el sistema.
 
 Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#deuda-técnica).
 
-<a id="p32"></a>
-### P32 — Limpiar el mock viejo de `/prefill` en las pruebas del formulario
-
-**Estado:** 🟡 Limpieza de pruebas, no bloqueante.
-
-El formulario público ya no llama a las rutas de prellenado bajo demanda (`/prefill`,
-`/prefill-all`), apagadas por defecto con `IA_RUTAS_BAJO_DEMANDA` (PR #36). Pero quedan restos en
-las pruebas de navegador: el mock de `**/documentos/*/prefill` en
-`frontend/apps/formulario-publico/e2e/utils/networkMocks.js` y el escenario
-`e2e/04-ia-prefill.spec.js`, cuyo comentario dice que «dispara prefill» aunque el
-autocompletado real ocurre al subir el documento. Hay que quitar ese mock y ajustar o retirar
-ese e2e. No arreglado.
-
-<a id="p33"></a>
-### P33 — `docs/operacion` está en `.gitignore`
-
-**Estado:** 🟡 Higiene de repositorio, no bloqueante.
-
-El patrón de `.gitignore` ignora la carpeta `docs/operacion`, aunque `RUNBOOK_OPERATIVO.md` ya
-está versionado (se sigue pudiendo editar porque está trackeado). Conviene afinar el patrón para
-no ignorar esa carpeta de documentación y evitar sorpresas al agregar archivos nuevos ahí. No
-arreglado.
-
-<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a>
+<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a><a id="p32"></a><a id="p33"></a>
 
 | Tarea o decisión | Fecha y alcance | Evidencia |
 |---|---|---|
@@ -526,3 +504,5 @@ arreglado.
 | P23 — Permisos cuenta anterior (874641912777) | 2026-12-24: staging desplegado con `PS-SAGRILAFT-Deploy` (commits `ef33be7` y `6289926`); lectura y escritura funcionan | Ticket #209683 |
 | P26 — Limpieza de la verificación SAGRILAFT vieja | 2026-12-27: `fix/codigo-muerto-sagrilaft` unida a `dev` (PR #28, `c1518af`) y desplegada en staging. Quitó el servicio y la ruta de la verificación vieja, sin cambios visibles | — |
 | Clasificación de Actividad (campo del Paso 2) se puede perder | 2026-12-24: negocio confirmó que no bloquea producción. Campo eliminado en migración `p76f89a012bc` | Confirmado en reunión (Isabel Castrillon, 2026-12-24) |
+| P32 — Mock viejo de `/prefill` en las pruebas | 2026-12-29: quitado el mock de `**/documentos/*/prefill` en `networkMocks.js` y corregido el e2e `04-ia-prefill.spec.js` (el autocompletado ocurre al subir el documento) | — |
+| P33 — `docs/operacion` en `.gitignore` | 2026-12-29: `.gitignore` afinado (negación de la carpeta + `RUNBOOK_OPERATIVO.md` versionado), sin romper la disciplina de versionar solo lo explícito | — |

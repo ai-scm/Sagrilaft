@@ -9,9 +9,10 @@ Registros de cada servicio en CloudWatch: `/sagrilaft/<ambiente>/ecs/<servicio>`
 
 **Permisos.** En la cuenta anterior (874641912777), el permission set `PS-SAGRILAFT-Deploy`
 ([P23](../produccion/PENDIENTES_PRODUCCION.md#p23)) sí lee ECS (servicios y task definitions),
-CloudFormation (estado y eventos del stack) y RDS (snapshots), y entra a los contenedores con ECS
-Exec. No puede listar el bucket del candado (`s3:ListBucket`), así que un 403 en `head-object` no
-prueba que el candado exista. El acceso a CloudWatch Logs no está verificado. Para los demás
+CloudFormation (estado y eventos del stack) y RDS (snapshots); entra a los contenedores con ECS
+Exec; y lee los registros de CloudWatch Logs de `/sagrilaft/staging/*` y `/sagrilaft/prod/*`
+(todo permitido por la política del ticket #209683). No puede listar el bucket del candado
+(`s3:ListBucket`), así que un 403 en `head-object` no prueba que el candado exista. Para los demás
 comandos de este runbook que necesiten permisos no confirmados, los ejecuta el administrador de la
 cuenta ([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 

@@ -122,6 +122,10 @@ reset_entorno.sh
 !/docs/manuales/portal-interno/interno-04-formularios.png
 !/docs/manuales/portal-interno/interno-05-detalle-expediente.png
 !/docs/manuales/portal-interno/interno-06-botones-revision.png
+# De docs/operacion/ se versiona el runbook; lo demás de esa carpeta sigue fuera.
+!/docs/operacion/
+/docs/operacion/*
+!/docs/operacion/RUNBOOK_OPERATIVO.md
 # De docs/produccion/ solo se suma el detalle técnico de costos (lo enlazan la
 # arquitectura y scripts/aws/README.md). Lo demás de esa carpeta sigue fuera.
 !/docs/produccion/
