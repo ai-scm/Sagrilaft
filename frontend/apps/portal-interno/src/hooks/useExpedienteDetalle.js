@@ -14,6 +14,15 @@ export function useExpedienteDetalle(formularioId) {
   const [recargar, setRecargar]     = useState(0);
 
   useEffect(() => {
+    // Sin expediente seleccionado no se consulta nada: evita un GET /expedientes/undefined
+    // (404) y deja el hook en reposo (sin expediente, sin error y sin quedar cargando).
+    if (!formularioId) {
+      setExpediente(null);
+      setError(null);
+      setCargando(false);
+      return undefined;
+    }
+
     let activo = true;
     setCargando(true);
     setError(null);
