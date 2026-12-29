@@ -1,0 +1,86 @@
+# Buildspec único del proyecto bld-prod-sagrilaft-build (cuenta nueva, prod).
+#
+# Un solo proyecto, dos fases. Cada acción del pipeline pasa la variable FASE:
+#   - construir: revisar código, construir y subir imágenes a ECR, armar el plan.
+#   - desplegar: reutiliza scripts/despliegue/deploy_release.py (candado, preparar,
+#                migración, activar, smoke automático y cierre). En prod el modo es
+#                automatic: el instalador prueba solo y suelta el candado (devuelve 0).
+#                No hay validación manual: esa es exclusiva de staging.
+#
+# No rearma los pasos del instalador: solo lo llama. Los secretos los lee la aplicación
+# desde Secrets Manager en tiempo de ejecución; el build no recibe secretos.
+
+version: 0.2
+
+env:
+  variables:
+    # FASE la fija cada acción del pipeline (construir | desplegar).
+    FASE: "construir"
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+      nodejs: 22
+  build:
+    commands:
+      - set -euo pipefail
+      - test -n "${FASE}" || { echo "Falta FASE"; exit 1; }
+      - SHA="${CODEBUILD_RESOLVED_SOURCE_VERSION}"
+      - REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+      - PLAN="plan-${SHA}.json"
+      - MANIFIESTO="manifest-${SHA}.json"
+      - EVID="deploy-${SHA}"
+      - ARTEFACTOS="s3://bld-prod-sagrilaft-artifacts"
+      - |
+        case "${FASE}" in
+          construir)
+            echo "== Revisar código =="
+            pip install -r backend/requirements-dev.txt
+            python scripts/validacion/validate_envs.py
+            python -m pytest -q
+            npm --prefix frontend ci --ignore-scripts
+            npm --prefix frontend run build:publico
+            npm --prefix frontend run build:portal
+
+            echo "== Imágenes: reusar si el mismo commit ya se armó =="
+            # Si ya existe un manifiesto de este commit en el bucket, se pasa como
+            # --reuse-manifest: el publicador detecta las imágenes existentes en ECR
+            # (repos inmutables) y no las vuelve a subir.
+            if aws s3 cp "${ARTEFACTOS}/manifests/${MANIFIESTO}" "${MANIFIESTO}" --region "${REGION}" 2>/dev/null; then
+              REUSO="--reuse-manifest ${MANIFIESTO}"
+              NUEVO="manifest-${SHA}-reuso.json"
+            else
+              REUSO=""
+              NUEVO="${MANIFIESTO}"
+            fi
+            python scripts/despliegue/build_and_push_ecr_images.py \
+              --environment prod --account "${CUENTA_AWS}" --region "${REGION}" \
+              --tag "${SHA}" --manifest "${NUEVO}" ${REUSO}
+            aws s3 cp "${NUEVO}" "${ARTEFACTOS}/manifests/${MANIFIESTO}" --region "${REGION}"
+
+            echo "== Armar el plan de despliegue (modo automatic: smoke smoke_readonly.py) =="
+            # El plan toma los digests del manifiesto y el commit candidato. previous_tag lo
+            # consulta en ECS; expected_head lo calcula con alembic (sin AWS).
+            python scripts/despliegue/armar_plan.py \
+              --manifest "${NUEVO}" --environment prod --region "${REGION}" \
+              --out "${PLAN}" --sns-alertas "${ALERTAS_CORTE}"
+            ;;
+          desplegar)
+            echo "== Desplegar (reutiliza deploy_release.py) =="
+            # Modo automatic: prepara, migra, activa, corre el smoke y suelta el candado.
+            # Si el smoke falla, el candado queda puesto y esta fase falla (lo correcto).
+            python scripts/despliegue/deploy_release.py \
+              --plan "${PLAN}" --environment prod --evidence-dir "${EVID}" --execute
+            ;;
+          *)
+            echo "FASE desconocida: ${FASE}"; exit 1 ;;
+        esac
+
+# Lo que la fase construir deja (plan, manifiesto) viaja a la fase desplegar como artefacto.
+artifacts:
+  files:
+    - "plan-*.json"
+    - "manifest-*.json"
+    - "deploy-*/**/*"
+  name: pipeline-$CODEBUILD_RESOLVED_SOURCE_VERSION

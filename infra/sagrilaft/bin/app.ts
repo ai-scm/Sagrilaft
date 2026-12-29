@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import * as cdk from 'aws-cdk-lib';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
+import { PipelineStack } from '../lib/pipeline-stack';
 import { CUENTA_ANTERIOR, DEFAULT_REGION, TARGET_ACCOUNT } from '../lib/deployment-constants';
-import { prefijo } from '../lib/nomenclatura';
+import { nombre, prefijo } from '../lib/nomenclatura';
 
 const app = new cdk.App();
 const environment = String(app.node.tryGetContext('environment') ?? 'prod');
@@ -47,5 +48,37 @@ new SagrilaftStack(app, prefijo(environment), {
     region,
   },
 });
+
+// Pipeline de CI/CD (solo cuenta nueva/prod). Se arma solo cuando se pide con -c pipeline=true,
+// para no alterar el synth normal de la aplicación. Los nombres y permisos salen del ticket.
+const construirPipeline = ['1', 'true', 'si', 'sí'].includes(
+  String(app.node.tryGetContext('pipeline') ?? '').toLowerCase(),
+);
+if (construirPipeline) {
+  if (environment !== 'prod') {
+    throw new Error('El pipeline solo se arma para prod (cuenta nueva).');
+  }
+  const requerido = (clave: string): string => {
+    const valor = String(app.node.tryGetContext(clave) ?? '');
+    if (!valor) {
+      throw new Error(`Falta -c ${clave} para armar el pipeline.`);
+    }
+    return valor;
+  };
+  new PipelineStack(app, nombre(environment, 'cicd'), {
+    env: { account, region },
+    ambiente: environment,
+    githubConnectionArn: requerido('githubConnectionArn'),
+    githubOwner: String(app.node.tryGetContext('githubOwner') ?? 'ai-scm'),
+    githubRepo: String(app.node.tryGetContext('githubRepo') ?? 'Sagrilaft'),
+    githubBranch: String(app.node.tryGetContext('githubBranch') ?? 'main'),
+    codepipelineRoleArn: requerido('codepipelineRoleArn'),
+    codebuildRoleArn: requerido('codebuildRoleArn'),
+    alertasPipelineEmail: requerido('alertasPipelineEmail'),
+    alertasCorteEmail: String(
+      app.node.tryGetContext('snsAlertasSub') ?? app.node.tryGetContext('alertasCorteEmail') ?? '',
+    ),
+  });
+}
 
 app.synth();

@@ -64,6 +64,8 @@ export const COMPONENTES = [
   'monitor',
   'storage',
   'logs',
+  // CI/CD de la cuenta nueva (CodePipeline + CodeBuild). Solo prod.
+  'cicd',
 ] as const;
 
 export type Componente = (typeof COMPONENTES)[number];
