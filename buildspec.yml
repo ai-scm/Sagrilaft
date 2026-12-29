@@ -68,6 +68,11 @@ phases:
             ;;
           desplegar)
             echo "== Desplegar (reutiliza deploy_release.py) =="
+            # La entrada principal es el código (clon con .git), ya en el directorio actual.
+            # El plan lo armó la fase construir y llega como entrada extra "Construido".
+            PLAN_DIR="${CODEBUILD_SRC_DIR_Construido:-.}"
+            PLAN="${PLAN_DIR}/plan-${SHA}.json"
+            test -f "${PLAN}" || { echo "No se encontró ${PLAN}"; exit 1; }
             # Modo automatic: prepara, migra, activa, corre el smoke y suelta el candado.
             # Si el smoke falla, el candado queda puesto y esta fase falla (lo correcto).
             python scripts/despliegue/deploy_release.py \

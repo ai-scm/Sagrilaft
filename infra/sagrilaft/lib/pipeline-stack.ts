@@ -102,12 +102,13 @@ export class PipelineStack extends Stack {
     // Cada acción usa el rol de CodePipeline del ticket; así CDK no crea roles por acción
     // (que no se llamarían bld-prod-sagrilaft-* y el bootstrap no podría pasar).
     const accionConFase = (nombreAccion: string, fase: string, entrada: codepipeline.Artifact,
-                           salidas?: codepipeline.Artifact[]) =>
+                           salidas?: codepipeline.Artifact[], entradasExtra?: codepipeline.Artifact[]) =>
       new actions.CodeBuildAction({
         actionName: nombreAccion,
         project: proyecto,
         role: rolPipeline,
         input: entrada,
+        extraInputs: entradasExtra,
         outputs: salidas,
         environmentVariables: { FASE: { value: fase } },
       });
@@ -130,6 +131,9 @@ export class PipelineStack extends Stack {
               output: fuente,
               triggerOnPush: true,
               role: rolPipeline,
+              // Entrega el código como un clon completo (con .git), no como ZIP: los scripts
+              // (deploy_release.py, build_and_push_ecr_images.py) necesitan git.
+              codeBuildCloneOutput: true,
             }),
           ],
         },
@@ -151,8 +155,9 @@ export class PipelineStack extends Stack {
           // Reutiliza deploy_release.py: candado, preparar, migración, activar, smoke
           // automático y cierre (suelta el candado). En prod el modo es automatic: el
           // instalador prueba solo y no hay pausa manual (esa es exclusiva de staging).
+          // Entrada principal: el código (clon con .git). Entrada extra: el plan que armó Construir.
           stageName: 'Desplegar',
-          actions: [accionConFase('Desplegar', 'desplegar', construido)],
+          actions: [accionConFase('Desplegar', 'desplegar', fuente, undefined, [construido])],
         },
       ],
     });

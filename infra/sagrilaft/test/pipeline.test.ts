@@ -62,6 +62,24 @@ test('el pipeline tiene las 4 etapas en orden, con una sola aprobación antes de
   deepEqual(etapas, ['Fuente', 'Construir', 'AprobarInstalacion', 'Desplegar']);
 });
 
+const accion = (t: Template, etapa: string, accionNombre: string) => {
+  const pipeline = recursos(t, 'AWS::CodePipeline::Pipeline')[0];
+  const st = pipeline.Properties.Stages.find((e: any) => e.Name === etapa);
+  return st.Actions.find((a: any) => a.Name === accionNombre);
+};
+
+test('la fuente entrega un clon completo (con .git), no un ZIP', () => {
+  const github = accion(synth(), 'Fuente', 'GitHub');
+  equal(github.Configuration.OutputArtifactFormat, 'CODEBUILD_CLONE_REF');
+});
+
+test('desplegar recibe el código como entrada principal y el plan como entrada extra', () => {
+  const desplegar = accion(synth(), 'Desplegar', 'Desplegar');
+  const entradas = desplegar.InputArtifacts.map((i: any) => i.Name);
+  // La principal (primera) es el código clonado; la segunda es el plan que armó Construir.
+  deepEqual(entradas, ['Fuente', 'Construido']);
+});
+
 test('canal técnico aparte: segundo topic (monitor-2) con suscripción por correo', () => {
   const t = synth();
   const topics = recursos(t, 'AWS::SNS::Topic');
