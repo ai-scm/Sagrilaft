@@ -82,14 +82,12 @@ borraron del repositorio en las ramas `fix/quitar-cadena-consultor-v1` y
 
 - `POST /api/expedientes/{id}/verificar-sagrilaft`, `GET /api/expedientes/{id}/sagrilaft/pdf`
   y `POST /api/listas-cautela/buscar` responden **410** después de autenticar.
-- `GET /api/expedientes/sagrilaft/disponibilidad` sigue activo solo como dato informativo.
 - Se retiraron las etiquetas automáticas `APROBADO_SAGRILAFT` y `RECHAZADO_SAGRILAFT` y el
   riesgo ALTO/MEDIO/BAJO del dummy antiguo, que respondía según el prefijo del documento
   (999, 888, 777 y 000 para error). El formulario público ya no tiene el método de
   búsqueda de listas, y la validación documental ya no consulta listas.
-- El código antiguo se retiró del repositorio. Solo queda la ruta informativa
-  `/api/expedientes/sagrilaft/disponibilidad` (ver
-  [pendientes](OPERACION_PRUEBAS_Y_PENDIENTES.md#7-pendientes)).
+- El código antiguo se retiró del repositorio por completo, incluida la ruta informativa
+  `/api/expedientes/sagrilaft/disponibilidad` (borrada el 2026-12-29).
 - `formularios.sagrilaft_reporte_id` y las filas `resultado_validacion` de tipo
   `lista_cautela` se conservan como **legado**. El historial las muestra aparte,
   sin versión ni evidencia, y la revalidación documental ya no las borra.

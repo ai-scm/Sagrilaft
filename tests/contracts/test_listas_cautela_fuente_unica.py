@@ -14,8 +14,6 @@ import pytest
 
 from infrastructure.config.configuracion import AppConfig, PROVEEDOR_DESHABILITADO, SagrilaftListasConfig, load_config
 from api.dependencies import sagrilaft_habilitado
-from api.routers.expedientes import disponibilidad_sagrilaft
-from api.schemas import DisponibilidadSagrilaft
 
 
 def _preparar_env_base(monkeypatch, entorno: str) -> None:
@@ -91,8 +89,7 @@ def test_load_config_permite_dummy_en_development(monkeypatch):
 
 # ─── sagrilaft_habilitado: el flag sale solo de AppConfig ─────────────────
 #
-# GET /api/expedientes/sagrilaft/disponibilidad lo informa como dato.
-# Se prueba llamando las funciones directamente (sin resolver los `Depends`).
+# Se prueba llamando la función directamente (sin resolver los `Depends`).
 
 def _config_con_proveedor(proveedor: str) -> AppConfig:
     return AppConfig(listas_cautela=SagrilaftListasConfig(proveedor=proveedor, api_url="", api_key=""))
@@ -102,13 +99,3 @@ def test_sagrilaft_habilitado_es_false_solo_para_deshabilitado():
     assert sagrilaft_habilitado(_config_con_proveedor(PROVEEDOR_DESHABILITADO)) is False
     assert sagrilaft_habilitado(_config_con_proveedor("dummy")) is True
     assert sagrilaft_habilitado(_config_con_proveedor("sagrilaft")) is True
-
-
-def test_disponibilidad_sagrilaft_reporta_deshabilitado():
-    resultado = disponibilidad_sagrilaft(usuario=None, habilitado=False)
-    assert resultado == DisponibilidadSagrilaft(habilitado=False)
-
-
-def test_disponibilidad_sagrilaft_reporta_habilitado():
-    resultado = disponibilidad_sagrilaft(usuario=None, habilitado=True)
-    assert resultado == DisponibilidadSagrilaft(habilitado=True)

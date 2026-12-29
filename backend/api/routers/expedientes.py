@@ -19,7 +19,6 @@ from api.dependencies import (
     obtener_max_upload_mb,
     obtener_servicio_expediente,
     obtener_servicio_firma,
-    sagrilaft_habilitado,
 )
 from api.middleware.autenticacion import UsuarioPortalInterno, portal_interno
 from api.rbac import contrapartes_permitidas
@@ -27,7 +26,6 @@ from domain.constantes import CAUSAL_CIERRE_NO_CONTINUACION_DIALOGOS
 from domain.utils.archivos import ArchivoDemasiadoGrandeError, leer_archivo_limitado
 from api.schemas import (
     ComparacionVersionFormulario,
-    DisponibilidadSagrilaft,
     ExpedienteDetalle,
     ExpedienteResumen,
     ResumenCierreExpediente,
@@ -384,22 +382,6 @@ def deshacer_devolucion(
         contrapartes_permitidas(usuario),
         actor_id=usuario.email,
     )
-
-@enrutador.get(
-    "/sagrilaft/disponibilidad",
-    response_model=DisponibilidadSagrilaft,
-    summary="Estado del feature flag de verificación SAGRILAFT",
-    description=(
-        "Indica si la verificación en listas cautela está habilitada según "
-        "PROVEEDOR_LISTAS_CAUTELA. El frontend usa este valor para mostrar u "
-        "ocultar las acciones de verificación y descarga de certificado."
-    ),
-)
-def disponibilidad_sagrilaft(
-    usuario: UsuarioPortalInterno = Depends(portal_interno),
-    habilitado: bool = Depends(sagrilaft_habilitado),
-) -> DisponibilidadSagrilaft:
-    return DisponibilidadSagrilaft(habilitado=habilitado)
 
 @enrutador.post("/{formulario_id}/verificar-sagrilaft", deprecated=True)
 def verificar_sagrilaft(formulario_id: str, usuario: UsuarioPortalInterno = Depends(portal_interno)):

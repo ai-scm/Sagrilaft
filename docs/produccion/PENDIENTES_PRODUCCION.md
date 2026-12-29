@@ -431,27 +431,6 @@ con la dirección real) y apagar staging para no acumular costos. Antes del prim
 la copia en un ambiente nuevo, comparar con `cdk diff`
 ([TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md#origen-de-la-copia)).
 
-<a id="p28"></a>
-### P28 — 404 `/api/expedientes/undefined` en «Verificar SAGRILAFT»
-
-**Estado:** 🟡 Cosmético, no bloqueante. Ya existía antes de la limpieza (las imágenes del
-portal no cambiaron).
-
-Al abrir la vista «Verificar SAGRILAFT» sin un expediente seleccionado, el portal lanza una
-consulta con el id vacío (`GET /api/expedientes/undefined`), que el backend responde 404
-«Formulario no encontrado». El hook `useExpedienteDetalle.js` corre su efecto sin comprobar
-que el id exista; falta una guarda `if (!formularioId) return`. No afecta la función: es un
-404 en la consola del navegador. No arreglado.
-
-<a id="p29"></a>
-### P29 — Retirar la ruta `/api/expedientes/sagrilaft/disponibilidad`
-
-**Estado:** 🟡 Pendiente, no bloqueante. Último resto del circuito de listas v1.
-
-Todo lo demás del circuito v1 ya se borró (ver la deuda técnica en
-[Operación de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#7-pendientes)). Queda solo
-esta ruta informativa. No arreglado.
-
 <a id="p30"></a>
 ### P30 — Gráfica de Tusdatos en el tablero de negocio
 
@@ -486,7 +465,7 @@ hay que actualizar las pruebas, no el sistema.
 
 Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#deuda-técnica).
 
-<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a><a id="p32"></a><a id="p33"></a>
+<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a><a id="p28"></a><a id="p29"></a><a id="p32"></a><a id="p33"></a>
 
 | Tarea o decisión | Fecha y alcance | Evidencia |
 |---|---|---|
@@ -504,5 +483,7 @@ Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTE
 | P23 — Permisos cuenta anterior (874641912777) | 2026-12-24: staging desplegado con `PS-SAGRILAFT-Deploy` (commits `ef33be7` y `6289926`); lectura y escritura funcionan | Ticket #209683 |
 | P26 — Limpieza de la verificación SAGRILAFT vieja | 2026-12-27: `fix/codigo-muerto-sagrilaft` unida a `dev` (PR #28, `c1518af`) y desplegada en staging. Quitó el servicio y la ruta de la verificación vieja, sin cambios visibles | — |
 | Clasificación de Actividad (campo del Paso 2) se puede perder | 2026-12-24: negocio confirmó que no bloquea producción. Campo eliminado en migración `p76f89a012bc` | Confirmado en reunión (Isabel Castrillon, 2026-12-24) |
+| P28 — 404 `/api/expedientes/undefined` en «Verificar SAGRILAFT» | 2026-12-29: `useExpedienteDetalle.js` ahora no consulta si no hay `formularioId` (guarda `if (!formularioId) return`); sin selección queda sin expediente, sin error y sin cargar | — |
+| P29 — Ruta `/api/expedientes/sagrilaft/disponibilidad` (resto v1) | 2026-12-29: borrada la ruta, su endpoint `disponibilidad_sagrilaft` y el schema `DisponibilidadSagrilaft`. Ninguna pantalla la usaba (el portal usa la v2 `/listas/disponibilidad`) | — |
 | P32 — Mock viejo de `/prefill` en las pruebas | 2026-12-29: quitado el mock de `**/documentos/*/prefill` en `networkMocks.js` y corregido el e2e `04-ia-prefill.spec.js` (el autocompletado ocurre al subir el documento) | — |
 | P33 — `docs/operacion` en `.gitignore` | 2026-12-29: `.gitignore` afinado (negación de la carpeta + `RUNBOOK_OPERATIVO.md` versionado), sin romper la disciplina de versionar solo lo explícito | — |

@@ -7,12 +7,6 @@ from soporte.radicacion import radicar_formulario_juridico_con_documentos
 pytestmark = pytest.mark.integration
 
 
-def test_disponibilidad_heredada_no_habilita_rutas_retiradas(cliente_api):
-    respuesta = cliente_api.get("/api/expedientes/sagrilaft/disponibilidad")
-    assert respuesta.status_code == 200
-    assert "habilitado" in respuesta.json()
-
-
 @pytest.mark.parametrize("habilitado", [True, False])
 @pytest.mark.parametrize("operacion", ["consulta", "pdf", "independiente"])
 def test_rutas_anteriores_exigen_transicion_sin_modificar_expediente(cliente_api, habilitado, operacion):
