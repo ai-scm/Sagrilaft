@@ -10,6 +10,7 @@ Ventajas:
   - Sin duplicación de código
 """
 
+from html import escape as escapar_html
 from typing import Dict, Optional
 from datetime import datetime, timezone
 
@@ -100,17 +101,8 @@ def obtener_asunto_correo(tipo_alerta: TipoAlerta) -> str:
 
 
 def _escapar_html(texto: str | None) -> str:
-    """Escapa caracteres HTML para prevenir XSS."""
-    if not texto:
-        return ""
-    return (
-        texto
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-        .replace("'", "&#x27;")
-    )
+    """Wrapper de html.escape que acepta None (retorna cadena vacía)."""
+    return escapar_html(texto) if texto else ""
 
 
 def _construir_estilos_css(color_primario: str) -> str:
