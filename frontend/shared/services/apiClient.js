@@ -58,12 +58,14 @@ export async function leerDetalleError(res) {
   }
 }
 
-export async function requestJson(path, options = {}) {
+async function _solicitar(path, options = {}) {
   const token = await getToken();
   if (token) {
     options = { ...options, headers: { 'Authorization': `Bearer ${token}`, ...options.headers } };
   }
-  const res = await fetch(`${API_BASE}${path}`, options);
+  // same-origin: el navegador manda las cookies del sitio (la llave de sesión del
+  // formulario público va en una cookie HttpOnly) y nunca a otro dominio.
+  const res = await fetch(`${API_BASE}${path}`, { credentials: 'same-origin', ...options });
   if (!res.ok) {
     if (res.status === 401 && _onAuthError) {
       _onAuthError();
@@ -76,6 +78,23 @@ export async function requestJson(path, options = {}) {
     err.status = res.status;
     throw err;
   }
+  return res;
+}
+
+export async function requestJson(path, options = {}) {
+  const res = await _solicitar(path, options);
   if (res.status === 204) return null;
   return res.json();
+}
+
+/**
+ * Como requestJson, pero también devuelve la hora del servidor (cabecera Date) en
+ * milisegundos, o null si no llegó. Sirve para medir vencimientos con el reloj del
+ * servidor y no con el del computador, que puede estar adelantado o atrasado.
+ */
+export async function requestJsonConFecha(path, options = {}) {
+  const res = await _solicitar(path, options);
+  const fecha = Date.parse(res.headers.get('date') ?? '');
+  const datos = res.status === 204 ? null : await res.json();
+  return { datos, fechaServidor: Number.isNaN(fecha) ? null : fecha };
 }

@@ -159,6 +159,14 @@ class AWSConfig:
     max_caracteres_log_respuesta: int = field(
         default_factory=lambda: _int_env("BEDROCK_RESPONSE_LOG_CHARS", 800)
     )
+    # Rutas de IA bajo demanda (prellenar un documento, prellenar todos y validar el
+    # formulario contra sus documentos). Ninguna pantalla las usa: la lectura con IA que
+    # usa el formulario ocurre al subir cada documento y no depende de esto. Apagadas por
+    # defecto para no dejar llamadas a Bedrock abiertas sin uso. Cómo reactivarlas:
+    # docs/produccion/configuracion/VARIABLES_DE_ENTORNO.md (Inteligencia artificial).
+    rutas_bajo_demanda_habilitadas: bool = field(
+        default_factory=lambda: os.getenv("IA_RUTAS_BAJO_DEMANDA", "false").lower() == "true"
+    )
 
 
 @dataclass(frozen=True)
@@ -279,6 +287,9 @@ def _booleano_listas(nombre: str) -> bool:
     return valor == "true"
 
 
+PROVEEDOR_DESHABILITADO = "deshabilitado"
+
+
 @dataclass(frozen=True)
 class SagrilaftListasConfig:
     """Selector único v2 con compatibilidad explícita para el circuito heredado."""
@@ -366,6 +377,29 @@ class AppConfig:
     # Límite de tamaño para archivos subidos (documentos, cargas manuales, reportes finales)
     max_upload_mb: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_SIZE_MB", "15")))
 
+_LARGO_MINIMO_SECRET_KEY = 32
+_SECRET_KEY_DE_EJEMPLO = ("replace", "changeme", "test", "secret", "dev")
+
+
+def validar_secret_key(secret_key: str, entorno: str) -> None:
+    """SECRET_KEY firma las sesiones de las contrapartes y los reportes de auditoría.
+
+    En staging y producción tiene que ser largo y no puede ser un texto de ejemplo: si es
+    débil, cualquiera podría fabricar una sesión válida. En local solo se avisa.
+    """
+    problemas = []
+    if len(secret_key) < _LARGO_MINIMO_SECRET_KEY:
+        problemas.append(f"tiene menos de {_LARGO_MINIMO_SECRET_KEY} caracteres")
+    if secret_key.strip().lower().startswith(_SECRET_KEY_DE_EJEMPLO):
+        problemas.append("parece un valor de ejemplo")
+    if not problemas:
+        return
+    mensaje = f"SECRET_KEY {' y '.join(problemas)}"
+    if entorno_es_productivo(entorno):
+        raise RuntimeError(f"{mensaje}: no se permite en APP_ENV={entorno}.")
+    _log.warning("%s. Sirve solo para desarrollo local.", mensaje)
+
+
 def load_config() -> AppConfig:
     """Carga la configuración desde variables de entorno."""
     try:
@@ -376,6 +410,7 @@ def load_config() -> AppConfig:
 
     cfg = AppConfig()
 
+    validar_secret_key(cfg.secret_key, cfg.entorno)
     cfg.listas_cautela.validar_entorno(cfg.entorno)
     storage_backend = cfg.storage_backend.lower()
 

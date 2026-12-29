@@ -47,7 +47,7 @@ que las claves existan, no sus valores ni lo que hay en AWS.
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Ya no se usan en ningún ambiente. `validate_envs.py` las rechaza | — | Prohibidas |
 | `UVICORN_WORKERS` | Procesos del backend por contenedor | Local: Compose fija `1`. AWS: CDK fija `4` | No (`4`) |
 | `TRUSTED_PROXY_IPS` | Red desde la que el backend acepta la IP real del visitante que envía el balanceador. Con ella cuenta intentos y registra quién hizo qué ([runbook](../../operacion/RUNBOOK_OPERATIVO.md#ip-real)). Si está mal escrita, el backend no arranca | Local: Compose pone `172.0.0.0/8` (la red de Docker). AWS: la red interna, que CDK calcula | No (`127.0.0.1`) |
-| `SECRET_KEY` | Llave con la que se sella el PDF de auditoría. Si se cambia, los PDF anteriores ya no se pueden comprobar con la nueva | Local: `.env`. AWS: secreto `app_secret` | Sí. **Secreto** |
+| `SECRET_KEY` | Llave con la que se sella el PDF de auditoría y se firman las sesiones de las contrapartes. En staging y producción tiene que tener al menos 32 caracteres y no ser un valor de ejemplo, o el backend no arranca (en AWS la genera la infraestructura con 64). Si se cambia, los PDF anteriores ya no se pueden comprobar con la nueva y las contrapartes con el formulario abierto tienen que volver a ingresar | Local: `.env`. AWS: secreto `/bld/<ambiente>/sagrilaft/api` (en la cuenta anterior, `app_secret`) | Sí. **Secreto** |
 | `MAX_UPLOAD_SIZE_MB` | Tamaño máximo de un archivo subido | AWS: fija en CDK (`15`). Compose no la pasa | No (`15`) |
 | `JWKS_CACHE_TTL_SECONDS` | Cada cuánto el backend vuelve a pedir a Keycloak sus llaves públicas | No la pasan ni Compose ni CDK | No (`300`). Si se define vacía, el backend no arranca |
 | `PORTAL_AUTH_DISABLED` | En `true` apaga el inicio de sesión del portal. Solo para desarrollo: fuera de `development` el backend se niega a arrancar | Local: Compose. En AWS no se define | No |
@@ -64,7 +64,7 @@ que las claves existan, no sus valores ni lo que hay en AWS.
 
 | Variable | Para qué sirve | De dónde sale | ¿Obligatoria? |
 |---|---|---|---|
-| `FRONTEND_URL` | Direcciones web que pueden llamar al backend, separadas por coma. La primera también se usa al construir la imagen de Keycloak | Local: `.env`. AWS: parámetro | Sí en AWS. En local, `http://localhost:5173` |
+| `FRONTEND_URL` | Direcciones web del formulario y del portal, separadas por coma. Sirven para CORS y para la revisión de `Origin`: el formulario solo acepta acciones que vengan de una de ellas ([acceso de las contrapartes](../../arquitectura/ARQUITECTURA_CORE.md#4-acceso-de-las-contrapartes)). La primera es la del formulario: con ella se arma el enlace de los correos y se construye la imagen de Keycloak | Local: `.env`. AWS: parámetro | Sí en AWS. En local, `http://localhost:5173` |
 | `PORTAL_INTERNO_URL` | Dirección del portal, para los enlaces de los correos | Local: `.env`. AWS: parámetro | Sí |
 | `VITE_BACKEND_URL` | Dónde buscan los frontends el backend. Vacía en AWS: llaman a `/api` en el mismo dominio. En local, la dirección del backend | `.env` y `.env.staging`/`.env.prod` al construir | La clave debe existir; puede ir vacía |
 | `VITE_PORTAL_INTERNO_URL` | Dirección del portal dentro del formulario | Igual que la anterior, o el parámetro con `--from-ssm` | Sí al construir |
@@ -81,6 +81,35 @@ Cualquiera puede verlas en el navegador: nunca deben llevar secretos.
 |---|---|---|
 | `BEDROCK_MODEL_ID` | Modelo que lee los documentos. Vacía: la IA se apaga y solo queda un aviso en el registro | Sí en AWS (CDK no despliega sin ella). No en local |
 | `BEDROCK_MAX_TOKENS`, `BEDROCK_TEMPERATURE`, `BEDROCK_CONNECT_TIMEOUT_SECONDS`, `BEDROCK_READ_TIMEOUT_SECONDS`, `BEDROCK_MAX_ATTEMPTS`, `BEDROCK_PDF_MAX_PAGES`, `BEDROCK_DEFAULT_CONFIDENCE`, `BEDROCK_RESPONSE_LOG_CHARS` | Largo de la respuesta, tiempos de espera, reintentos, páginas que se envían y cuánto se guarda en el registro | No. Sus valores están en [Configuración en AWS](MATRIZ_AWS_CONFIG.md#ia-bedrock) |
+
+| `IA_RUTAS_BAJO_DEMANDA` | Enciende 3 rutas de IA que ninguna pantalla usa: prellenar un documento, prellenar todos y validar el formulario contra sus documentos. Apagada (`false`), responden 404 | No. Apagada por defecto, y no va en las plantillas ni en CDK mientras siga así |
+
+**La lectura con IA del formulario no depende de `IA_RUTAS_BAJO_DEMANDA`.** Cuando la
+contraparte sube un documento, el backend lo lee con IA y devuelve los campos sugeridos,
+que el formulario coloca solo. Eso funciona igual con la variable apagada.
+
+<a id="ia-rutas-bajo-demanda"></a>
+**Por qué están apagadas las 3 rutas (revisado el 2026-12-20).** Ninguna pantalla del
+formulario ni del portal las llama, en ninguna versión ni rama del repositorio. Tampoco las
+usa ningún script ni integración. Los resultados de la validación no se muestran en ningún
+lado. Abiertas, permitían llamar a Bedrock sin límite y sin uso real. El código se conserva.
+
+**Para volver a encenderlas:**
+
+1. Antes, ponerles límite de uso: un `@limitador.limit(...)` por ruta en
+   `backend/api/routers/formulario.py` y `validacion.py`, y en el firewall una regla de
+   límite para esas rutas.
+2. **En local:** `IA_RUTAS_BAJO_DEMANDA=true` en `.env`.
+3. **En AWS:** agregar el parámetro en `infra/sagrilaft/lib/constructs/config-parameters.ts`
+   y entregarlo al backend en `ecs-fargate.ts` (la prueba
+   `parametros-al-contenedor.test.ts` falla si se olvida este paso). Después, desplegar.
+4. Si una pantalla las va a usar, llamarlas desde el frontend: las funciones
+   `prefillDocumento`, `prefillAll` y `validarFormulario` ya existen en
+   `frontend/apps/formulario-publico/src/services/api.js`.
+
+La prueba `tests/integration/test_ia_rutas_bajo_demanda.py` comprueba tres cosas: que
+apagadas responden 404 sin llamar a la IA, que al encenderlas vuelven a funcionar, y que la
+lectura al subir sigue igual.
 
 En local, el modelo tiene que ser uno al que llegue la sesión SSO. El 2026-10-20 funcionaba
 `us.amazon.nova-pro-v1:0`. Con el rol recortado desde el 2026-12-04 es probable que

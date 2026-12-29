@@ -7,8 +7,8 @@ Todos los nombres se reexportan aquí para mantener compatibles las
 importaciones existentes (`from domain.contratos import X`).
 
 Los Protocols (interfaces de puertos) viven en `domain.puertos` —
-ver `domain/puertos/extraccion_ia.py`, `validadores.py`,
-`firma_externa.py` y `proveedor_lista_cautela.py`.
+ver `domain/puertos/extraccion_ia.py`, `validadores.py`
+y `firma_externa.py`.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from domain.contratos.envio_formulario import (
     ResultadoEnvioFormulario,
 )
 from domain.contratos.firma import SolicitudFirmaCreada
-from domain.contratos.listas import RespuestaBusquedaLista, ResultadoBusquedaLista
 from domain.contratos.validacion import (
     AlertaInconsistencia,
     HallazgoValidacion,
@@ -37,8 +36,6 @@ __all__ = [
     "DocumentoDatos",
     "ErrorCampoFormulario",
     "HallazgoValidacion",
-    "RespuestaBusquedaLista",
-    "ResultadoBusquedaLista",
     "ResultadoComparacion",
     "ResultadoCreacionAcceso",
     "ResultadoEnvioFormulario",
