@@ -7,10 +7,13 @@ Qué revisar y qué hacer cuando algo falla. Las tareas abiertas están en
 Registros de cada servicio en CloudWatch: `/sagrilaft/<ambiente>/ecs/<servicio>`
 (`backend`, `frontend`, `portal`, `keycloak`, `listas-worker`, `migration`).
 
-**Permisos.** Desde el 2026-12-04 el rol de AWS del equipo no puede leer CloudWatch, ECS,
-RDS, SSM ni SES: la mayoría de los comandos de este runbook los ejecuta el administrador de
-la cuenta o alguien con esos permisos. Sí puede listar S3 y entrar a los contenedores con ECS
-Exec ([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+**Permisos.** En la cuenta anterior (874641912777), el permission set `PS-SAGRILAFT-Deploy`
+([P23](../produccion/PENDIENTES_PRODUCCION.md#p23)) sí lee ECS (servicios y task definitions),
+CloudFormation (estado y eventos del stack) y RDS (snapshots), y entra a los contenedores con ECS
+Exec. No puede listar el bucket del candado (`s3:ListBucket`), así que un 403 en `head-object` no
+prueba que el candado exista. El acceso a CloudWatch Logs no está verificado. Para los demás
+comandos de este runbook que necesiten permisos no confirmados, los ejecuta el administrador de la
+cuenta ([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 
 <a id="alarmas"></a>
 ## 1. Alarmas
@@ -418,6 +421,9 @@ en el historial de git de este archivo.
 | 2026-12-27 | Despliegue en staging, una por una, de las ramas de limpieza 1, 2 y 3 (`c1518af`, `5b0bd2e`, `2c879f4`) | Cada una quedó 1/1 en los 5 servicios y se probó antes de seguir. En el último (`2c879f4`) ocurrió el incidente del candado (fila siguiente) |
 | 2026-12-27 | Incidente del candado al desplegar `2c879f4`: el instalador falló tras activar porque revisó 24 s antes de que Keycloak apagara su tarea vieja (vio dos *deployments*) | El stack y los 5 servicios estaban sanos; se comprobó a mano y se liberó el candado con `--if-match`. Se arregló el instalador para que espere y vuelva a revisar hasta 2 min antes de fallar (`fix/espera-servicios-deploy`, PR #31) |
 | 2026-12-28 | Despliegue en staging del release `e0220f2` (rama 4 + limpieza de código muerto, PR #32 y #33) | Los 5 servicios quedaron 1/1. El instalador ya no falló: el arreglo del candado hizo su trabajo. Probado en staging y cerrado con validación manual |
+| 2026-12-28 | Despliegue en staging del release `d4c8e31` (apagar rutas de IA bajo demanda, PR #36) | Los 5 servicios quedaron 1/1. Probado: subir documento sigue leyéndose con IA; las rutas apagadas no se usan. Cerrado con validación manual |
+| 2026-12-28 | Incidente del token de SSO al instalar `cae5b05` (escape de correos, PR #37): el token de AWS SSO se venció a mitad; el `activate` falló con «no credentials» justo tras sintetizar | Staging quedó sano en la versión anterior `d4c8e31` (los servicios no se cambiaron); el stack quedó en UPDATE_COMPLETE. Se liberó el candado con `--if-match` y se repitió en una carpeta nueva. Lección: renovar el SSO justo antes de instalar, para que no se venza a mitad |
+| 2026-12-29 | Despliegue en staging del release `cae5b05` (escape de correos unificado, PR #37), reintento tras el incidente del token | Los 5 servicios quedaron 1/1. Probado: una razón social con `&`, comillas y `<>` se muestra tal cual, sin doble escape; Responder a `legalcol@`. Cerrado con validación manual |
 
 Lección que sigue valiendo: los dos errores del webhook pasaron las pruebas porque las
 pruebas usaban el mismo formato que esperaba el código, no el que manda Zoho. Toda

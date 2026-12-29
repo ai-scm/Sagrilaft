@@ -13,16 +13,14 @@ fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
 Los permisos de la cuenta anterior están concedidos ([P23](#p23)); los de la cuenta nueva van en
 [P24](#p24) y el pipeline de despliegue, en [P25](#p25).
 
-**Plan de despliegue (2026-12-23).** Hay 10 ramas listas con cambios de seguridad, correos
-y limpieza de código. Los permisos de la cuenta anterior ya están concedidos ([P23](#p23)):
-unir a `dev` con PRs → desplegar en staging desde `dev` → probar → si todo funciona, pasar
-`dev` a `main` con un PR y desplegar en producción (cuenta 874641912777). Las 3 ramas de
-la cuenta nueva (nomenclatura Blend, firewall por países y rol de Bedrock) quedan aparte
-hasta que la cuenta 703552289794 esté lista.
+**Plan de despliegue.** Staging (cuenta anterior) está al día con `dev` (`cae5b05`). Lo que sigue
+son los pendientes abiertos de este documento. Producción va a vivir en la cuenta nueva
+(703552289794, con CodePipeline). En la cuenta anterior no se despliega nada en producción: allí
+solo se usa staging para unir y probar. Nada pasa a `main` todavía. Las 3 ramas de la cuenta nueva
+(nomenclatura Blend, firewall por países y rol de Bedrock) quedan aparte hasta que la cuenta
+703552289794 esté lista.
 
-**Bloqueantes (2026-12-23):**
-- **Ticket #209683** (permisos en la cuenta 874): concedido el 2026-12-23, lectura probada,
-  falta probar el despliegue en staging ([P23](#p23)).
+**Bloqueantes:**
 - **Zoho Sign sin créditos** ([P05](#p05)): las firmas están en modo de prueba desde el
   2026-11-25. En staging funciona, pero en producción los documentos salen con marca de
   agua y sin validez legal.
@@ -116,7 +114,7 @@ el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P2
 ### P22 — Probar en staging el acceso nuevo de las contrapartes
 
 **Estado:** 🟡 Parcial: probado en staging en Chrome (Linux) el 2026-12-24 (commit `6289926`,
-rama `dev` con PR #26). Staging corre hoy `e0220f2` (desplegado el 2026-12-28), que incluye
+rama `dev` con PR #26). Staging corre hoy `cae5b05` (desplegado el 2026-12-29), que incluye
 estos mismos cambios. Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
 
 Los 3 huecos de seguridad quedaron cerrados en Chrome (Linux):
@@ -378,20 +376,11 @@ El portal muestra solo la última versión firmada; las anteriores quedan en S3 
 auditoría. Falta verificar que ninguna regla de ciclo de vida de S3 las borre
 (revisar las políticas de retención del bucket de documentos en staging y producción).
 
-<a id="p26"></a>
-### P26 — Unir a `dev` la limpieza de la verificación SAGRILAFT vieja
-
-**Estado:** 🟢 Cerrado el 2026-12-27: `fix/codigo-muerto-sagrilaft` unida a `dev` con el PR #28
-(commit `c1518af`) y desplegada en staging el mismo día.
-
-Quita la verificación SAGRILAFT vieja, que ya no usa nadie: su servicio, la dependencia que
-lo entregaba y lo que quedaba de ella en la ruta y los esquemas de expedientes. No cambia nada
-de lo que ve el usuario.
-
 <a id="p27"></a>
 ### P27 — Modelo de ramas y despliegue
 
-**Estado:** 🟡 Definido, pendiente de aplicar.
+**Estado:** 🟢 Aplicado para la cuenta anterior: las ramas de limpieza, seguridad y correos
+están unidas a `dev` y probadas en staging. Pendiente lo de la cuenta nueva (ramas con Blend).
 
 Modelo acordado:
 
@@ -405,113 +394,41 @@ Modelo acordado:
   no haya cambios sin guardar.
 - Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
 
-**Ramas limpias que reemplazan a las contaminadas con Blend** (2026-12-23):
+**Ramas limpias (2026-12-23).** Las ramas `fix/sesion-formulario`,
+`feature/copia-cuenta-anterior` y `feature/cortafuegos-paises-cuenta-anterior` traían commits de
+`feature/nomenclatura-blend` (nombres y tags de Blend) que romperían la cuenta anterior. Se
+separaron en 4 ramas limpias, sin Blend: A (`feature/infra-cuenta-anterior-limpia`),
+B (`fix/apagar-rutas-ia-sin-uso`), C (`fix/confirmacion-limpieza-datos`) y
+D (`fix/sesion-formulario-limpia`). Las originales quedan de respaldo y ya se pueden borrar.
 
-Las ramas `fix/sesion-formulario`, `feature/copia-cuenta-anterior` y
-`feature/cortafuegos-paises-cuenta-anterior` contenían commits de
-`feature/nomenclatura-blend` (nombres, etiquetas y tags de Blend) que romperían la
-infraestructura de la cuenta anterior. Se separaron en 4 ramas limpias, sin Blend:
+**Ya aplicado (al 2026-12-29).** Todas las ramas de limpieza, seguridad y correos están unidas a
+`dev` y probadas en staging: docs (#21, #22), infra copia A (#24), seguridad D (#26), reply-to a
+`legalcol@blend360.com` (#27), limpieza de código 1-4 y la combinada (#28, #29, #30, #32, #33),
+arreglo del instalador (#31), confirmación de limpieza C (#35), apagar rutas de IA B (#36) y
+escape de correos (#37). Staging corre `cae5b05`. El detalle de cada despliegue y los incidentes
+(candado de la rama 3, token de SSO) están en el
+[historial del runbook](../operacion/RUNBOOK_OPERATIVO.md#historial). Falta probar D en Safari y
+Edge ([P22](#p22)).
 
-| Rama limpia | Qué tiene | Reemplaza a |
-|---|---|---|
-| `fix/confirmacion-limpieza-datos` (C) | Confirmación antes de limpiar datos fuera de staging | Parte de `fix/sesion-formulario` |
-| `fix/apagar-rutas-ia-sin-uso` (B) | Apagar rutas de IA sin pantalla | Parte de `fix/sesion-formulario` |
-| `feature/infra-cuenta-anterior-limpia` (A) | Copia de infra + scripts + doc de transición + cortafuegos de la copia | `feature/copia-cuenta-anterior` y `feature/cortafuegos-paises-cuenta-anterior` |
-| `fix/sesion-formulario-limpia` (D) | 13 commits de seguridad del formulario (llave de sesión, cookie, CSP, cabeceras, enlace de un solo uso, PDF temporal, docs) | `fix/sesion-formulario` |
+**Pendiente: las ramas con Blend, para la cuenta nueva.** `feature/nomenclatura-blend`,
+`feature/cortafuegos-paises` y `feature/rol-bedrock` no se unen a `dev` hasta que la cuenta nueva
+esté lista. Reglas que siguen vigentes:
 
-Las ramas originales (`fix/sesion-formulario`, `feature/copia-cuenta-anterior`,
-`feature/cortafuegos-paises-cuenta-anterior`) quedan de respaldo hasta probar las nuevas
-en staging.
+- **El candado `eb9d340` solo va con `feature/nomenclatura-blend`.** Ese commit hace que
+  `infra/sagrilaft` rechace la cuenta anterior (874641912777); protege a producción cuando esté
+  en la cuenta nueva. Nunca se une a `dev` directamente: si se uniera hoy bloquearía la
+  infraestructura de la cuenta anterior, incluida la producción que allí queda **congelada**
+  hasta su retiro (solo se tocaría para una emergencia o el traslado; ver
+  [TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md)).
+- **B y C ya están dentro de `feature/nomenclatura-blend`.** Cuando esa rama se una para la cuenta
+  nueva, chocará con lo que ya tiene `dev`; resolver tomando la versión de `dev`.
+- `tmp/integracion-cuenta-vieja` no se une a `dev`: es una rama temporal de trabajo.
 
-`tmp/integracion-cuenta-vieja` no se une a `dev`: es una rama temporal de trabajo.
-
-**Decidido: las respuestas a los correos del sistema van a `legalcol@blend360.com`.**
-Antes iban a no-reply (`no-reply-sagrilaft@ia.blend360.com`) porque el dato de respuesta
-no llegaba a las tareas. La copia (rama A) corrigió eso con `legal@blend360.com`. La rama
-`fix/reply-to-legalcol` (2026-12-24) lo cambia a `legalcol@blend360.com` en la copia vieja
-y en la carpeta original.
-
-**Orden de unión a `dev`** (después de cada unión, desplegar staging con la copia
-`infra/sagrilaft-cuenta-anterior` y probar antes de seguir con la siguiente):
-
-La copia genera la misma infraestructura que la carpeta original (`infra/sagrilaft`),
-con dos diferencias:
-
-- **Cortafuegos por países y límite de subidas de archivos**: reglas nuevas en el
-  cortafuegos web (WAF) que solo permite tráfico de ciertos países y frena las subidas
-  excesivas. Es lo que se quiere probar.
-- **Dirección de respuesta de los correos** (`SMTP_REPLY_TO`): hoy los correos de staging
-  responden a `legal@blend360.com`. Con la rama `fix/reply-to-legalcol`, las respuestas
-  irán a `legalcol@blend360.com` tanto en staging como en producción.
-
-**Antes del primer despliegue con la copia**, correr la comparación (`cdk diff`) con
-credenciales reales de la cuenta vieja y confirmar que no reemplaza ni borra recursos
-existentes. Los pasos están en
-[TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md#origen-de-la-copia).
-
-Estado al 2026-12-28 (fechas y PR confirmados con `git log`; staging corre hoy `e0220f2`):
-
-**Ya unidas a `dev` y probadas en staging:**
-
-1. `docs/pendientes-cuentas` — documentación. ✅ Unida (PR #21, 2026-12-23).
-2. `docs/pendientes-modelo-ramas` — documentación. ✅ Unida (PR #22, 2026-12-23).
-3. `feature/infra-cuenta-anterior-limpia` (A) — copia de infraestructura y scripts con los
-   que se despliega staging de la cuenta vieja, y el cortafuegos por países. ✅ Unida
-   (PR #24, 2026-12-23).
-4. `fix/codigo-muerto-sagrilaft` (rama 1, base de las de limpieza). ✅ Unida (PR #28,
-   `c1518af`) y probada en staging el 2026-12-27.
-5. `fix/quitar-cadena-consultor-v1` (rama 2) ← dependía de 4. ✅ Unida (PR #29, `5b0bd2e`) y
-   probada en staging el 2026-12-27.
-6. `fix/quitar-funciones-listas-v1` (rama 3). ✅ Unida (PR #30, `2c879f4`) y probada en
-   staging el 2026-12-27. En este despliegue ocurrió el incidente del candado (ver abajo).
-7. `fix/espera-servicios-deploy` — arreglo del instalador tras el incidente del candado.
-   ✅ Unida (PR #31, `469236a`, 2026-12-27). Solo cambia el instalador; no se despliega por
-   sí sola, se probó con el release `e0220f2`.
-8. `fix/quitar-servicio-listas-v1` (rama 4) ← dependía de 6. ✅ Unida (PR #32, 2026-12-28) y
-   probada en staging el 2026-12-28 dentro del release `e0220f2`.
-9. `fix/limpieza-codigo-muerto` — junta la limpieza de código muerto que estaba repartida
-   (esquema `BusquedaListaCautela`, `normalizar_identificacion`, `logging_utils.py`,
-   `puertos_busqueda.py`, 5 funciones muertas, el mock de Playwright y los moldes
-   `RespuestaBusquedaLista`/`ResultadoBusquedaLista`). ✅ Unida (PR #33, `e0220f2`) y probada
-   en staging el 2026-12-28.
-10. `fix/sesion-formulario-limpia` (D). ✅ Unida (PR #26, `6289926`, 2026-12-24) y probada en
-    Chrome; falta Safari y Edge ([P22](#p22)).
-
-**Pendientes de unir:**
-
-11. `fix/confirmacion-limpieza-datos` (C) — independiente. ⏳ Pendiente.
-12. `fix/apagar-rutas-ia-sin-uso` (B) — independiente, ver nota B+D abajo. ⏳ Pendiente.
-13. `fix/escapar-html-unificado` — unifica el escape de HTML en los correos. ⏳ Pendiente.
-14. Las demás ramas `fix/` de limpieza — independientes entre sí. ⏳ Pendientes.
-
-**Incidente del candado (rama 3, 2026-12-27).** Al desplegar `2c879f4` en staging, el
-instalador terminó con error en vez de quedar a la espera de la validación manual:
-CloudFormation ya había terminado bien, pero la revisión posterior a la activación se corrió
-24 segundos antes de que Keycloak apagara su tarea vieja, así que vio dos *deployments* y
-falló. El stack y los 5 servicios quedaron sanos; se comprobó a mano y se liberó el candado
-con `--if-match` del ETag. El arreglo está en `fix/espera-servicios-deploy` (PR #31): tras
-activar, el instalador ahora espera y vuelve a revisar cada 10 segundos, hasta 2 minutos,
-antes de dar error (y falla de inmediato si algún *deployment* queda en `FAILED`). Con ese
-arreglo, el release `e0220f2` del 2026-12-28 cerró sin repetir el problema.
-
-**Conflicto entre B y D:** las dos tocan las rutas del formulario (`formulario.py` y
-`validacion.py`) y la prueba de las rutas de IA. D ya está en `dev` (PR #26), así que al unir
-B habrá conflicto en esos archivos: la prueba de rutas de IA deberá incluir la llave de
-sesión en las rutas apagadas.
-
-**B y C ya están en `feature/nomenclatura-blend`:** los commits originales de B y C
-siguen dentro de esa rama. Cuando se una para la cuenta nueva, habrá conflicto con lo que
-ya esté en `dev` por las ramas limpias. Resolver tomando la versión de `dev` (que ya
-tiene los cambios limpios).
-
-**El candado `eb9d340` solo va con `feature/nomenclatura-blend`:** ese commit hace que la
-infraestructura original (`infra/sagrilaft`) rechace la cuenta vieja (874641912777). Es
-una protección para cuando producción esté en la cuenta nueva. Nunca se une a `dev`
-directamente: si se uniera hoy, nadie podría desplegar producción en la cuenta vieja.
-
-**Pruebas en staging después de cada unión:** probar en Safari (Mac y iPhone), Edge y
-Chrome con la dirección real de staging. Al terminar las pruebas, apagar staging para no
-acumular costos.
+**Reglas de despliegue vigentes.** Antes de cada despliegue a mano, confirmar la rama y que no
+haya cambios sin guardar. Después de unir y desplegar, probar en staging (Safari, Edge y Chrome
+con la dirección real) y apagar staging para no acumular costos. Antes del primer despliegue con
+la copia en un ambiente nuevo, comparar con `cdk diff`
+([TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md#origen-de-la-copia)).
 
 <a id="p28"></a>
 ### P28 — 404 `/api/expedientes/undefined` en «Verificar SAGRILAFT»
@@ -568,7 +485,30 @@ hay que actualizar las pruebas, no el sistema.
 
 Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#deuda-técnica).
 
-<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a>
+<a id="p32"></a>
+### P32 — Limpiar el mock viejo de `/prefill` en las pruebas del formulario
+
+**Estado:** 🟡 Limpieza de pruebas, no bloqueante.
+
+El formulario público ya no llama a las rutas de prellenado bajo demanda (`/prefill`,
+`/prefill-all`), apagadas por defecto con `IA_RUTAS_BAJO_DEMANDA` (PR #36). Pero quedan restos en
+las pruebas de navegador: el mock de `**/documentos/*/prefill` en
+`frontend/apps/formulario-publico/e2e/utils/networkMocks.js` y el escenario
+`e2e/04-ia-prefill.spec.js`, cuyo comentario dice que «dispara prefill» aunque el
+autocompletado real ocurre al subir el documento. Hay que quitar ese mock y ajustar o retirar
+ese e2e. No arreglado.
+
+<a id="p33"></a>
+### P33 — `docs/operacion` está en `.gitignore`
+
+**Estado:** 🟡 Higiene de repositorio, no bloqueante.
+
+El patrón de `.gitignore` ignora la carpeta `docs/operacion`, aunque `RUNBOOK_OPERATIVO.md` ya
+está versionado (se sigue pudiendo editar porque está trackeado). Conviene afinar el patrón para
+no ignorar esa carpeta de documentación y evitar sorpresas al agregar archivos nuevos ahí. No
+arreglado.
+
+<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a>
 
 | Tarea o decisión | Fecha y alcance | Evidencia |
 |---|---|---|
@@ -584,4 +524,5 @@ Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTE
 | Pruebas del backend obligatorias en CI | 19 de septiembre | [Workflow](../../.github/workflows/ci.yml) |
 | Volumen acordado con negocio | 27 de septiembre: unas 100 contrapartes al mes | Decisión registrada |
 | P23 — Permisos cuenta anterior (874641912777) | 2026-12-24: staging desplegado con `PS-SAGRILAFT-Deploy` (commits `ef33be7` y `6289926`); lectura y escritura funcionan | Ticket #209683 |
+| P26 — Limpieza de la verificación SAGRILAFT vieja | 2026-12-27: `fix/codigo-muerto-sagrilaft` unida a `dev` (PR #28, `c1518af`) y desplegada en staging. Quitó el servicio y la ruta de la verificación vieja, sin cambios visibles | — |
 | Clasificación de Actividad (campo del Paso 2) se puede perder | 2026-12-24: negocio confirmó que no bloquea producción. Campo eliminado en migración `p76f89a012bc` | Confirmado en reunión (Isabel Castrillon, 2026-12-24) |
