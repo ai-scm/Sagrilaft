@@ -1,15 +1,16 @@
 /**
- * E2E: Extracción IA / autocompletado
+ * E2E: Subir un documento en Paso 1
  *
- * Valida que al subir un documento en Paso 1, el mock de prefill
- * devuelve campos extraídos que el frontend usa para pre-llenar el formulario.
+ * Valida que al subir un documento en Paso 1, el documento aparece en la lista.
+ * El autocompletado con IA ocurre al subir el documento (la respuesta de subir
+ * devuelve campos_sugeridos); no hay una llamada de prefill aparte.
  */
 import { test, expect } from '@playwright/test';
 import { setupNetworkMocks, MOCK_DATA_JURIDICA } from './utils/networkMocks';
 import path from 'path';
 
-test.describe('Extracción IA / Autocompletado', () => {
-  test('Al subir un documento, el mock de IA retorna campos y el formulario los muestra', async ({ page }) => {
+test.describe('Subir un documento en Paso 1', () => {
+  test('Al subir un documento, aparece en la lista de documentos', async ({ page }) => {
     // Para este test NO inyectamos documentos en el mock — queremos simular
     // que el usuario los sube manualmente durante la sesión.
     await setupNetworkMocks(page, {
@@ -39,13 +40,11 @@ test.describe('Extracción IA / Autocompletado', () => {
     const dummyPdfPath = path.join(process.cwd(), 'e2e', 'fixtures', 'dummy.pdf');
     await fileChooser.setFiles(dummyPdfPath);
 
-    // El mock de upload responde con id=99 y el mock de prefill devuelve campos extraídos.
-    // El frontend debe mostrar el archivo cargado (✅ nombre del archivo)
+    // El mock de subir documento responde con el archivo cargado; el frontend debe
+    // mostrarlo (nombre del archivo).
     await expect(page.getByText('mock.pdf')).toBeVisible({ timeout: 10000 });
 
-    // El sistema dispara prefill. El spinner "Analizando con IA..." aparece y desaparece.
-    // Dado que el mock responde instantáneamente, puede que no lo alcancemos a ver,
-    // pero verificamos que eventualmente el documento muestra el check.
+    // El documento queda en la lista de documentos del Paso 1.
     await expect(page.locator('.file-upload-item').first()).toBeVisible({ timeout: 5000 });
   });
 });

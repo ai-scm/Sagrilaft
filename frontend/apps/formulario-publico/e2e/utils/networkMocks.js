@@ -261,23 +261,4 @@ export async function setupNetworkMocks(page, options = {}) {
       await route.continue();
     }
   });
-
-  // ─── IA / prefill ─────────────────────────────────────────────────────────
-  await page.route('**/formularios/*/documentos/*/prefill', async route => {
-    if (route.request().method() === 'POST') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          razon_social_extraida: 'EMPRESA MOCK SAS',
-          nit_extraido: '900123456',
-          digito_verificacion_extraido: '1',
-          nombre_representante_extraido: 'Juan Perez',
-          numero_doc_representante_extraido: '1020304050',
-        }),
-      });
-    } else {
-      await route.continue();
-    }
-  });
 }
