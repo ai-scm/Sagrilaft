@@ -116,9 +116,9 @@ el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P2
 <a id="p22"></a>
 ### P22 — Probar en staging el acceso nuevo de las contrapartes
 
-**Estado:** 🟡 Parcial: probado en staging en Chrome (Linux) el 2026-12-24 (commit `6289926`,
-rama `dev` con PR #26). Staging corre hoy `7e41a71` (desplegado el 2026-12-30), que incluye
-estos mismos cambios. Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
+**Estado:** 🟡 Casi cerrada: probado en staging en Chrome (Linux) el 2026-12-24 (commit `6289926`,
+rama `dev` con PR #26) y en Safari y Edge, en Mac y en iPhone, el 2026-12-30 (staging con
+`7e41a71`). Solo falta revisar `ORIGIN_REJECTED` en los registros.
 
 Los 3 huecos de seguridad quedaron cerrados en Chrome (Linux):
 
@@ -132,14 +132,15 @@ El formulario funciona: autoguardado, ingreso con código y PIN, radicar, devolv
 corrección, correo de corrección, corregir y recibir la corrección en el portal.
 `FRONTEND_URL` está bien configurado en staging.
 
-Falta:
+**Safari y Edge, Mac y iPhone (2026-12-30):** el acceso nuevo funciona. Lo registró Bryan;
+no se guardaron capturas ni registros. Lo que se pedía probar: ingresar con el enlace y
+comprobar que desaparece de la dirección; volver a abrir el mismo enlace (debe pedir código y
+PIN); ingresar con código y PIN; subir un documento; recargar la página (debe seguir adentro);
+pulsar «Salir»; enviar y descargar el PDF.
 
-1. **Safari real (Mac y iPhone) y Edge**: ingresar con el enlace y comprobar que
-   desaparece de la dirección; volver a abrir el mismo enlace (debe pedir código y PIN);
-   ingresar con código y PIN; subir un documento; recargar la página (debe seguir
-   adentro); pulsar «Salir»; enviar y descargar el PDF.
-2. En los registros, que no aparezca `SECURITY event=ORIGIN_REJECTED` durante esas
-   pruebas.
+**Lo único pendiente:** en los registros del backend de staging, que no aparezca
+`SECURITY event=ORIGIN_REJECTED` durante las pruebas del 2026-12-30. No se ha revisado.
+Con eso, P22 pasa a la tabla de cierres, al final de este documento.
 
 <a id="p23"></a>
 ### P23 — Permisos para operar SAGRILAFT en la cuenta anterior (874641912777)
@@ -429,8 +430,8 @@ D (`fix/sesion-formulario-limpia`). Las originales quedan de respaldo y ya se pu
 arreglo del instalador (#31), confirmación de limpieza C (#35), apagar rutas de IA B (#36) y
 escape de correos (#37). Staging corre `7e41a71`. El detalle de cada despliegue y los incidentes
 (candado de la rama 3, token de SSO) están en el
-[historial del runbook](../operacion/RUNBOOK_OPERATIVO.md#historial). Falta probar D en Safari y
-Edge ([P22](#p22)).
+[historial del runbook](../operacion/RUNBOOK_OPERATIVO.md#historial). D ya se probó en Safari y
+Edge; falta revisar `ORIGIN_REJECTED` en los registros ([P22](#p22)).
 
 **Pendiente: las ramas con Blend, para la cuenta nueva.** `feature/nomenclatura-blend`,
 `feature/cortafuegos-paises` y `feature/rol-bedrock` no se unen a `dev` hasta que la cuenta nueva
