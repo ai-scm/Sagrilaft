@@ -204,6 +204,22 @@ organización `ai-scm`); y escoger la rama que vigila el pipeline.
 **Para cerrarla:** un despliegue completo en la cuenta nueva hecho desde el pipeline, con
 aprobación manual.
 
+<a id="p34"></a>
+### P34 — Cómo aplicar cambios de infraestructura en producción (cuenta nueva)
+
+**Estado:** 🟡 Sin decidir.
+
+El pipeline solo instala cambios de imagen: su fase de despliegue usa `deploy_release.py`,
+que rechaza cualquier otro cambio («cambio ajeno a la release»). Pasó en staging con el
+tablero de negocio ([P30](#p30)). Un cambio de alarmas, tableros, parámetros o red en
+producción necesita otro camino. Opciones:
+
+- **A mano**, con el permission set y el procedimiento de la
+  [guía](despliegue/GUIA_DESPLIEGUE_LOCAL.md#infraestructura): candado, `cdk diff`, `cdk deploy`,
+  revisar los servicios, soltar el candado y dejar evidencia. Ya hay permisos para esto.
+- **Un paso nuevo en el pipeline**: `cdk diff`, aprobación manual y `cdk deploy`, en el mismo
+  proyecto de CodeBuild. Más trabajo, pero deja aprobación y rastro en el pipeline.
+
 ## 2. Operación
 
 <a id="p09"></a>
@@ -435,15 +451,6 @@ con la dirección real) y apagar staging para no acumular costos. Antes del prim
 la copia en un ambiente nuevo, comparar con `cdk diff`
 ([TRANSICION_CUENTA_ANTERIOR.md](despliegue/TRANSICION_CUENTA_ANTERIOR.md#origen-de-la-copia)).
 
-<a id="p30"></a>
-### P30 — Gráfica de Tusdatos en el tablero de negocio
-
-**Estado:** 🟡 Mejora pendiente, no bloqueante.
-
-La gráfica de Tusdatos del tablero de negocio no muestra datos: debe leer del espacio de
-métricas `Sagrilaft/Listas`. Relacionada con la activación de la consulta de listas
-([P15](#p15)). No arreglada.
-
 <a id="p31"></a>
 ### P31 — Actualizar las pruebas PG-01 y PG-02 de listas
 
@@ -469,7 +476,7 @@ hay que actualizar las pruebas, no el sistema.
 
 Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#deuda-técnica).
 
-<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a><a id="p28"></a><a id="p29"></a><a id="p32"></a><a id="p33"></a>
+<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a><a id="p28"></a><a id="p29"></a><a id="p30"></a><a id="p32"></a><a id="p33"></a>
 
 | Tarea o decisión | Fecha y alcance | Evidencia |
 |---|---|---|
@@ -491,3 +498,4 @@ Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTE
 | P29 — Ruta `/api/expedientes/sagrilaft/disponibilidad` (resto v1) | 2026-12-29: borrada la ruta, su endpoint `disponibilidad_sagrilaft` y el schema `DisponibilidadSagrilaft`. Ninguna pantalla la usaba (el portal usa la v2 `/listas/disponibilidad`) | — |
 | P32 — Mock viejo de `/prefill` en las pruebas | 2026-12-29: quitado el mock de `**/documentos/*/prefill` en `networkMocks.js` y corregido el e2e `04-ia-prefill.spec.js` (el autocompletado ocurre al subir el documento) | — |
 | P33 — `docs/operacion` en `.gitignore` | 2026-12-29: `.gitignore` afinado (negación de la carpeta + `RUNBOOK_OPERATIVO.md` versionado), sin romper la disciplina de versionar solo lo explícito | — |
+| P30 — Gráficas vacías del tablero de negocio (Tusdatos, Bedrock, Zoho) | 2026-12-30, staging: el tablero consultaba nombres o dimensiones que el backend no envía; ahora usa `SEARCH` con lo que se envía de verdad (PR #43). Aplicado con un `cdk deploy` aparte, sin tocar los servicios. Tusdatos y Bedrock ya muestran datos; Zoho, sin datos porque no hubo firmas | `tmp/release-staging-cuenta-anterior-3/infra-tablero-2026-12-30/` (fuera de git) y [runbook, historial](../operacion/RUNBOOK_OPERATIVO.md#historial) |

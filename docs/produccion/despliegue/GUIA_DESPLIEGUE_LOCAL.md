@@ -282,6 +282,22 @@ git push origin vX.Y.Z
 Un `cdk deploy` no ejecuta migraciones. Si solo cambian alarmas, parámetros o atributos
 del balanceador, no reinicia los servicios.
 
+**Staging en la cuenta anterior** se despliega desde `infra/sagrilaft-cuenta-anterior/`
+(stack `SagrilaftStack-staging`), no desde `infra/sagrilaft/`.
+
+**Debe existir `cdk.context.json`** en la carpeta de infra. Está ignorado por git (no se
+sube). Sin él, `cdk diff` y `cdk deploy` con `--no-lookups` fallan con «Missing context keys:
+availability-zones…». Si falta, se recrea con una línea, sin AWS (staging, cuenta anterior):
+
+```bash
+printf '%s\n' '{"availability-zones:account=874641912777:region=us-east-1":["us-east-1a","us-east-1b","us-east-1c"]}' \
+  > infra/sagrilaft-cuenta-anterior/cdk.context.json
+```
+
+0. **Poner el candado**, el mismo que usa `deploy_release.py`, para que no corra a la vez que
+   una release: `aws s3api put-object --bucket <bucket S3Bucket del stack> --key
+   _deployment/<stack>.lock --body <archivo> --if-none-match "*" --expected-bucket-owner <cuenta>`.
+   Guardar el ETag que devuelve. Si dice que ya existe, parar: hay otro despliegue.
 1. **Usar los mismos datos de la tabla del [paso 2](#paso-2-preparar-y-revisar-la-release)**,
    que forman el contexto completo (dominios, certificado, zona, modelo de IA, proveedor
    y dirección de Tusdatos, modo de pruebas de Zoho, NAT, capacidad). El tag de imagen debe ser el que corre hoy
@@ -293,16 +309,25 @@ del balanceador, no reinicia los servicios.
 4. **En zsh, pasar el contexto como arreglo** (`"${CTX[@]}"`). Si se pasa como texto,
    CDK ignora los `-c` y el diff sale falso (por ejemplo, propone borrar el NAT o crear
    un certificado).
-5. **Revisar `cdk diff SagrilaftStack-<ambiente>`.** Solo debe aparecer lo que se quiere
-   cambiar. Cualquier cambio en servicios de ECS, IAM o la base exige revisarlo antes.
-   El CI no hace este diff: pegar su resumen en el PR del cambio.
+5. **Revisar `cdk diff SagrilaftStack-<ambiente> --method=template --no-lookups`.** Con
+   `--method=template` el diff no sube nada a AWS ni crea un change set; solo lee la
+   plantilla desplegada. Solo debe aparecer lo que se quiere cambiar. Cualquier cambio en
+   servicios de ECS, IAM o la base exige revisarlo antes. Si sale algo de más, soltar el
+   candado y parar. El CI no hace este diff: pegar su resumen en el PR del cambio.
 6. **En producción, tomar una copia manual de la base** ([cómo](../configuracion/ETIQUETADO_AWS.md#snapshots-de-rds)).
-7. **Desplegar** con `cdk deploy SagrilaftStack-<ambiente> --require-approval never` y
-   los mismos argumentos del diff. Comparar las tareas de ECS antes y después.
-8. **Después**, si hace falta, la release.
+7. **Desplegar** con `cdk deploy SagrilaftStack-<ambiente> --require-approval never
+   --no-lookups` y los mismos argumentos del diff. No interrumpirlo. Comparar las tareas de
+   ECS antes y después: deben seguir con la misma imagen y el mismo número de copias.
+8. **Soltar el candado** con `aws s3api delete-object ... --if-match <ETag>`. Después,
+   `head-object` debe dar 403 (no hay candado; el rol no puede listar el bucket).
+9. **Dejar evidencia** en una carpeta nueva (fuera de git): el diff, la salida del deploy,
+   el estado de los servicios antes y después, y el ETag del candado. Anotar una fila en el
+   [historial del runbook](../../operacion/RUNBOOK_OPERATIVO.md#historial).
+10. **Después**, si hace falta, la release.
 
-En producción, `zohoSecretYaExiste=true` va siempre en el contexto: el secreto de Zoho se
-creó a mano y CDK lo importa.
+En la producción de la cuenta anterior (874641912777), `zohoSecretYaExiste=true` va siempre
+en el contexto: el secreto de Zoho se creó a mano y CDK lo importa. En la cuenta nueva
+(703552289794) va siempre en `false`: allí CDK crea el secreto.
 
 ⚠️ **No usar `npm run deploy:staging` ni `npm run deploy:prod`** de `infra/sagrilaft` para
 cambiar un ambiente que ya existe. Traen valores fijos que no son los de hoy:
