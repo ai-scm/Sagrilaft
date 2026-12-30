@@ -127,10 +127,11 @@ def main() -> None:
     tag = manifiesto["tag"]
     digests = {nombre: manifiesto["images"][nombre]["digest"] for nombre in COMPONENTS}
 
+    # El stack solo usa el certificado (listener del ALB). No usa el ID de la zona: crea
+    # cero registros en Route 53. Por eso aquí solo se exige CERTIFICATE_ARN.
     certificado = os.environ.get("CERTIFICATE_ARN", "").strip()
-    zona = os.environ.get("HOSTED_ZONE_ID", "").strip()
-    if not certificado or not zona:
-        fallar("Definir CERTIFICATE_ARN y HOSTED_ZONE_ID en el entorno del build")
+    if not certificado:
+        fallar("Definir CERTIFICATE_ARN en el entorno del build (lo emite Cloud en la cuenta nueva)")
 
     plan = {
         "environment": "prod",
@@ -145,7 +146,6 @@ def main() -> None:
         "digests": digests,
         "context": {
             **DOMINIOS_PROD,
-            "hostedZoneId": zona,
             "certificateArn": certificado,
             "bedrockModelId": "amazon.nova-pro-v1:0",
             "zohoSecretYaExiste": True,

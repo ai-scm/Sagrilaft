@@ -64,6 +64,11 @@ phases:
             aws s3 cp "${SALIDA}/manifest-${SHA}.json" "${ARTEFACTOS}/manifests/manifest-${SHA}.json" --region "${REGION}"
 
             echo "== Armar el plan de despliegue (modo automatic: smoke smoke_readonly.py) =="
+            # El certificado lo emite Cloud en la cuenta nueva; su ARN se guarda en SSM
+            # (/bld/prod/sagrilaft/cicd/certificate_arn), que el rol de CodeBuild ya puede leer.
+            # Así el pipeline lo lee en cada corrida sin volver a desplegar el pipeline.
+            export CERTIFICATE_ARN="$(aws ssm get-parameter --name /bld/prod/sagrilaft/cicd/certificate_arn \
+              --query 'Parameter.Value' --output text --region "${REGION}")"
             # El plan toma los digests del manifiesto y el commit candidato. previous_tag lo
             # consulta en ECS; expected_head lo calcula con alembic (sin AWS). Fuera del clon.
             python scripts/despliegue/armar_plan.py \

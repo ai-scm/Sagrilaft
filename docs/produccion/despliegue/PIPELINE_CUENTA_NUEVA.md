@@ -20,6 +20,20 @@ Un push a la rama que vigila el pipeline dispara:
 Las imágenes base de Docker Hub y el cambio de los Dockerfile a `public.ecr.aws` se harán
 aparte, en una rama hacia dev con prueba en staging (no van en esta rama).
 
+## Antes de la primera instalación
+
+El pipeline lee el ARN del certificado desde un parámetro de SSM. **Antes del primer
+despliegue**, alguien (Cloud o nosotros con permiso) debe crearlo, una sola vez, con el ARN
+del certificado que Cloud emite en la cuenta nueva:
+
+- **Parámetro:** `/bld/prod/sagrilaft/cicd/certificate_arn`
+- **Valor:** el ARN del certificado de ACM (cuenta 703552289794, us-east-1) para
+  `forms-sagrilaft`, `sagrilaft` y `login-sagrilaft`.
+
+El rol de CodeBuild ya puede leer `/bld/prod/sagrilaft/*`, así que no hace falta ningún
+permiso nuevo. La zona `ia.blend360.com` **no** se pasa por su ID: el stack no crea
+registros en Route 53, solo usa su nombre (fijo en el código).
+
 ## Alertas
 
 - **Canal técnico** (pipeline y AWS): topic `bld-prod-sagrilaft-monitor-2`, correo de
