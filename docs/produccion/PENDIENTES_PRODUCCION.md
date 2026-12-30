@@ -26,9 +26,10 @@ solo se usa staging para unir y probar. Nada pasa a `main` todavía. Las 3 ramas
 - **Zoho Sign sin créditos** ([P05](#p05)): las firmas están en modo de prueba desde el
   2026-11-25. En staging funciona, pero en producción los documentos salen con marca de
   agua y sin validez legal.
-- **Ticket 1 (permisos de la cuenta nueva)** ([P24](#p24)): preparado, sin enviar. Pide el
-  permission set, la política de ejecución de CDK, los dos roles del pipeline y el usuario
-  SMTP. El CI/CD pasa a AWS CodePipeline en la cuenta nueva.
+- **Ticket 1 (permisos de la cuenta nueva)** ([P24](#p24)): enviado el 2026-12-30 (ticket
+  #209804), esperando respuesta de Cloud. Pide el permission set, la política de ejecución de
+  CDK, los dos roles del pipeline y el usuario SMTP. El CI/CD pasa a AWS CodePipeline en la
+  cuenta nueva.
 - **Ticket 2 (DNS en `ia.blend360.com`)**: se escribe **después** de que Cloud responda el
   ticket 1. Con el certificado y SES ya preparados por nosotros, le pasa a Cloud los registros
   exactos a crear en la zona compartida (validación del certificado, DKIM y, en el corte, los
@@ -151,9 +152,11 @@ permission set (commits `ef33be7` y `6289926`): lectura y escritura funcionan.
 <a id="p24"></a>
 ### P24 — Permisos para alojar producción en la cuenta nueva (BLD - PROD - Apps Internal)
 
-**Estado:** 🟡 Preparado, pendiente de enviar. El ticket de permisos de la cuenta nueva
-(permission set, política cdk-exec, roles de CodePipeline/CodeBuild y usuario SMTP) está listo
-con sus políticas en JSON; falta enviarlo a Cloud.
+**Estado:** 🟡 Enviado el 2026-12-30 (ticket #209804), pendiente de respuesta de Cloud. El
+ticket pide permisos de la cuenta nueva (permission set, política cdk-exec, roles de
+CodePipeline/CodeBuild y usuario SMTP), con sus políticas en JSON. Se pidió asignar en la
+cuenta nueva el mismo permission set PS-SAGRILAFT-Deploy que ya tenemos en la cuenta vieja
+(874641912777), con las 3 políticas propias de esta cuenta.
 
 **Qué pide (lo que trae el ticket):**
 - El permission set `PS-SAGRILAFT-Deploy` para mi usuario, con sus 3 políticas
@@ -182,8 +185,9 @@ ya va dentro del rol de su tarea, que crea CDK; no hace falta un rol de Bedrock 
 ### P25 — Pipeline de despliegue con CodePipeline
 
 **Estado:** 🔴 Pendiente: depende de [P24](#p24). El pipeline ya está construido en la rama
-`feature/pipeline-cuenta-nueva` (respaldada en GitHub, sin PR, sin unir a `dev` ni `main`). Falta
-enviar el ticket de [P24](#p24), preparar la cuenta e instalar por primera vez a mano.
+`feature/pipeline-cuenta-nueva` (respaldada en GitHub, sin PR, sin unir a `dev` ni `main`).
+Ticket de [P24](#p24) enviado (#209804), esperando respuesta. Falta preparar la cuenta e
+instalar por primera vez a mano.
 
 En la cuenta nueva el despliegue lo hace AWS CodePipeline con CodeBuild. El código sigue
 en GitHub y lo lee una conexión (CodeStar Connections) aprobada por un administrador de
@@ -193,8 +197,8 @@ instalación ([P24](#p24)).
 
 Hoy el CI solo corre pruebas y no entra a AWS ([P11](#p11)).
 
-**Qué falta:** enviar el ticket 1 ([P24](#p24)); preparar la cuenta; hacer la primera
-instalación a mano; crear la conexión a GitHub (la aprueba un administrador de la
+**Qué falta:** ticket 1 enviado (#209804), esperando respuesta; preparar la cuenta; hacer la
+primera instalación a mano; crear la conexión a GitHub (la aprueba un administrador de la
 organización `ai-scm`); y escoger la rama que vigila el pipeline.
 
 **Para cerrarla:** un despliegue completo en la cuenta nueva hecho desde el pipeline, con
