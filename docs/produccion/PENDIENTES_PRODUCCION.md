@@ -113,34 +113,6 @@ de guía.
 Los usuarios internos y sus roles ya están creados en el Keycloak de producción (revisado
 el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P21](#p21)).
 
-<a id="p22"></a>
-### P22 — Probar en staging el acceso nuevo de las contrapartes
-
-**Estado:** 🟡 Parcial: probado en staging en Chrome (Linux) el 2026-12-24 (commit `6289926`,
-rama `dev` con PR #26). Staging corre hoy `7e41a71` (desplegado el 2026-12-30), que incluye
-estos mismos cambios. Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
-
-Los 3 huecos de seguridad quedaron cerrados en Chrome (Linux):
-
-- Hueco 1: `GET /api/formularios/{id}` sin sesión responde 405 (ruta eliminada).
-- Hueco 3: el enlace del correo, la segunda vez, pide código y PIN (por dentro,
-  `POST /api/accesos-manuales/enlace/ingresar` responde 404 porque el enlace de un
-  solo uso ya fue consumido).
-- Hueco 4: `GET /api/formularios/{id}/pdf` sin sesión responde «la sesión no es válida».
-
-El formulario funciona: autoguardado, ingreso con código y PIN, radicar, devolver para
-corrección, correo de corrección, corregir y recibir la corrección en el portal.
-`FRONTEND_URL` está bien configurado en staging.
-
-Falta:
-
-1. **Safari real (Mac y iPhone) y Edge**: ingresar con el enlace y comprobar que
-   desaparece de la dirección; volver a abrir el mismo enlace (debe pedir código y PIN);
-   ingresar con código y PIN; subir un documento; recargar la página (debe seguir
-   adentro); pulsar «Salir»; enviar y descargar el PDF.
-2. En los registros, que no aparezca `SECURITY event=ORIGIN_REJECTED` durante esas
-   pruebas.
-
 <a id="p23"></a>
 ### P23 — Permisos para operar SAGRILAFT en la cuenta anterior (874641912777)
 
@@ -429,8 +401,8 @@ D (`fix/sesion-formulario-limpia`). Las originales quedan de respaldo y ya se pu
 arreglo del instalador (#31), confirmación de limpieza C (#35), apagar rutas de IA B (#36) y
 escape de correos (#37). Staging corre `7e41a71`. El detalle de cada despliegue y los incidentes
 (candado de la rama 3, token de SSO) están en el
-[historial del runbook](../operacion/RUNBOOK_OPERATIVO.md#historial). Falta probar D en Safari y
-Edge ([P22](#p22)).
+[historial del runbook](../operacion/RUNBOOK_OPERATIVO.md#historial). D quedó probado en Safari y
+Edge; [P22](#p22) cerrada.
 
 **Pendiente: las ramas con Blend, para la cuenta nueva.** `feature/nomenclatura-blend`,
 `feature/cortafuegos-paises` y `feature/rol-bedrock` no se unen a `dev` hasta que la cuenta nueva
@@ -477,7 +449,7 @@ hay que actualizar las pruebas, no el sistema.
 
 Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTES.md#deuda-técnica).
 
-<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p23c"></a><a id="p26"></a><a id="p28"></a><a id="p29"></a><a id="p30"></a><a id="p32"></a><a id="p33"></a>
+<a id="p03"></a><a id="p04"></a><a id="p08"></a><a id="p13"></a><a id="p21"></a><a id="p22"></a><a id="p23c"></a><a id="p26"></a><a id="p28"></a><a id="p29"></a><a id="p30"></a><a id="p32"></a><a id="p33"></a>
 
 | Tarea o decisión | Fecha y alcance | Evidencia |
 |---|---|---|
@@ -500,3 +472,4 @@ Detalle en [la deuda técnica de listas](../listas/OPERACION_PRUEBAS_Y_PENDIENTE
 | P32 — Mock viejo de `/prefill` en las pruebas | 2026-12-29: quitado el mock de `**/documentos/*/prefill` en `networkMocks.js` y corregido el e2e `04-ia-prefill.spec.js` (el autocompletado ocurre al subir el documento) | — |
 | P33 — `docs/operacion` en `.gitignore` | 2026-12-29: `.gitignore` afinado (negación de la carpeta + `RUNBOOK_OPERATIVO.md` versionado), sin romper la disciplina de versionar solo lo explícito | — |
 | P30 — Gráficas vacías del tablero de negocio (Tusdatos, Bedrock, Zoho) | 2026-12-30, staging: el tablero consultaba nombres o dimensiones que el backend no envía; ahora usa `SEARCH` con lo que se envía de verdad (PR #43). Aplicado con un `cdk deploy` aparte, sin tocar los servicios. Tusdatos y Bedrock ya muestran datos; Zoho, sin datos porque no hubo firmas | `tmp/release-staging-cuenta-anterior-3/infra-tablero-2026-12-30/` (fuera de git) y [runbook, historial](../operacion/RUNBOOK_OPERATIVO.md#historial) |
+| P22 — Probar en staging el acceso nuevo de las contrapartes | 2026-12-24: probado en Chrome. 2026-12-30: probado en Safari y Edge, en Mac y en iPhone (staging `7e41a71`): funciona. Registrado por Bryan, sin evidencia guardada. La revisión de `ORIGIN_REJECTED` en los registros no se hizo; se cierra por decisión del equipo (riesgo aceptado) | — |
