@@ -54,10 +54,20 @@ estén corriendo la versión anterior (compara contra ella). En una cuenta nueva
 con la guía de despliegue local:
 
 1. `cdk bootstrap` de la cuenta nueva (con la política del ticket).
-2. `deploy:prod:bootstrap` (crea el stack con 0 copias) y los secretos manuales (Zoho, etc.).
-3. Construir y subir las 4 imágenes a ECR.
-4. `deploy:prod` con el `imageTag` del commit (sube las copias a 1) y correr la migración.
-5. **Sembrar la nota de versión:** escribir en `_deployment/ultimo-head` (bucket
+2. **Crear los roles vinculados a servicio** (una sola vez, con `politica_preparacion`). En
+   una cuenta nueva no existen, y CloudFormation (que despliega como el rol `cfn-exec`) no
+   puede crearlos; sin ellos el primer `deploy:prod:bootstrap` falla al crear ECS, ELB, RDS
+   o el autoescalado. Si alguno dice "already exists", está bien: ya estaba.
+   ```
+   aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com
+   aws iam create-service-linked-role --aws-service-name rds.amazonaws.com
+   aws iam create-service-linked-role --aws-service-name elasticloadbalancing.amazonaws.com
+   aws iam create-service-linked-role --aws-service-name ecs.application-autoscaling.amazonaws.com
+   ```
+3. `deploy:prod:bootstrap` (crea el stack con 0 copias) y los secretos manuales (Zoho, etc.).
+4. Construir y subir las 4 imágenes a ECR.
+5. `deploy:prod` con el `imageTag` del commit (sube las copias a 1) y correr la migración.
+6. **Sembrar la nota de versión:** escribir en `_deployment/ultimo-head` (bucket
    `bld-prod-sagrilaft-storage`) el head de Alembic que quedó instalado. Desde ahí el
    pipeline ya puede encargarse de los despliegues siguientes.
 
