@@ -7,13 +7,15 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 - Cómo se hace algo: [guía de despliegue](despliegue/GUIA_DESPLIEGUE_LOCAL.md) o [runbook](../operacion/RUNBOOK_OPERATIVO.md).
 - Valores de configuración: [Configuración en AWS](configuracion/MATRIZ_AWS_CONFIG.md).
 
-Revisado el 2026-12-22. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
+Revisado el 2026-12-30. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
 fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
 ([qué puede hacer el rol](configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 Los permisos de la cuenta anterior están concedidos ([P23](#p23)); los de la cuenta nueva van en
 [P24](#p24) y el pipeline de despliegue, en [P25](#p25).
 
-**Plan de despliegue.** Staging (cuenta anterior) está al día con `dev` (`cae5b05`). Lo que sigue
+**Plan de despliegue.** Staging (cuenta anterior) está al día con `dev` (`2fadf8e`): P28 (evitar
+el 404 `/expedientes/undefined`) y P29 (retirar la ruta v1 `sagrilaft/disponibilidad`) quedaron
+instalados y probados el 2026-12-29. Lo que sigue
 son los pendientes abiertos de este documento. Producción va a vivir en la cuenta nueva
 (703552289794, con CodePipeline). En la cuenta anterior no se despliega nada en producción: allí
 solo se usa staging para unir y probar. Nada pasa a `main` todavía. Las 3 ramas de la cuenta nueva
@@ -24,14 +26,13 @@ solo se usa staging para unir y probar. Nada pasa a `main` todavía. Las 3 ramas
 - **Zoho Sign sin créditos** ([P05](#p05)): las firmas están en modo de prueba desde el
   2026-11-25. En staging funciona, pero en producción los documentos salen con marca de
   agua y sin validez legal.
-- **Ticket de la cuenta nueva**: borrador listo, sin enviar. El CI/CD pasa a AWS
-  CodePipeline en la cuenta nueva. Esperando respuesta de Andrés sobre el primer montaje
-  del pipeline.
-- **Ticket de correos (cuenta nueva, aparte)**: sin crear. Para que la producción en la
-  cuenta nueva pueda enviar correos hay que pedir: usuario SMTP
-  (`bld-prod-sagrilaft-smtp`), sacar SES del modo de prueba (falta el volumen diario de
-  correos), permiso de SES para el rol de CodeBuild (`ses:CreateEmailIdentity`) y los 3
-  registros DKIM en la zona `ia.blend360.com` de la cuenta 874641912777.
+- **Ticket 1 (permisos de la cuenta nueva)** ([P24](#p24)): preparado, sin enviar. Pide el
+  permission set, la política de ejecución de CDK, los dos roles del pipeline y el usuario
+  SMTP. El CI/CD pasa a AWS CodePipeline en la cuenta nueva.
+- **Ticket 2 (DNS en `ia.blend360.com`)**: se escribe **después** de que Cloud responda el
+  ticket 1. Con el certificado y SES ya preparados por nosotros, le pasa a Cloud los registros
+  exactos a crear en la zona compartida (validación del certificado, DKIM y, en el corte, los
+  3 dominios hacia el balanceador).
 
 Para cerrar una tarea: anotar fecha, ambiente y evidencia, y pasarla a la
 [tabla de cierres](#cierres) sin cambiar su código.
@@ -114,7 +115,7 @@ el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P2
 ### P22 — Probar en staging el acceso nuevo de las contrapartes
 
 **Estado:** 🟡 Parcial: probado en staging en Chrome (Linux) el 2026-12-24 (commit `6289926`,
-rama `dev` con PR #26). Staging corre hoy `cae5b05` (desplegado el 2026-12-29), que incluye
+rama `dev` con PR #26). Staging corre hoy `2fadf8e` (desplegado el 2026-12-29), que incluye
 estos mismos cambios. Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
 
 Los 3 huecos de seguridad quedaron cerrados en Chrome (Linux):
@@ -150,40 +151,39 @@ permission set (commits `ef33be7` y `6289926`): lectura y escritura funcionan.
 <a id="p24"></a>
 ### P24 — Permisos para alojar producción en la cuenta nueva (BLD - PROD - Apps Internal)
 
-**Estado:** 🟡 Enviado. 2026-12-29: enviado a Cloud el ticket de permisos de la cuenta nueva
-(permission set, política cdk-exec y roles de CodePipeline/CodeBuild). Pendiente de respuesta.
+**Estado:** 🟡 Preparado, pendiente de enviar. El ticket de permisos de la cuenta nueva
+(permission set, política cdk-exec, roles de CodePipeline/CodeBuild y usuario SMTP) está listo
+con sus políticas en JSON; falta enviarlo a Cloud.
 
-**Qué pide:**
-- Un acceso de solo lectura para mi usuario, que no puede abrir los documentos de las
-  contrapartes ni leer los secretos.
-- Los roles de despliegue de CodePipeline y CodeBuild, con los permisos de lectura y
-  escritura probados en PS-SAGRILAFT-Deploy como base, limitados a
-  `bld-prod-sagrilaft-*`. Lo que CDK puede crear, cambiar o borrar lo limitan las tres
-  políticas del rol de ejecución de CDK, que Cloud pone al preparar la cuenta.
-- La primera instalación del pipeline (permiso temporal para mi usuario o que la haga
-  Cloud directamente).
-- El rol `bld-prod-sagrilaft-bedrock`, con permiso solo para Amazon Nova Pro
-  (`amazon.nova-pro-v1:0`, `bedrock:InvokeModel`), que solo puede usar el rol del
-  backend.
+**Qué pide (lo que trae el ticket):**
+- El permission set `PS-SAGRILAFT-Deploy` para mi usuario, con sus 3 políticas
+  (`politica_lectura`, `politica_escritura`, `politica_preparacion`).
+- La política administrada `bld-prod-sagrilaft-cdk-exec` (lo que CloudFormation puede crear,
+  cambiar o borrar; se la pasamos a CDK en el bootstrap).
+- Los dos roles del pipeline, con esos nombres exactos para que coincidan con los permisos:
+  `bld-prod-sagrilaft-codepipeline` y `bld-prod-sagrilaft-codebuild`.
+- Un usuario de IAM `bld-prod-sagrilaft-smtp`, solo con `ses:SendRawEmail`, con su clave
+  entregada de forma segura (la guardamos en Secrets Manager).
 
-**Lo que hacemos nosotros:** pedir el certificado de las 3 direcciones y, el día del
-cambio, apuntar las direcciones, con el permiso del complemento de [P23](#p23).
+**Lo que hacemos nosotros (con `politica_preparacion`):** preparar la cuenta (`cdk bootstrap`),
+hacer la primera instalación a mano, pedir el certificado en ACM para las 3 direcciones,
+preparar la identidad de correo en SES y guardar el ARN del certificado en SSM
+(`/bld/prod/sagrilaft/cicd/certificate_arn`).
 
-El pedido va con las políticas ya validadas y los comandos listos para Cloud (carpeta de
-tickets del equipo).
+**Los registros DNS los pone Cloud (ticket 2).** De pedir el certificado y preparar SES salen
+los registros que hay que crear en `ia.blend360.com` (validación del certificado y DKIM, y en
+el corte los 3 dominios hacia el balanceador). Esa zona no es nuestra: va en un segundo ticket
+que se escribe **después de que Cloud responda el ticket 1**, con los valores exactos.
 
-**Qué desbloquea:** el primer despliegue en la cuenta nueva. El backend ya sabe usar el
-rol de Bedrock (rama `feature/rol-bedrock`, sin unir): pide el rol con la variable
-`BEDROCK_ROLE_ARN` y ya no tiene permisos propios de Bedrock.
-
-**Ojo:** el rol `bld-prod-sagrilaft-bedrock` debe existir antes del primer despliegue en
-la cuenta nueva. Sin él, los documentos se suben igual pero sin lectura con IA.
+**Qué desbloquea:** el primer despliegue en la cuenta nueva. (El permiso de Bedrock del backend
+ya va dentro del rol de su tarea, que crea CDK; no hace falta un rol de Bedrock aparte.)
 
 <a id="p25"></a>
 ### P25 — Pipeline de despliegue con CodePipeline
 
-**Estado:** 🔴 Pendiente: depende de [P24](#p24). 2026-12-29: enviado a Cloud el ticket de permisos
-de la cuenta nueva (permission set, política cdk-exec y roles de CodePipeline/CodeBuild).
+**Estado:** 🔴 Pendiente: depende de [P24](#p24). El pipeline ya está construido en la rama
+`feature/pipeline-cuenta-nueva` (respaldada en GitHub, sin PR, sin unir a `dev` ni `main`). Falta
+enviar el ticket de [P24](#p24), preparar la cuenta e instalar por primera vez a mano.
 
 En la cuenta nueva el despliegue lo hace AWS CodePipeline con CodeBuild. El código sigue
 en GitHub y lo lee una conexión (CodeStar Connections) aprobada por un administrador de
@@ -193,9 +193,9 @@ instalación ([P24](#p24)).
 
 Hoy el CI solo corre pruebas y no entra a AWS ([P11](#p11)).
 
-**Qué falta:** crear el pipeline en la cuenta nueva (CodePipeline + CodeBuild + la
-conexión a GitHub), con los permisos de [P24](#p24). La primera instalación necesita un
-permiso temporal o que la haga Cloud.
+**Qué falta:** enviar el ticket 1 ([P24](#p24)); preparar la cuenta; hacer la primera
+instalación a mano; crear la conexión a GitHub (la aprueba un administrador de la
+organización `ai-scm`); y escoger la rama que vigila el pipeline.
 
 **Para cerrarla:** un despliegue completo en la cuenta nueva hecho desde el pipeline, con
 aprobación manual.
