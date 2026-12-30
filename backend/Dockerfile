@@ -4,10 +4,13 @@
 # Pineada por digest (sha256) para que el build sea inmutable: el tag
 # "3.12-slim" es flotante y puede cambiar de versión de Debian entre
 # builds sin aviso. Para actualizar, verificar vulnerabilidades (ej. con
-# trivy) y refrescar el digest con: docker pull python:3.12-slim
+# trivy) y refrescar el digest con:
+#   docker pull public.ecr.aws/docker/library/python:3.12-slim
+# Se descarga de la galería pública de AWS (copia oficial de Docker Hub, mismo
+# digest) para no depender de los límites de descarga de Docker Hub.
 # Si el equipo migra a Python 3.13, cambiar "3.12.17-slim" aquí y probar
 # que las dependencias de requirements.txt sigan funcionando.
-FROM python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159 AS base
+FROM public.ecr.aws/docker/library/python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159 AS base
 
 # Dos ajustes de comportamiento de Python:
 # - PYTHONUNBUFFERED: los mensajes del servidor aparecen en CloudWatch
