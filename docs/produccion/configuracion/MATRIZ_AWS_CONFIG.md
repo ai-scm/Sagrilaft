@@ -240,9 +240,9 @@ el valor vigente de SSM, para no cambiar la lista sin querer.
 Ningún ambiente usa llaves de acceso fijas (`AWS_ACCESS_KEY_ID`):
 
 - **En AWS**, cada contenedor usa los permisos temporales de su rol.
-- **En un computador**, se usa una sesión SSO con el perfil `PS-PowerUserAccess-<CUENTA_AWS>`.
-  Por verificar con qué perfil se trabaja hoy en local: el repo no lo fija (`.env.dev.example`
-  deja `AWS_PROFILE` vacío).
+- **En un computador**, se usa una sesión SSO:
+  - Desarrollo local: perfil `PS-PowerUserAccess-<CUENTA_AWS>` (rol `PS-PowerUserAccess`).
+  - Despliegues: perfil `sagrilaft-vieja` (rol `PS-SAGRILAFT-Deploy`), en la cuenta anterior.
 
 ### Qué puede hacer hoy el rol del equipo
 
@@ -284,7 +284,8 @@ darse más permisos.
 
 ### Usar la sesión en desarrollo local
 
-Por verificar con qué perfil se trabaja hoy en local (ver arriba).
+El perfil de local es `PS-PowerUserAccess-<CUENTA_AWS>` (confirmado en el `.env` del equipo el
+2026-12-30).
 
 1. `aws sso login --profile PS-PowerUserAccess-<CUENTA_AWS>` (abre el navegador).
 2. En `.env`, `AWS_PROFILE=<ese perfil>`.
@@ -294,8 +295,9 @@ Por verificar con qué perfil se trabaja hoy en local (ver arriba).
    debe imprimir `sso`.
 5. La sesión caduca en unas horas; entonces se repite el paso 1.
 
-Con el rol recortado, la lectura de documentos con IA en local probablemente ya no
-funciona, porque el rol no tiene acceso a Bedrock. No se ha probado llamando al modelo.
+Local usa el perfil `PS-PowerUserAccess-874641912777` (rol `PS-PowerUserAccess`). Ese rol se
+recortó el 2026-12-04 y quedó sin Bedrock según la prueba de ese día. Confirmar con una prueba
+si la lectura de documentos con IA funciona hoy en local.
 
 ## Lo que no debe llegar a AWS
 
