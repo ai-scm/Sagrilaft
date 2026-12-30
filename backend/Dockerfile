@@ -50,12 +50,15 @@ WORKDIR /app
 # Como las dependencias cambian mucho menos que el código, separarlas así
 # hace que la mayoría de los builds salten directamente a copiar el código,
 # ahorrando varios minutos en cada despliegue.
-COPY requirements.txt .
+COPY requirements.txt constraints.txt ./
 
 # Instala todas las dependencias de Python listadas en requirements.txt.
+# "-c constraints.txt" fija la versión exacta de todo lo que se instala,
+# incluidas las dependencias indirectas, para que un build desde cero dé
+# siempre el mismo resultado (ver la cabecera de constraints.txt).
 # "--no-cache-dir" evita guardar los paquetes descargados en disco —
 # en un contenedor eso solo aumenta el tamaño de la imagen sin beneficio.
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 # Copia todo el código fuente del backend al contenedor.
 # Esto incluye los routers, servicios, modelos de dominio y migraciones.
