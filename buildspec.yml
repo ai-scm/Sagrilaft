@@ -37,13 +37,42 @@ phases:
       - |
         case "${FASE}" in
           construir)
-            echo "== Revisar código =="
+            # Las mismas revisiones que ci.yml, antes de construir las imágenes.
+            echo "== Revisar: claves filtradas (gitleaks) =="
+            docker run --rm -v "$PWD:/repo" \
+              zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+              detect --source=/repo --redact -v
+
+            echo "== Revisar: backend (pytest) =="
             pip install -r backend/requirements-dev.txt
             python scripts/validacion/validate_envs.py
             python -m pytest -q
+
+            echo "== Revisar: frontend (vitest + build) =="
             npm --prefix frontend ci --ignore-scripts
+            npm --prefix frontend/apps/formulario-publico test
             npm --prefix frontend run build:publico
             npm --prefix frontend run build:portal
+
+            echo "== Revisar: infraestructura (tipos, pruebas y synth sin AWS) =="
+            # En un subshell: las variables ficticias del synth no se mezclan con las reales
+            # (ALERTAS_CORTE, CERTIFICATE_ARN) que usan las otras fases. cdk.context.json está
+            # ignorado por git y el synth escribe fuera del clon (${SALIDA}): el árbol sigue limpio.
+            ( set -e
+              cd infra/sagrilaft
+              npm ci
+              npx tsc --noEmit -p .
+              # Sin paralelismo y con más memoria: en local las pruebas de infra se quedaban
+              # sin memoria al correr todas juntas.
+              NODE_OPTIONS=--max-old-space-size=2048 node --test --test-concurrency=1 -r ts-node/register test/*.test.ts
+              export CUENTA_AWS=123456789012
+              printf '%s' '{"availability-zones:account=123456789012:region=us-east-1":["us-east-1a","us-east-1b","us-east-1c"]}' > cdk.context.json
+              export HOSTED_ZONE_ID=Z000000000CI
+              export CERTIFICATE_ARN="arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+              export ALERTAS_STAGING=ci@example.com
+              export ALERTAS_CORTE=ci@example.com
+              npm run --silent synth:staging -- --no-lookups -q -o "${SALIDA}/cdk-staging"
+              npm run --silent synth:prod -- --no-lookups -q -o "${SALIDA}/cdk-prod" )
 
             echo "== Imágenes: reusar si el mismo commit ya se armó =="
             # Si ya existe un manifiesto de este commit en el bucket, se pasa como
