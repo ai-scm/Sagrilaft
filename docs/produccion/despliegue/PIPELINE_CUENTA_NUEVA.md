@@ -34,6 +34,46 @@ El rol de CodeBuild ya puede leer `/bld/prod/sagrilaft/*`, así que no hace falt
 permiso nuevo. La zona `ia.blend360.com` **no** se pasa por su ID: el stack no crea
 registros en Route 53, solo usa su nombre (fijo en el código).
 
+### Orden de preparación
+
+1. **Ticket 1 (Cloud):** permission set, política de ejecución de CDK, los dos roles del
+   pipeline y el usuario de correo `bld-prod-sagrilaft-smtp`.
+2. **Nosotros:** con `politica_preparacion.json`, pedimos el certificado en ACM (cuenta
+   nueva) y preparamos la identidad de correo en SES; guardamos el ARN del certificado en
+   `/bld/prod/sagrilaft/cicd/certificate_arn`. De ambos pasos salen los registros DNS
+   (validación del certificado y DKIM) que hay que crear en la zona compartida.
+3. **Ticket 2 (Cloud - DNS):** que Cloud cree en `ia.blend360.com` los registros exactos
+   que le pasemos: los CNAME de validación del certificado, los 3 CNAME de DKIM del correo
+   y, cuando hagamos el corte, los 3 CNAME de los dominios hacia `AlbDns`.
+
+## La primera instalación va a mano (no por el pipeline)
+
+`deploy_release.py` es un **actualizador**: espera que el stack ya exista y que los servicios
+estén corriendo la versión anterior (compara contra ella). En una cuenta nueva no hay nada
+(ni stack, ni base, ni versión anterior), así que **la primera instalación se hace a mano**,
+con la guía de despliegue local:
+
+1. `cdk bootstrap` de la cuenta nueva (con la política del ticket).
+2. `deploy:prod:bootstrap` (crea el stack con 0 copias) y los secretos manuales (Zoho, etc.).
+3. Construir y subir las 4 imágenes a ECR.
+4. `deploy:prod` con el `imageTag` del commit (sube las copias a 1) y correr la migración.
+5. **Sembrar la nota de versión:** escribir en `_deployment/ultimo-head` (bucket
+   `bld-prod-sagrilaft-storage`) el head de Alembic que quedó instalado. Desde ahí el
+   pipeline ya puede encargarse de los despliegues siguientes.
+
+A partir de la segunda versión, el pipeline hace todo solo.
+
+## La nota de la versión de la base (`_deployment/ultimo-head`)
+
+`armar_plan.py` lee `_deployment/ultimo-head` para el `previous_revisions` del plan (la
+versión que la base tiene hoy). La fase **desplegar** del pipeline **escribe** esa nota, con
+el head que quedó, **solo cuando el despliegue termina bien**.
+
+Si un despliegue falla a mitad de camino, la nota **no** se actualiza: queda en la versión
+anterior. Eso es seguro: el siguiente despliegue compara la versión real de la base contra
+la nota y, si no coinciden (porque la base quedó a medias), **se detiene** en vez de instalar
+encima. Hay que reconciliar a mano (no hay vuelta atrás automática).
+
 ## Alertas
 
 - **Canal técnico** (pipeline y AWS): topic `bld-prod-sagrilaft-monitor-2`, correo de

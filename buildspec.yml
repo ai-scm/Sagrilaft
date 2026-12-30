@@ -99,6 +99,13 @@ phases:
             # Si el smoke falla, el candado queda puesto y esta fase falla (lo correcto).
             python scripts/despliegue/deploy_release.py \
               --plan "${PLAN}" --environment prod --evidence-dir "${SALIDA}/deploy-${SHA}" --execute
+
+            # Solo si el despliegue terminó bien (set -e cortaría antes si falla): anotar la
+            # versión de BD que quedó, para el previous_revisions del próximo despliegue.
+            # Es el expected_head del plan; el instalador ya verificó que la BD quedó ahí.
+            HEAD="$(python3 -c "import json;print(json.load(open('${PLAN}'))['expected_head'])")"
+            printf '%s' "${HEAD}" | aws s3 cp - \
+              "s3://bld-prod-sagrilaft-storage/_deployment/ultimo-head" --region "${REGION}"
             ;;
           *)
             echo "FASE desconocida: ${FASE}"; exit 1 ;;
