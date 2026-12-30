@@ -63,6 +63,19 @@ con la guía de despliegue local:
 
 A partir de la segunda versión, el pipeline hace todo solo.
 
+### Secretos (Zoho, Tusdatos, SMTP)
+
+CDK crea los 7 secretos vacíos o autogenerados (como en staging). **Después de la primera
+instalación**, el operador carga a mano con `PutSecretValue` los valores de:
+- **Zoho** (`/bld/prod/sagrilaft/zoho`): client_id, client_secret, refresh_token, webhook_secret.
+- **Tusdatos** (`/bld/prod/sagrilaft/tusdatos`): token (o usuario y clave en sandbox).
+- **SMTP** (`/bld/prod/sagrilaft/smtp`): usuario y clave que entregue Cloud.
+
+`zohoSecretYaExiste` debe quedar en **`false` para siempre** en la cuenta nueva: así CDK
+administra el secreto, igual que los demás. **Nunca** cambiarlo a `true`: eso sacaría el
+secreto del stack y CloudFormation lo borraría. Todos los secretos tienen `RemovalPolicy.RETAIN`,
+así que un `cdk destroy` no se los lleva.
+
 ## La nota de la versión de la base (`_deployment/ultimo-head`)
 
 `armar_plan.py` lee `_deployment/ultimo-head` para el `previous_revisions` del plan (la

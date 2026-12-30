@@ -42,6 +42,7 @@
 
       this.dbSecret = new secretsmanager.Secret(this, 'DbSecret', {
         secretName: ruta(ambiente, 'db'),
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
         generateSecretString: {
           secretStringTemplate: '{"username": "sagrilaft_user"}',
           generateStringKey: 'password',
@@ -52,6 +53,7 @@
 
       this.appSecret = new secretsmanager.Secret(this, 'AppSecret', {
         secretName: ruta(ambiente, 'api'),
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
         generateSecretString: {
           secretStringTemplate: '{}',
           generateStringKey: 'secret_key',
@@ -66,6 +68,7 @@
         )
         : new secretsmanager.Secret(this, 'ZohoCredentialsSecret', {
           secretName: ruta(ambiente, 'zoho'),
+          removalPolicy: cdk.RemovalPolicy.RETAIN,
           secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
             client_id: '',
             client_secret: '',
@@ -76,6 +79,7 @@
 
       this.keycloakAdminSecret = new secretsmanager.Secret(this, 'KeycloakAdminSecret', {
         secretName: ruta(ambiente, 'auth'),
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
         generateSecretString: {
           secretStringTemplate: '{"username": "admin"}',
           generateStringKey: 'password',
@@ -86,6 +90,7 @@
 
       this.smtpSecret = new secretsmanager.Secret(this, 'SmtpCredentialsSecret', {
         secretName: ruta(ambiente, 'smtp'),
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
         secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
           username: '',
           password: '',
@@ -97,6 +102,7 @@
       // credenciales vigentes de Tusdatos están en tusdatosSecret.
       this.sagrilaftSecret = new secretsmanager.Secret(this, 'SagrilaftCredentialsSecret', {
         secretName: ruta(ambiente, 'listas'),
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
         secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
           api_key: '',
         })),
@@ -107,6 +113,7 @@
       // Nace vacío: el backend no arranca en modo externo hasta rellenar uno de los dos.
       this.tusdatosSecret = new secretsmanager.Secret(this, 'TusdatosCredentialsSecret', {
         secretName: ruta(ambiente, 'tusdatos'),
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
         secretStringValue: cdk.SecretValue.unsafePlainText(JSON.stringify({
           token: '',
           usuario: '',

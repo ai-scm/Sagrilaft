@@ -148,7 +148,7 @@ def main() -> None:
             **DOMINIOS_PROD,
             "certificateArn": certificado,
             "bedrockModelId": "amazon.nova-pro-v1:0",
-            "zohoSecretYaExiste": True,
+            "zohoSecretYaExiste": False,
             "proveedorListasCautela": "deshabilitado",
             "habilitarNatEgress": True,
             "snsAlertasSub": args.sns_alertas,
