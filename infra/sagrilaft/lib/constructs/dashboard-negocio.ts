@@ -51,23 +51,25 @@ export class DashboardNegocio extends Construct {
 
     this.dashboard.addWidgets(widgetEmbudo);
 
-    // Fila 2: Costos de IA (Tokens Bedrock)
+    // Fila 2: Costos de IA (Tokens Bedrock). El backend los emite con las dimensiones
+    // Servicio+ModeloId+TipoDocumento juntas (ver bedrock_extractor.py), así que se suman
+    // con SEARCH para mostrar el total sin nombrar cada combinación.
     const widgetBedrock = new cloudwatch.GraphWidget({
       title: 'Amazon Bedrock: Consumo de Tokens',
       view: cloudwatch.GraphWidgetView.TIME_SERIES,
       stacked: true,
       left: [
-        new cloudwatch.Metric({
-          namespace: 'Sagrilaft/Negocio',
-          metricName: 'BedrockInputTokens',
-          dimensionsMap: { Servicio: 'Bedrock' },
-          statistic: 'Sum'
+        new cloudwatch.MathExpression({
+          expression: `SUM(SEARCH('{Sagrilaft/Negocio,ModeloId,Servicio,TipoDocumento} Servicio="Bedrock" MetricName="BedrockInputTokens"', 'Sum', 300))`,
+          label: 'Tokens de entrada',
+          usingMetrics: {},
+          period: cdk.Duration.minutes(5)
         }),
-        new cloudwatch.Metric({
-          namespace: 'Sagrilaft/Negocio',
-          metricName: 'BedrockOutputTokens',
-          dimensionsMap: { Servicio: 'Bedrock' },
-          statistic: 'Sum'
+        new cloudwatch.MathExpression({
+          expression: `SUM(SEARCH('{Sagrilaft/Negocio,ModeloId,Servicio,TipoDocumento} Servicio="Bedrock" MetricName="BedrockOutputTokens"', 'Sum', 300))`,
+          label: 'Tokens de salida',
+          usingMetrics: {},
+          period: cdk.Duration.minutes(5)
         })
       ],
       width: 24
@@ -75,21 +77,24 @@ export class DashboardNegocio extends Construct {
 
     this.dashboard.addWidgets(widgetBedrock);
 
-    // Fila 3: SLAs de Proveedores (Latencia)
+    // Fila 3: SLAs de Proveedores (Latencia). Tusdatos vive en Sagrilaft/Listas con
+    // dimensiones Proveedor+Operacion (ver tusdatos/cliente.py); Zoho en Sagrilaft/Negocio
+    // con Servicio+Operacion (ver zoho_sign_service.py). Se usan SEARCH para promediar sobre
+    // esas dimensiones sin nombrar cada operación.
     const widgetSla = new cloudwatch.GraphWidget({
       title: 'SLA Integraciones: Latencia Promedio (ms)',
       left: [
-        new cloudwatch.Metric({
-          namespace: 'Sagrilaft/Negocio',
-          metricName: 'TusDatosLatency',
-          dimensionsMap: { Servicio: 'TusDatos' },
-          statistic: 'Average'
+        new cloudwatch.MathExpression({
+          expression: `SEARCH('{Sagrilaft/Listas,Operacion,Proveedor} Proveedor="Tusdatos" MetricName="TusdatosLatency"', 'Average', 300)`,
+          label: 'Tusdatos',
+          usingMetrics: {},
+          period: cdk.Duration.minutes(5)
         }),
-        new cloudwatch.Metric({
-          namespace: 'Sagrilaft/Negocio',
-          metricName: 'ZohoSignLatency',
-          dimensionsMap: { Servicio: 'ZohoSign' },
-          statistic: 'Average'
+        new cloudwatch.MathExpression({
+          expression: `SEARCH('{Sagrilaft/Negocio,Operacion,Servicio} Servicio="ZohoSign" MetricName="ZohoSignLatency"', 'Average', 300)`,
+          label: 'Zoho Sign',
+          usingMetrics: {},
+          period: cdk.Duration.minutes(5)
         })
       ],
       width: 24
