@@ -32,9 +32,10 @@ las otras tres, el despliegue falla con `CannotPullContainerError` y se revierte
 
 Todo se ejecuta desde la raíz del repositorio, con una sesión de AWS activa.
 
-**Permisos.** Desde el 2026-12-04 el rol de AWS del equipo no puede publicar imágenes,
-desplegar ni tomar copias de la base. Estos pasos los hace el administrador de la cuenta o
-alguien con esos permisos ([qué puede hacer hoy el rol](../configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+**Permisos.** Cuenta anterior: con `PS-SAGRILAFT-Deploy` (perfil `sagrilaft-vieja`) el equipo
+publica imágenes y despliega staging. Cuenta nueva: sin permisos hasta que Cloud responda
+#209804; allí desplegará CodePipeline ([P25](../PENDIENTES_PRODUCCION.md#p25)). Detalle en
+[qué puede hacer hoy el rol](../configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo).
 
 <a id="ci"></a>
 ## Qué hace el CI y qué no
