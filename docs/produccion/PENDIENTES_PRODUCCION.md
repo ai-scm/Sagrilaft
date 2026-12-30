@@ -8,14 +8,15 @@ cambia: los demás documentos enlazan el código en vez de copiar su estado.
 - Valores de configuración: [Configuración en AWS](configuracion/MATRIZ_AWS_CONFIG.md).
 
 Revisado el 2026-12-30. Los datos de AWS son del 30 de noviembre, salvo los que dicen otra
-fecha: el rol del equipo ya no puede leer ECS, SSM, RDS ni CloudWatch
+fecha. En la cuenta anterior, el permission set `PS-SAGRILAFT-Deploy` (perfil `sagrilaft-vieja`,
+[P23](#p23)) publica imágenes, despliega staging y lee ECS, CloudFormation y los registros
 ([qué puede hacer el rol](configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
-Los permisos de la cuenta anterior están concedidos ([P23](#p23)); los de la cuenta nueva van en
-[P24](#p24) y el pipeline de despliegue, en [P25](#p25).
+En la cuenta nueva todavía no hay permisos: esperan la respuesta de Cloud al ticket #209804
+([P24](#p24)). El pipeline de despliegue va en [P25](#p25).
 
-**Plan de despliegue.** Staging (cuenta anterior) está al día con `dev` (`2fadf8e`): P28 (evitar
-el 404 `/expedientes/undefined`) y P29 (retirar la ruta v1 `sagrilaft/disponibilidad`) quedaron
-instalados y probados el 2026-12-29. Lo que sigue
+**Plan de despliegue.** Staging (cuenta anterior) está al día con `dev` (`7e41a71`). Lo último,
+el 2026-12-30: el tablero de negocio arreglado ([P30](#p30)), las imágenes base bajadas de la
+galería pública de AWS (PR #45) y las dependencias del backend fijadas (PR #46). Lo que sigue
 son los pendientes abiertos de este documento. Producción va a vivir en la cuenta nueva
 (703552289794, con CodePipeline). En la cuenta anterior no se despliega nada en producción: allí
 solo se usa staging para unir y probar. Nada pasa a `main` todavía. Las 3 ramas de la cuenta nueva
@@ -116,7 +117,7 @@ el 2026-10-27 en la consola). Los datos de prueba anteriores ya se borraron ([P2
 ### P22 — Probar en staging el acceso nuevo de las contrapartes
 
 **Estado:** 🟡 Parcial: probado en staging en Chrome (Linux) el 2026-12-24 (commit `6289926`,
-rama `dev` con PR #26). Staging corre hoy `2fadf8e` (desplegado el 2026-12-29), que incluye
+rama `dev` con PR #26). Staging corre hoy `7e41a71` (desplegado el 2026-12-30), que incluye
 estos mismos cambios. Falta Safari, Edge y la revisión de `ORIGIN_REJECTED`.
 
 Los 3 huecos de seguridad quedaron cerrados en Chrome (Linux):
@@ -407,13 +408,13 @@ Modelo acordado:
 
 - **Dos ramas permanentes:** `dev` (se despliega en staging) y `main` (se despliega en producción).
 - Cada arreglo o mejora va en su propia rama (`fix/...` o `feature/...`), entra a `dev`
-  con un PR y se borra de GitHub después de unirse.
+  con un PR. Las ramas se conservan en GitHub después de unirse.
 - Solo lo probado en staging pasa de `dev` a `main` con un PR.
 - Arreglos urgentes de producción: rama `hotfix/...` desde `main`, se une a `main` y
   también a `dev`.
 - Mientras el despliegue sea a mano, antes de desplegar hay que confirmar la rama y que
   no haya cambios sin guardar.
-- Objetivo: pasar al despliegue automático desde GitHub (ver P25 en `docs/pendientes-cuentas`).
+- Producción va a la cuenta nueva y la despliega AWS CodePipeline ([P25](#p25)).
 
 **Ramas limpias (2026-12-23).** Las ramas `fix/sesion-formulario`,
 `feature/copia-cuenta-anterior` y `feature/cortafuegos-paises-cuenta-anterior` traían commits de
@@ -426,7 +427,7 @@ D (`fix/sesion-formulario-limpia`). Las originales quedan de respaldo y ya se pu
 `dev` y probadas en staging: docs (#21, #22), infra copia A (#24), seguridad D (#26), reply-to a
 `legalcol@blend360.com` (#27), limpieza de código 1-4 y la combinada (#28, #29, #30, #32, #33),
 arreglo del instalador (#31), confirmación de limpieza C (#35), apagar rutas de IA B (#36) y
-escape de correos (#37). Staging corre `cae5b05`. El detalle de cada despliegue y los incidentes
+escape de correos (#37). Staging corre `7e41a71`. El detalle de cada despliegue y los incidentes
 (candado de la rama 3, token de SSO) están en el
 [historial del runbook](../operacion/RUNBOOK_OPERATIVO.md#historial). Falta probar D en Safari y
 Edge ([P22](#p22)).

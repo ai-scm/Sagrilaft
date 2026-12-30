@@ -10,7 +10,8 @@ Los archivos `.env` de cada computador se explican aparte, en
 Los nombres de parámetros y secretos se revisaron contra el código el 2026-12-04
 (`infra/sagrilaft/lib/constructs/config-parameters.ts`, `secrets.ts` y
 `sagrilaft-stack.ts`). Los valores reales se leyeron en AWS por última vez el 2026-11-23
-y el 2026-11-30; desde el 2026-12-04 el rol del equipo ya no puede leerlos
+y el 2026-11-30. Desde el 2026-12-24 se pueden volver a revisar en la cuenta anterior con
+`PS-SAGRILAFT-Deploy`; esta tabla no se ha vuelto a comparar desde el 2026-11-30
 ([permisos](#credenciales-de-aws)).
 
 ## Dos lugares para la configuración
@@ -243,8 +244,24 @@ Ningún ambiente usa llaves de acceso fijas (`AWS_ACCESS_KEY_ID`):
 
 ### Qué puede hacer hoy el rol del equipo
 
-Desde el 2026-12-04 el administrador de la cuenta recortó el rol SSO del equipo. Comprobado
-ese día con consultas de solo lectura:
+**Cuenta anterior (874641912777).** Desde el 2026-12-24 el equipo usa el permission set
+`PS-SAGRILAFT-Deploy` (perfil `sagrilaft-vieja`, [P23](../PENDIENTES_PRODUCCION.md#p23)).
+Confirmado:
+
+- Publicar imágenes en ECR y desplegar staging con CDK.
+- Ver servicios y definiciones de tareas de ECS, y el estado y los eventos de CloudFormation.
+- Ver las copias (snapshots) de RDS.
+- Leer los registros de CloudWatch Logs de `/sagrilaft/staging/*` y `/sagrilaft/prod/*`.
+- Entrar a los contenedores con ECS Exec.
+
+No puede listar el bucket del candado (`s3:ListBucket`). Leer la base de datos o los secretos
+directamente desde el computador: no confirmado.
+
+**Cuenta nueva (703552289794).** Todavía no hay permisos: esperan la respuesta de Cloud al
+ticket #209804 ([P24](../PENDIENTES_PRODUCCION.md#p24)).
+
+**Historia: el recorte del 2026-12-04.** Ese día el administrador de la cuenta recortó el rol
+SSO anterior (`PS-PowerUserAccess`). Comprobado ese día con consultas de solo lectura:
 
 | Sí puede | No puede |
 |---|---|
@@ -255,9 +272,8 @@ ese día con consultas de solo lectura:
 | | Ver alarmas y registros (CloudWatch) |
 | | Usar Bedrock |
 
-En la práctica, el equipo no puede publicar releases, cambiar la infraestructura, cargar
-secretos ni tomar copias de la base. Esas tareas las hace el administrador o alguien a
-quien él dé esos permisos. Los procedimientos de la
+Con ese rol el equipo no podía publicar releases, cambiar la infraestructura, cargar
+secretos ni tomar copias de la base; por eso se pidió `PS-SAGRILAFT-Deploy`. Los procedimientos de la
 [guía de despliegue](../despliegue/GUIA_DESPLIEGUE_LOCAL.md) siguen siendo los correctos
 para quien los tenga.
 

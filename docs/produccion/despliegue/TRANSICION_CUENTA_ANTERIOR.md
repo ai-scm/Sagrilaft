@@ -37,17 +37,15 @@ rama que la lleva a la cuenta nueva.
 
 ## Protecciones
 
-Ninguna de las dos herramientas puede actuar sobre la cuenta que no le toca:
-
 - **La copia de la cuenta anterior** solo acepta `staging` y la cuenta 874641912777. No
   tiene comandos de producción. Si se le pide otro ambiente, o la cuenta activa es otra, se
-  detiene antes de llamar a AWS.
-- **Las herramientas nuevas** se niegan a correr contra la cuenta 874641912777, porque
-  crearían un segundo staging o un segundo producción al lado de los que hay allá.
-- Las pruebas lo comprueban:
-  [`tests/unit/test_transicion_cuenta_anterior.py`](../../../tests/unit/test_transicion_cuenta_anterior.py),
-  [`infra/sagrilaft/test/cuenta-anterior-bloqueada.test.ts`](../../../infra/sagrilaft/test/cuenta-anterior-bloqueada.test.ts)
-  e [`infra/sagrilaft-cuenta-anterior/test/solo-staging-cuenta-anterior.test.ts`](../../../infra/sagrilaft-cuenta-anterior/test/solo-staging-cuenta-anterior.test.ts).
+  detiene antes de llamar a AWS. Lo prueban
+  [`tests/unit/test_transicion_cuenta_anterior.py`](../../../tests/unit/test_transicion_cuenta_anterior.py)
+  y [`infra/sagrilaft-cuenta-anterior/test/solo-staging-cuenta-anterior.test.ts`](../../../infra/sagrilaft-cuenta-anterior/test/solo-staging-cuenta-anterior.test.ts).
+- **Las herramientas nuevas** todavía no rechazan la cuenta 874641912777 en `dev`: ese bloqueo
+  está en el commit `eb9d340`, que entra con `feature/nomenclatura-blend` cuando la cuenta
+  nueva esté lista. Mientras tanto no se usan las herramientas nuevas contra la cuenta
+  anterior.
 - El CI genera la plantilla de la copia y corre sus pruebas, para notar si alguien la rompe.
 
 ## Origen de la copia
@@ -63,12 +61,13 @@ arriba, las rutas de la carpeta nueva y que se quitaron los comandos de producci
 |---|---|---|
 | 2026-12-20 | El backend, el trabajador de listas y las migraciones reciben `SMTP_REPLY_TO` (las respuestas a los correos van a `legal@blend360.com` y no a no-reply) | Cambian esas 3 definiciones de tarea, y el rol de arranque puede leer ese parámetro |
 | 2026-12-24 | `SMTP_REPLY_TO` cambia de `legal@blend360.com` a `legalcol@blend360.com` | Solo cambia el valor del parámetro SSM; las definiciones de tarea no cambian |
+| 2026-12-30 | El tablero de negocio lee las métricas que de verdad envía el backend ([P30](../PENDIENTES_PRODUCCION.md#p30), PR #43) | Solo cambia el tablero; en staging se aplicó con un `cdk deploy` aparte |
 
 El primer despliegue con la copia se hizo el 2026-12-24 (release `ef33be7`, PR #24; el respaldo
 de BD `sagrilaft-staging-pre-ef33be7` se tomó el 2026-12-23). Desde entonces staging se ha
 desplegado varias veces con la copia (ver el
 [historial del runbook](../../operacion/RUNBOOK_OPERATIVO.md#historial)); el último release es
-`e0220f2`, del 2026-12-28.
+`7e41a71`, del 2026-12-30.
 
 **Antes de cada despliegue con la copia,** compararla con el staging real, pasando la imagen que
 corre en ese momento y los destinatarios reales de las alertas; con los valores del comando
@@ -113,6 +112,10 @@ solo commit:
 - Este documento.
 
 **Partes de otros archivos**
+
+Las líneas de `CUENTA_ANTERIOR` y del bloqueo de la cuenta anterior (y la prueba
+`cuenta-anterior-bloqueada.test.ts` de arriba) llegan con `eb9d340`
+(`feature/nomenclatura-blend`); hoy no están en `dev`.
 
 | Archivo | Qué se quita |
 |---|---|

@@ -265,9 +265,10 @@ Scripts y qué hace cada uno: [`scripts/aws/limpieza_datos_prueba/`](../../scrip
 
 Por qué se hace así:
 
-- El rol del equipo no puede leer RDS ni Secrets Manager. Por eso los scripts corren **dentro
-  del contenedor del backend**, con ECS Exec, y toman la conexión a la base y el bucket de las
-  variables del contenedor.
+- Los scripts corren **dentro del contenedor del backend**, con ECS Exec, para no necesitar
+  desde el computador la conexión a la base ni los secretos (con `PS-SAGRILAFT-Deploy` esa
+  lectura no está confirmada). Toman la conexión a la base y el bucket de las variables del
+  contenedor.
 - Keycloak vive en la misma base y el mismo esquema. Por eso se vacía una **lista cerrada** de
   27 tablas con `TRUNCATE` (sin `CASCADE`), y el script aborta si cambian las tablas de Keycloak
   o del catálogo de listas. `TRUNCATE` no dispara los triggers de auditoría por fila.
