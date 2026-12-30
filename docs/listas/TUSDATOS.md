@@ -392,8 +392,8 @@ la clave del portal de Tusdatos. Pasos el día de la compra, sin desarrollo:
    días después llegue la actualización o funcione la recarga desde el portal.
 5. **Alarma de créditos** sobre `TusdatosCreditosRestantes` ([P15](../produccion/PENDIENTES_PRODUCCION.md#p15)).
 
-Los pasos 1 y 3 requieren permisos de AWS que el rol del equipo ya no tiene
-([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
+Los pasos 1 y 3 se hacen en producción, que va a la cuenta nueva: allí todavía no hay permisos
+(ticket #209804) ([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 
 ## Pendiente
 

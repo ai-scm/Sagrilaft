@@ -143,7 +143,7 @@ Recorrido propuesto, con los mismos datos de la tabla de escenarios:
 | P4 | E5 (CE) | Mensaje de reporte no entregado e «Historial de eventos» |
 | P5 | Registrar una revisión sobre un registro de E1 | La revisión aparece en el historial de la consulta |
 | P6 | Descargar una captura y la constancia | Cada descarga queda registrada (`EVIDENCIA_LEIDA`) |
-| P7 | Revisar `/health` | Sin errores. Los registros del trabajador hoy solo los puede leer el administrador de la cuenta ([permisos](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)) |
+| P7 | Revisar `/health` | Sin errores. En la cuenta anterior, con `PS-SAGRILAFT-Deploy` (perfil `sagrilaft-vieja`), el equipo lee los registros del trabajador en CloudWatch Logs (`/sagrilaft/staging/*` y `/sagrilaft/prod/*`) ([permisos](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)) |
 
 ## Lo que solo se puede probar con el servicio real
 

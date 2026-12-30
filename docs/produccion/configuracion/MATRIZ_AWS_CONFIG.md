@@ -241,6 +241,8 @@ Ningún ambiente usa llaves de acceso fijas (`AWS_ACCESS_KEY_ID`):
 
 - **En AWS**, cada contenedor usa los permisos temporales de su rol.
 - **En un computador**, se usa una sesión SSO con el perfil `PS-PowerUserAccess-<CUENTA_AWS>`.
+  Por verificar con qué perfil se trabaja hoy en local: el repo no lo fija (`.env.dev.example`
+  deja `AWS_PROFILE` vacío).
 
 ### Qué puede hacer hoy el rol del equipo
 
@@ -281,6 +283,8 @@ El rol también tiene permisos amplios de IAM. El administrador pidió no usarlo
 darse más permisos.
 
 ### Usar la sesión en desarrollo local
+
+Por verificar con qué perfil se trabaja hoy en local (ver arriba).
 
 1. `aws sso login --profile PS-PowerUserAccess-<CUENTA_AWS>` (abre el navegador).
 2. En `.env`, `AWS_PROFILE=<ese perfil>`.

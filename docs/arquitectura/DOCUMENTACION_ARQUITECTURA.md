@@ -9,8 +9,9 @@ Revisado el 2026-12-04 contra el código de infraestructura (`infra/sagrilaft/li
 comprobado en AWS lleva su fecha. Las razones de diseño vienen de la documentación anterior.
 Si este documento y el código no coinciden, manda el código.
 
-Operar estas piezas (desplegar, leer registros, tomar copias de la base) requiere permisos
-que el rol del equipo ya no tiene desde el 2026-12-04
+Para operar estas piezas: en la cuenta anterior, con `PS-SAGRILAFT-Deploy` (perfil
+`sagrilaft-vieja`), el equipo despliega staging y lee los registros; tomar copias de la base:
+no confirmado. En la cuenta nueva todavía no hay permisos (ticket #209804)
 ([detalle](../produccion/configuracion/MATRIZ_AWS_CONFIG.md#qué-puede-hacer-hoy-el-rol-del-equipo)).
 
 ## En una frase
