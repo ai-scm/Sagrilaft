@@ -19,12 +19,17 @@ function synth(environment: 'staging' | 'prod', proveedorListasCautela: string) 
   })).toJSON();
 }
 
-test('staging: habilitar dummy solo cambia el parámetro del proveedor y enciende el trabajador', () => {
+test('staging: habilitar dummy solo cambia el parámetro del proveedor, enciende el trabajador y empieza a vigilarlo', () => {
   const before = synth('staging', 'deshabilitado');
   const after = synth('staging', 'dummy');
   const changed = Object.keys(after.Resources).filter(key =>
     JSON.stringify(before.Resources[key]) !== JSON.stringify(after.Resources[key]));
-  equal(changed.length, 2);
+  equal(changed.length, 3);
+  // Con el trabajador encendido aparece su alarma de «detenido» (con 0 copias no existe).
+  const alarmKey = changed.find(key => after.Resources[key].Type === 'AWS::CloudWatch::Alarm')!;
+  equal(alarmKey.includes('AlarmaTrabajadorListasDetenido'), true);
+  equal(before.Resources[alarmKey], undefined);
+  delete after.Resources[alarmKey];
   const parameterKey = changed.find(key => after.Resources[key].Type === 'AWS::SSM::Parameter')!;
   const workerKey = changed.find(key => after.Resources[key].Type === 'AWS::ECS::Service')!;
   const parameter = after.Resources[parameterKey];
@@ -136,13 +141,15 @@ test('producción: deshabilitado por defecto; admite Tusdatos real o su sandbox,
   throws(() => synthCon({ environment: 'prod', proveedorListasCautela: 'externo' }), /habilitarNatEgress/);
 });
 
-test('producción: encender Tusdatos solo cambia el parámetro del proveedor y enciende el trabajador', () => {
+test('producción: encender Tusdatos solo cambia el parámetro del proveedor, enciende el trabajador y empieza a vigilarlo', () => {
   const base = { environment: 'prod', habilitarNatEgress: 'true' };
   const antes = synthCon({ ...base, proveedorListasCautela: 'deshabilitado' });
   const despues = synthCon({ ...base, proveedorListasCautela: 'externo' });
   const cambiados = Object.keys(despues.Resources).filter(key =>
     JSON.stringify(antes.Resources[key]) !== JSON.stringify(despues.Resources[key]));
-  deepEqual(cambiados.map(key => despues.Resources[key].Type).sort(), ['AWS::ECS::Service', 'AWS::SSM::Parameter']);
+  deepEqual(cambiados.map(key => despues.Resources[key].Type).sort(),
+    ['AWS::CloudWatch::Alarm', 'AWS::ECS::Service', 'AWS::SSM::Parameter']);
+  equal(cambiados.find(key => despues.Resources[key].Type === 'AWS::CloudWatch::Alarm')!.includes('AlarmaTrabajadorListasDetenido'), true);
 });
 
 test('staging: pasar del simulador al sandbox de Tusdatos solo cambia dos parámetros', () => {

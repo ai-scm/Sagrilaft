@@ -6,16 +6,21 @@ import { Template } from 'aws-cdk-lib/assertions';
 import {
   FILTRO_CORREO_FALLIDO,
   FILTRO_FIRMA_FALLIDA,
+  FILTRO_TRABAJADOR_LISTAS_FALLANDO,
   UMBRAL_CONEXIONES_BASE_DATOS,
   UMBRAL_CPU_BASE_DATOS,
+  UMBRAL_CREDITOS_TUSDATOS,
+  UMBRAL_FALLAS_TRABAJADOR_LISTAS,
 } from '../lib/constructs/observabilidad-alarmas';
 import { SagrilaftStack } from '../lib/sagrilaft-stack';
 
-function synth(environment: 'staging' | 'prod') {
+// Por defecto el trabajador de listas corre con 1 copia, como en staging y producción.
+function synth(environment: 'staging' | 'prod', listasWorkerCount = '1') {
   const app = new App({ context: {
     environment,
     imageTag: 'alarmas-test',
     proveedorListasCautela: 'deshabilitado',
+    listasWorkerCount,
     snsAlertasSub: 'pruebas@example.com',
   } });
   const stack = new SagrilaftStack(app, 'TestStack', {
@@ -50,7 +55,7 @@ for (const environment of ['staging', 'prod'] as const) {
       ok(soloAscii(a.AlarmDescription), `${a.id}: ${a.AlarmDescription}`);
     }
     const filtros = Object.entries(resources).filter(([, r]) => r.Type === 'AWS::Logs::MetricFilter');
-    equal(filtros.length, 2);
+    equal(filtros.length, 3);
     for (const [id, f] of filtros) ok(soloAscii(f.Properties.FilterPattern), `${id}: ${f.Properties.FilterPattern}`);
   });
 }
@@ -58,8 +63,8 @@ for (const environment of ['staging', 'prod'] as const) {
 for (const environment of ['staging', 'prod'] as const) {
   const resources = synth(environment);
 
-  test(`${environment}: hay 3 alarmas originales + 8 de servicios + 3 de base de datos + 2 de operación`, () => {
-    equal(alarmas(resources).length, 16);
+  test(`${environment}: hay 3 alarmas originales + 8 de servicios + 3 de base de datos + 2 de operación + 3 de listas`, () => {
+    equal(alarmas(resources).length, 19);
   });
 
   test(`${environment}: las alarmas originales conservan su id (no se recrean)`, () => {
@@ -116,7 +121,7 @@ for (const environment of ['staging', 'prod'] as const) {
     ]));
     equal(porMetrica.FirmaZohoFallida.FilterPattern, FILTRO_FIRMA_FALLIDA);
     equal(porMetrica.CorreoContraparteFallido.FilterPattern, FILTRO_CORREO_FALLIDO);
-    for (const f of Object.values(porMetrica) as any[]) {
+    for (const f of [porMetrica.FirmaZohoFallida, porMetrica.CorreoContraparteFallido]) {
       equal(f.MetricTransformations[0].MetricNamespace, `Sagrilaft/Operacion/${environment}`);
       equal(f.MetricTransformations[0].DefaultValue, 0);
       const grupo = resources[f.LogGroupName.Ref];
@@ -124,6 +129,53 @@ for (const environment of ['staging', 'prod'] as const) {
     }
     equal(alarma(resources, 'AlarmaFirmaFallida').MetricName, 'FirmaZohoFallida');
     equal(alarma(resources, 'AlarmaCorreoFallido').MetricName, 'CorreoContraparteFallido');
+  });
+
+  test(`${environment}: trabajador de listas detenido (Container Insights, sin datos cuenta como falla)`, () => {
+    const a = alarma(resources, 'AlarmaTrabajadorListasDetenido');
+    equal(a.Namespace, 'ECS/ContainerInsights');
+    equal(a.MetricName, 'RunningTaskCount');
+    equal(a.Statistic, 'Minimum');
+    equal(a.Period, 60);
+    equal(a.EvaluationPeriods, 5);
+    equal(a.Threshold, 1);
+    equal(a.ComparisonOperator, 'LessThanThreshold');
+    equal(a.TreatMissingData, 'breaching');
+    const servicio = a.Dimensions.find((d: any) => d.Name === 'ServiceName');
+    ok(servicio, 'falta la dimension ServiceName');
+    ok(JSON.stringify(servicio.Value).includes('ListasWorkerService'), 'debe vigilar el servicio del trabajador');
+    ok(a.Dimensions.some((d: any) => d.Name === 'ClusterName'));
+  });
+
+  test(`${environment}: trabajador de listas fallando sale de sus propios registros`, () => {
+    const filtro = Object.values(resources).find((r: any) =>
+      r.Type === 'AWS::Logs::MetricFilter'
+      && r.Properties.MetricTransformations[0].MetricName === 'TrabajadorListasFallido') as any;
+    ok(filtro, 'falta el filtro del trabajador');
+    equal(filtro.Properties.FilterPattern, FILTRO_TRABAJADOR_LISTAS_FALLANDO);
+    equal(filtro.Properties.MetricTransformations[0].MetricNamespace, `Sagrilaft/Operacion/${environment}`);
+    equal(filtro.Properties.MetricTransformations[0].DefaultValue, 0);
+    equal(resources[filtro.Properties.LogGroupName.Ref].Properties.LogGroupName,
+      `/sagrilaft/${environment}/ecs/listas-worker`);
+    const a = alarma(resources, 'AlarmaTrabajadorListasFallando');
+    equal(a.MetricName, 'TrabajadorListasFallido');
+    equal(a.Statistic, 'Sum');
+    equal(a.Period, 900);
+    equal(a.EvaluationPeriods, 1);
+    equal(a.Threshold, UMBRAL_FALLAS_TRABAJADOR_LISTAS);
+    equal(a.ComparisonOperator, 'GreaterThanOrEqualToThreshold');
+    equal(a.TreatMissingData, 'notBreaching');
+  });
+
+  test(`${environment}: créditos de Tusdatos bajos (sin datos queda en verde)`, () => {
+    const a = alarma(resources, 'AlarmaCreditosTusdatosBajos');
+    equal(a.Namespace, 'Sagrilaft/Listas');
+    equal(a.MetricName, 'TusdatosCreditosRestantes');
+    deepStrictEqual(a.Dimensions, [{ Name: 'Proveedor', Value: 'Tusdatos' }]);
+    equal(a.Statistic, 'Minimum');
+    equal(a.Threshold, UMBRAL_CREDITOS_TUSDATOS);
+    equal(a.ComparisonOperator, 'LessThanOrEqualToThreshold');
+    equal(a.TreatMissingData, 'notBreaching');
   });
 
   test(`${environment}: ${environment === 'prod' ? 'todas avisan por SNS al fallar y al recuperarse' : 'ninguna envía avisos'}`, () => {
@@ -142,5 +194,15 @@ for (const environment of ['staging', 'prod'] as const) {
       const texto = JSON.stringify(a.AlarmDescription);
       ok(texto.length > 60, `${a.id} sin descripción útil`);
     }
+  });
+}
+
+for (const environment of ['staging', 'prod'] as const) {
+  test(`${environment}: con el trabajador de listas en 0 copias no se vigila que este corriendo`, () => {
+    const resources = synth(environment, '0');
+    equal(alarmas(resources).filter((a) => a.id.includes('AlarmaTrabajadorListasDetenido')).length, 0);
+    alarma(resources, 'AlarmaTrabajadorListasFallando');
+    alarma(resources, 'AlarmaCreditosTusdatosBajos');
+    equal(alarmas(resources).length, 18);
   });
 }

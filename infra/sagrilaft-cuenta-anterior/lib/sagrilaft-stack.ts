@@ -290,6 +290,11 @@ export class SagrilaftStack extends cdk.Stack {
       ],
       baseDatos: database.instance,
       registrosBackend: ecsFargate.backend.logGroup,
+      trabajadorListas: {
+        servicio: ecsFargate.listasWorker.service,
+        registros: ecsFargate.listasWorker.logGroup,
+        copias: listasWorkerCount,
+      },
     });
 
     const dashboardTecnico = new DashboardTecnico(this, 'DashboardTecnico', {
