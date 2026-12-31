@@ -40,6 +40,25 @@ export function umbralEspacioLibreBaseDatos(ambiente: string): Size {
 export const FILTRO_FIRMA_FALLIDA = '[nivel, cliente, guion, peticion, codigo=502, ...]';
 export const FILTRO_CORREO_FALLIDO = '"Error al enviar notificaci"';
 
+/**
+ * Trabajador de listas. Escribe «Falló una pasada del trabajador de listas: <tipo>» cada vez
+ * que una vuelta de trabajo falla (ver backend/infrastructure/listas/trabajador_servicio.py).
+ * El filtro deja fuera la palabra con tilde, por la misma razón que el de correo.
+ */
+export const FILTRO_TRABAJADOR_LISTAS_FALLANDO = '"una pasada del trabajador de listas"';
+/** Fallas del trabajador en 15 minutos a partir de las cuales se avisa. */
+export const UMBRAL_FALLAS_TRABAJADOR_LISTAS = 5;
+/** Con este saldo o menos se avisa; es el mismo umbral de aviso del backend (alerta_creditos). */
+export const UMBRAL_CREDITOS_TUSDATOS = 100;
+
+/** Trabajador de consultas de listas (servicio ECS sin balanceador). */
+export interface TrabajadorListasVigilado {
+  readonly servicio: ecs.FargateService;
+  readonly registros: logs.ILogGroup;
+  /** Copias configuradas. Con 0 (listas deshabilitadas) no se vigila que esté corriendo. */
+  readonly copias: number;
+}
+
 export interface ObservabilidadAlarmasProps {
   /** Balanceador de carga para monitorear errores de la capa de red y ruteo */
   readonly balanceadorCarga: elbv2.ApplicationLoadBalancer;
@@ -61,6 +80,9 @@ export interface ObservabilidadAlarmasProps {
 
   /** Registros del backend, de donde salen las métricas de firma y correo fallidos. */
   readonly registrosBackend: logs.ILogGroup;
+
+  /** Trabajador de listas: que esté corriendo, que no falle seguido, y créditos de Tusdatos. */
+  readonly trabajadorListas: TrabajadorListasVigilado;
 }
 
 /**
@@ -132,6 +154,7 @@ export class ObservabilidadAlarmas extends Construct {
     this.crearAlarmasServicios(props);
     this.crearAlarmasBaseDatos(props);
     this.crearAlarmasOperacion(props);
+    this.crearAlarmasListas(props);
 
     // Conectar las alarmas al Topic SNS solo si estamos en Producción.
     // Esto evita fatiga de alarmas en Staging donde es normal que los desarrolladores causen errores 500.
@@ -283,6 +306,76 @@ export class ObservabilidadAlarmas extends Construct {
         'devolucion, rechazo o reapertura). La contraparte no recibio el aviso. Revisar en los ' +
         'registros del backend los mensajes "Error al enviar notificacion" y el estado de SES; ' +
         'reenviar desde el portal si hace falta.',
+    }));
+  }
+
+  /** 11., 12. y 13. Trabajador de listas y créditos de Tusdatos. */
+  private crearAlarmasListas(props: ObservabilidadAlarmasProps): void {
+    const trabajador = props.trabajadorListas;
+
+    // Con las listas deshabilitadas el trabajador queda en 0 copias a propósito: no se vigila.
+    if (trabajador.copias > 0) {
+      this.alarmas.push(new cloudwatch.Alarm(this, 'AlarmaTrabajadorListasDetenido', {
+        metric: new cloudwatch.Metric({
+          namespace: 'ECS/ContainerInsights',
+          metricName: 'RunningTaskCount',
+          dimensionsMap: {
+            ClusterName: trabajador.servicio.cluster.clusterName,
+            ServiceName: trabajador.servicio.serviceName,
+          },
+          period: Duration.minutes(1),
+          statistic: 'Minimum',
+        }),
+        threshold: 1,
+        evaluationPeriods: 5,
+        comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        // Sin datos también es grave: no hay ninguna copia que informe.
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+        alarmDescription:
+          'Trabajador de listas detenido: lleva 5 minutos sin ninguna copia corriendo. ' +
+          'El portal sigue aceptando consultas de listas, pero quedan pendientes y nadie las procesa. ' +
+          'Revisar en ECS los eventos del servicio listas-worker y los registros de la ultima tarea.',
+      }));
+    }
+
+    const fallas = new logs.MetricFilter(this, 'FiltroTrabajadorListasFallando', {
+      logGroup: trabajador.registros,
+      filterPattern: logs.FilterPattern.literal(FILTRO_TRABAJADOR_LISTAS_FALLANDO),
+      metricNamespace: `Sagrilaft/Operacion/${props.ambiente}`,
+      metricName: 'TrabajadorListasFallido',
+      metricValue: '1',
+      defaultValue: 0,
+    });
+
+    this.alarmas.push(new cloudwatch.Alarm(this, 'AlarmaTrabajadorListasFallando', {
+      metric: fallas.metric({ period: Duration.minutes(15), statistic: 'Sum' }),
+      threshold: UMBRAL_FALLAS_TRABAJADOR_LISTAS,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription:
+        `Trabajador de listas fallando: ${UMBRAL_FALLAS_TRABAJADOR_LISTAS} o mas vueltas fallidas en 15 minutos. ` +
+        'Las consultas de listas se atrasan o no terminan. Buscar "una pasada del trabajador de listas" ' +
+        'en los registros de listas-worker: el mensaje dice el tipo de error (base de datos, Tusdatos o S3).',
+    }));
+
+    // El backend solo publica el saldo con el servicio real de Tusdatos (el sandbox siempre
+    // informa 0) y solo cuando hay consultas: sin datos la alarma queda en verde.
+    this.alarmas.push(new cloudwatch.Alarm(this, 'AlarmaCreditosTusdatosBajos', {
+      metric: new cloudwatch.Metric({
+        namespace: 'Sagrilaft/Listas',
+        metricName: 'TusdatosCreditosRestantes',
+        dimensionsMap: { Proveedor: 'Tusdatos' },
+        period: Duration.minutes(5),
+        statistic: 'Minimum',
+      }),
+      threshold: UMBRAL_CREDITOS_TUSDATOS,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription:
+        `Creditos de Tusdatos bajos: quedan ${UMBRAL_CREDITOS_TUSDATOS} o menos. Al acabarse, las consultas ` +
+        'de listas fallan. Comprar creditos en Tusdatos; ver docs/listas/TUSDATOS.md, seccion Creditos.',
     }));
   }
 }
