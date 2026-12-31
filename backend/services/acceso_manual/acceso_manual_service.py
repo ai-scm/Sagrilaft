@@ -73,6 +73,14 @@ _verificador_pin = PasswordHasher(
 _HASH_DUMMY = _verificador_pin.hash(secrets.token_urlsafe(_BYTES_ENTROPIA_TOKEN))
 
 
+def _enmascarar_correo(correo: str) -> str:
+    """Correo para los registros: «b***@empresa.com». El completo queda en la base."""
+    usuario, arroba, dominio = (correo or "").partition("@")
+    if not usuario or not arroba or not dominio:
+        return "***"
+    return f"{usuario[0]}***@{dominio}"
+
+
 def _generar_pin() -> str:
     return "".join(secrets.choice(_ALFABETO_PIN) for _ in range(_LONGITUD_PIN))
 
@@ -273,10 +281,11 @@ class AccesoManualService:
         resultado = self._repo.crear_formulario_y_acceso(solicitud, pin_hash, token)
 
         logger.info(
-            "Acceso manual creado — empresa: '%s' (%s), destinatario: %s, código: %s",
+            "Acceso manual creado — formulario_id: %s, empresa: '%s' (%s), destinatario: %s, código: %s",
+            resultado.formulario_id,
             solicitud.razon_social,
             solicitud.tipo_contraparte,
-            solicitud.correo_destinatario,
+            _enmascarar_correo(solicitud.correo_destinatario),
             resultado.codigo_peticion,
         )
 
@@ -327,7 +336,13 @@ class AccesoManualService:
             "expires_at":               acceso.expires_at,
         }
         
-        logger.info("Acceso manual reenviado — destinatario: %s, código: %s", acceso.correo_destinatario, acceso.codigo_peticion)
+        logger.info(
+            "Acceso manual reenviado — acceso_id: %s, formulario_id: %s, destinatario: %s, código: %s",
+            acceso.id,
+            acceso.formulario_id,
+            _enmascarar_correo(acceso.correo_destinatario),
+            acceso.codigo_peticion,
+        )
         acceso_creado["correo_enviado"] = self._notificar_credenciales_acceso(acceso_creado)
         return acceso_creado
 
